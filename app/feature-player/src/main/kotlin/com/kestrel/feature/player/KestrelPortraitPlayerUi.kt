@@ -2,6 +2,9 @@
 package com.kestrel.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -164,7 +167,7 @@ fun KestrelPortraitPlayerUi(
                 )
             }
 
-            AnimatedVisibility(
+            PortraitHudVisibility(
                 visible = controlsVisible,
                 enter = kestrelPlayerHudEnterTransition(),
                 exit = kestrelPlayerHudExitTransition(),
@@ -695,6 +698,29 @@ fun KestrelPortraitPlayerUi(
             }
         }
     }
+}
+
+/**
+ * Scope-free wrapper around [AnimatedVisibility]. Calling AnimatedVisibility directly from a Box
+ * nested inside a Column resolves to the ColumnScope overload and fails to compile
+ * ("cannot be called in this context with an implicit receiver"); a top-level wrapper has no
+ * implicit layout receiver, so the plain overload is used.
+ */
+@Composable
+private fun PortraitHudVisibility(
+    visible: Boolean,
+    enter: EnterTransition,
+    exit: ExitTransition,
+    modifier: Modifier = Modifier,
+    content: @Composable AnimatedVisibilityScope.() -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = enter,
+        exit = exit,
+        content = content
+    )
 }
 
 @Composable
