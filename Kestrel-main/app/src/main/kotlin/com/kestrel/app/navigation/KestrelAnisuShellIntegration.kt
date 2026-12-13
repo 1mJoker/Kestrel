@@ -1,0 +1,884 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.kestrel.app.navigation
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import com.kestrel.domain.model.AppThemeMode
+import com.kestrel.domain.model.AnisuColorSwatch
+import com.kestrel.core.designsystem.LocalKestrelColors
+import com.kestrel.core.designsystem.KestrelTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import coil3.compose.AsyncImage
+import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
+import com.kestrel.core.designsystem.AnisuFloatingGlassNavBar
+import com.kestrel.core.designsystem.AnisuFrostedCard
+import com.kestrel.core.designsystem.AnisuFrostedTopBar
+import com.kestrel.core.designsystem.DefaultAnisuNavTabs
+import com.kestrel.core.designsystem.onPrimaryColor
+import com.kestrel.core.designsystem.primaryColor
+import com.kestrel.core.designsystem.rememberAnisuNavScrollState
+import com.kestrel.domain.model.AnisuUiRedesignSettings
+import com.kestrel.domain.model.AppUpdatesOverview
+import com.kestrel.domain.model.CatalogRow
+import com.kestrel.domain.model.LibraryEntry
+import com.kestrel.domain.model.MediaDetails
+import com.kestrel.domain.model.MediaSummary
+import com.kestrel.domain.model.NotificationHistoryItem
+import com.kestrel.domain.model.NotificationPreferences
+import com.kestrel.domain.model.ScheduleAiringItem
+import com.kestrel.domain.model.SearchContentCategory
+import com.kestrel.domain.model.UiLayoutMode
+import com.kestrel.domain.model.UserProfile
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.outlined.Extension
+import com.kestrel.domain.model.AppDeviceMode
+import com.kestrel.domain.model.GenreCategory
+import com.kestrel.domain.model.MangaSummary
+import com.kestrel.feature.manga.MangaScreen
+import com.kestrel.feature.manga.NovelCatalogScreen
+import com.kestrel.feature.music.ui.AuraMusicScreen
+import com.kestrel.feature.home.AnisuHomeScreen
+import com.kestrel.feature.schedule.AnisuScheduleScreen
+import com.kestrel.feature.search.AnisuSearchScreen
+import com.kestrel.feature.search.SearchUiState
+import com.kestrel.feature.settings.AnisuSettingsHubScreen
+import com.kestrel.feature.settings.AuraSettingsRoute
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Aura Glass shell host, active by default when `customize.uiLayoutMode == UiLayoutMode.ANISU_GLASS`
+ * on phones. Keeps Settings, Extensions, Integrations, and the Notifications Inbox completely
+ * inside Aura Glass so the legacy navigation bar and legacy Settings screen never appear.
+ */
+@Composable
+fun KestrelAnisuShellHost(
+    settings: AnisuUiRedesignSettings,
+    currentUiLayoutMode: UiLayoutMode,
+    heroItems: List<MediaSummary>,
+    heroDetails: Map<String, MediaDetails>,
+    catalogRows: List<CatalogRow>,
+    isCatalogLoading: Boolean,
+    catalogErrors: List<String>,
+    searchUiState: SearchUiState,
+    scheduleItems: List<ScheduleAiringItem>,
+    profileName: String,
+    activeProfile: UserProfile,
+    connectedProviderLabel: String?,
+    activeProviderName: String?,
+    favorites: List<LibraryEntry>,
+    watching: List<LibraryEntry>,
+    planning: List<LibraryEntry>,
+    completed: List<LibraryEntry>,
+    dropped: List<LibraryEntry>,
+    notificationPreferences: NotificationPreferences,
+    notificationHistory: List<NotificationHistoryItem>,
+    updatesOverview: AppUpdatesOverview?,
+    isLoadingUpdatesOverview: Boolean,
+    appVersionName: String,
+    onUpdateSettings: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onSelectUiLayoutMode: (UiLayoutMode) -> Unit,
+    onOpenDetails: (MediaSummary) -> Unit,
+    onPlayMedia: (MediaSummary) -> Unit = onOpenDetails,
+    onRequestHeroDetails: (MediaSummary) -> Unit,
+    onToggleFavorite: (MediaSummary) -> Unit,
+    onUpdateProfile: (id: String, name: String, avatarColorHex: Long, avatarUrl: String?) -> Unit = { _, _, _, _ -> },
+    onMusicOverlayVisibilityChanged: (Boolean) -> Unit = {},
+    onOpenProviderPicker: () -> Unit,
+    onRetryCatalog: () -> Unit,
+    onEnableNotifications: () -> Unit,
+    onClearNotifications: () -> Unit,
+    onOpenNotificationTarget: (String) -> Unit,
+    onEnsureScheduleLoaded: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectSearchCategory: (SearchContentCategory) -> Unit,
+    onSearchSubmit: (String?) -> Unit,
+    onToggleSearchProviderFilter: (String) -> Unit,
+    onClearSearchProviderFilters: () -> Unit,
+    onOpenSearchGenre: (GenreCategory) -> Unit,
+    onCloseSearchGenre: () -> Unit,
+    onClearRecentSearches: () -> Unit,
+    onRemoveRecentSearch: (String) -> Unit,
+    onOpenManga: (MangaSummary) -> Unit,
+    onOpenNovel: (MangaSummary) -> Unit,
+    onOpenMangaProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
+    onOpenNovelProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
+    onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit,
+    onToggleScheduleNotify: (String) -> Unit,
+    onOpenDownloads: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onRefreshUpdatesOverview: () -> Unit,
+    onOpenSearchForPick: (String) -> Unit,
+    onCreateBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onClearDetailsCache: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // rememberSaveable so the selected tab survives opening a Details page and coming back.
+    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Reader, 3=Schedule, 4=Profile
+    var showingSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsInitialRouteName by rememberSaveable { mutableStateOf(AuraSettingsRoute.ROOT.name) }
+    var showingNotifications by rememberSaveable { mutableStateOf(false) }
+    var showingMusicOverlay by rememberSaveable { mutableStateOf(false) }
+
+    val settingsInitialRoute = remember(settingsInitialRouteName) {
+        runCatching { AuraSettingsRoute.valueOf(settingsInitialRouteName) }
+            .getOrDefault(AuraSettingsRoute.ROOT)
+    }
+
+    // Notifications overlay back handling
+    BackHandler(enabled = showingNotifications) {
+        showingNotifications = false
+    }
+    // Standalone Aura Music overlay back handling
+    BackHandler(enabled = showingMusicOverlay && !showingSettings && !showingNotifications) {
+        showingMusicOverlay = false
+    }
+    // Non-Home tab back handling (when Settings is active, AnisuSettingsHubScreen handles its own BackHandler!)
+    BackHandler(enabled = !showingSettings && !showingNotifications && !showingMusicOverlay && selectedTab != 0) {
+        selectedTab = 0
+    }
+
+    val scrollState = rememberAnisuNavScrollState()
+
+    LaunchedEffect(showingMusicOverlay, showingSettings) {
+        onMusicOverlayVisibilityChanged(showingMusicOverlay && !showingSettings)
+    }
+
+    LaunchedEffect(selectedTab, showingSettings, showingNotifications, showingMusicOverlay) {
+        scrollState.show()
+        if (selectedTab == 3) {
+            onEnsureScheduleLoaded()
+        }
+    }
+
+    val favoriteIds = remember(favorites) { favorites.map { it.mediaId }.toSet() }
+    val unreadCount = remember(notificationPreferences.enabled, notificationHistory) {
+        if (!notificationPreferences.enabled) 0 else notificationHistory.count { !it.isRead }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollState.nestedScrollConnection)
+    ) {
+        if (showingSettings) {
+            AnisuSettingsHubScreen(
+                settings = settings,
+                currentUiLayoutMode = currentUiLayoutMode,
+                connectedAccountSummary = connectedProviderLabel,
+                appVersionName = appVersionName,
+                onUpdateSettings = onUpdateSettings,
+                onSelectUiLayoutMode = onSelectUiLayoutMode,
+                onOpenIntegrations = {
+                    settingsInitialRouteName = AuraSettingsRoute.INTEGRATIONS_AUTH.name
+                },
+                onOpenExtensions = {
+                    settingsInitialRouteName = AuraSettingsRoute.EXTENSIONS_HUB.name
+                },
+                onCheckForUpdates = onCheckForUpdates,
+                onCreateBackup = onCreateBackup,
+                onRestoreBackup = onRestoreBackup,
+                onClearDetailsCache = onClearDetailsCache,
+                onBack = {
+                    showingSettings = false
+                    settingsInitialRouteName = AuraSettingsRoute.ROOT.name
+                },
+                initialRoute = settingsInitialRoute,
+                updatesOverview = updatesOverview,
+                isLoadingUpdatesOverview = isLoadingUpdatesOverview,
+                onRefreshUpdatesOverview = onRefreshUpdatesOverview,
+                activeProfile = activeProfile,
+                onOpenSearchForPick = onOpenSearchForPick
+            )
+        } else {
+            when (selectedTab) {
+                0 -> AnisuHomeScreen(
+                    heroItems = heroItems,
+                    catalogRows = catalogRows,
+                    favoriteIds = favoriteIds,
+                    settings = settings,
+                    onOpenDetails = onOpenDetails,
+                    onToggleFavorite = onToggleFavorite,
+                    onOpenNotifications = { showingNotifications = true },
+                    heroDetails = heroDetails,
+                    onRequestHeroDetails = onRequestHeroDetails,
+                    activeProviderName = activeProviderName,
+                    onOpenProviderPicker = onOpenProviderPicker,
+                    unreadNotificationCount = unreadCount,
+                    isLoading = isCatalogLoading,
+                    providerErrors = catalogErrors,
+                    onRetryCatalog = onRetryCatalog,
+                    onPlayMedia = onPlayMedia
+                )
+                1 -> AnisuSearchScreen(
+                    uiState = searchUiState,
+                    settings = settings,
+                    onQueryChange = onSearchQueryChange,
+                    onSelectCategory = onSelectSearchCategory,
+                    onSearchSubmit = onSearchSubmit,
+                    onOpenDetails = onOpenDetails,
+                    onToggleProviderFilter = onToggleSearchProviderFilter,
+                    onClearProviderFilters = onClearSearchProviderFilters,
+                    onOpenGenre = onOpenSearchGenre,
+                    onCloseGenre = onCloseSearchGenre,
+                    onClearRecentSearches = onClearRecentSearches,
+                    onRemoveRecentSearch = onRemoveRecentSearch,
+                    onOpenExtensions = {
+                        settingsInitialRouteName = AuraSettingsRoute.EXTENSIONS_HUB.name
+                        showingSettings = true
+                    }
+                )
+                2 -> AuraReaderHubScreen(
+                    settings = settings,
+                    onOpenSources = {
+                        settingsInitialRouteName = AuraSettingsRoute.MANGA_NOVEL_HUB.name
+                        showingSettings = true
+                    },
+                    onOpenManga = onOpenManga,
+                    onOpenNovel = onOpenNovel,
+                    onOpenMangaProvider = onOpenMangaProvider,
+                    onOpenNovelProvider = onOpenNovelProvider,
+                    onContinueNovelChapter = onContinueNovelChapter
+                )
+                3 -> AnisuScheduleScreen(
+                    scheduleItems = scheduleItems,
+                    settings = settings,
+                    onToggleNotify = onToggleScheduleNotify,
+                    onOpenItem = { sched ->
+                        onOpenDetails(
+                            MediaSummary(
+                                id = sched.id,
+                                providerId = sched.providerId,
+                                providerName = "TMDB",
+                                title = sched.title,
+                                url = sched.url,
+                                posterUrl = sched.posterUrl,
+                                backdropUrl = sched.backdropUrl,
+                                rating = sched.rating
+                            )
+                        )
+                    }
+                )
+                4 -> AnisuProfileScreen(
+                    profileName = profileName,
+                    activeProfile = activeProfile,
+                    connectedProviderLabel = connectedProviderLabel,
+                    appVersionName = appVersionName,
+                    favorites = favorites,
+                    watching = watching,
+                    planning = planning,
+                    completed = completed,
+                    dropped = dropped,
+                    settings = settings,
+                    onOpenIntegrationsConnect = {
+                        settingsInitialRouteName = AuraSettingsRoute.INTEGRATIONS_AUTH.name
+                        showingSettings = true
+                    },
+                    onUpdateProfile = onUpdateProfile,
+                    onOpenDownloads = onOpenDownloads,
+                    onOpenMusic = { showingMusicOverlay = true },
+                    onOpenSettings = {
+                        settingsInitialRouteName = AuraSettingsRoute.ROOT.name
+                        showingSettings = true
+                    },
+                    onOpenUpdates = {
+                        settingsInitialRouteName = AuraSettingsRoute.UPDATES.name
+                        showingSettings = true
+                    },
+                    onOpenEntry = { entry ->
+                        onOpenDetails(
+                            MediaSummary(
+                                id = entry.mediaId,
+                                providerId = entry.providerId,
+                                providerName = entry.providerName,
+                                title = entry.title,
+                                url = entry.url,
+                                type = entry.type,
+                                posterUrl = entry.posterUrl
+                            )
+                        )
+                    }
+                )
+            }
+
+            // Frosted Glass Physics-Sliding Bottom Navigation Bar (Auto-hides on downward scroll)
+            AnisuFloatingGlassNavBar(
+                tabs = DefaultAnisuNavTabs,
+                selectedIndex = selectedTab,
+                onSelectTab = { selectedTab = it },
+                navSettings = settings.navBar,
+                blurSettings = settings.frostedBlur,
+                colorSwatch = settings.colorSwatch,
+                hidden = scrollState.isNavHidden || showingNotifications || showingMusicOverlay,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+
+        // Standalone Liquid Glass Aura Music experience launched from Profile
+        AnimatedVisibility(
+            visible = showingMusicOverlay && !showingSettings,
+            enter = fadeIn(animationSpec = tween(220)) +
+                slideInVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) { it / 10 },
+            exit = fadeOut(animationSpec = tween(170)) +
+                slideOutVertically(animationSpec = tween(170)) { it / 10 }
+        ) {
+            AuraMusicScreen(
+                activeProfile = activeProfile,
+                settings = settings,
+                onClose = { showingMusicOverlay = false },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Smooth animated Aura Notifications Inbox Overlay (NO legacy settings toggles)
+        AnimatedVisibility(
+            visible = showingNotifications,
+            enter = fadeIn(animationSpec = tween(220)) +
+                slideInVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) { it / 12 } +
+                scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
+            exit = fadeOut(animationSpec = tween(170)) +
+                slideOutVertically(animationSpec = tween(170)) { it / 14 } +
+                scaleOut(targetScale = 0.97f, animationSpec = tween(170))
+        ) {
+            AuraNotificationsOverlay(
+                settings = settings,
+                preferences = notificationPreferences,
+                notifications = notificationHistory,
+                onEnableNotifications = onEnableNotifications,
+                onClearAll = onClearNotifications,
+                onOpenTarget = { route ->
+                    showingNotifications = false
+                    if (route.isNotBlank()) onOpenNotificationTarget(route)
+                },
+                onBack = { showingNotifications = false }
+            )
+        }
+    }
+}
+
+/**
+ * Clean Aura Glass Notifications Inbox:
+ * - If notifications are disabled (either system permission missing on API 33+ or toggle off),
+ *   prompts the user with an "Enable Notifications" action.
+ * - Once enabled, displays ONLY actual notifications (or "No notifications yet" when empty) —
+ *   no repo/plugin/release configuration toggles cluttering the inbox.
+ */
+@Composable
+private fun AuraNotificationsOverlay(
+    settings: AnisuUiRedesignSettings,
+    preferences: NotificationPreferences,
+    notifications: List<NotificationHistoryItem>,
+    onEnableNotifications: () -> Unit,
+    onClearAll: () -> Unit,
+    onOpenTarget: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val accent = settings.colorSwatch.primaryColor()
+    val onAccent = settings.colorSwatch.onPrimaryColor()
+
+    var hasSystemPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasSystemPermission = granted
+        if (granted) {
+            onEnableNotifications()
+        }
+    }
+
+    val notificationsActive = preferences.enabled && hasSystemPermission
+    val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnisuAmbientCirclesBackground(settings = settings)
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            AnisuFrostedTopBar(
+                title = "Notifications",
+                onBack = onBack,
+                blurSettings = settings.frostedBlur,
+                trailing = {
+                    if (notificationsActive && notifications.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .clickable(onClick = onClearAll)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = "Clear notifications",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Clear",
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+
+            if (!notificationsActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnisuFrostedCard(
+                        blurSettings = settings.frostedBlur,
+                        shape = RoundedCornerShape(26.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsOff,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+
+                            Text(
+                                text = "Notifications are off",
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Text(
+                                text = "Enable notifications so we can alert you when new episodes release for titles you follow.",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(Modifier.height(6.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent)
+                                    .clickable {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasSystemPermission) {
+                                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            onEnableNotifications()
+                                        }
+                                    }
+                                    .padding(horizontal = 28.dp, vertical = 13.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = onAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Enable Notifications",
+                                        color = onAccent,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (notifications.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.6f),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Text(
+                            text = "No notifications yet",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Tap Notify on any show or anime and new episode alerts will appear here.",
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(notifications, key = { it.id }) { item ->
+                        AnisuFrostedCard(
+                            blurSettings = settings.frostedBlur,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = item.targetRoute.isNotBlank()) {
+                                    onOpenTarget(item.targetRoute)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!item.imageUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = item.imageUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFF1A1E26))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = item.title,
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.message,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = dateFormatter.format(Date(item.timestampEpochMs)),
+                                        color = Color.White.copy(alpha = 0.45f),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AuraReaderHubScreen(
+    settings: AnisuUiRedesignSettings,
+    onOpenSources: () -> Unit,
+    onOpenManga: (MangaSummary) -> Unit,
+    onOpenNovel: (MangaSummary) -> Unit,
+    onOpenMangaProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
+    onOpenNovelProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
+    onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit
+) {
+    var readerMode by rememberSaveable { mutableStateOf(0) } // 0 = Manga, 1 = Novel
+    var mangaProviderPickerNonce by remember { mutableIntStateOf(0) }
+    var novelProviderPickerNonce by remember { mutableIntStateOf(0) }
+
+    // Ensure ZERO purple/violet effects in Manga & Novel interfaces while respecting Kestrel's theme
+    val readerSettings = remember(settings) {
+        when (settings.colorSwatch) {
+            AnisuColorSwatch.VIOLET,
+            AnisuColorSwatch.INDIGO,
+            AnisuColorSwatch.CYBER_INDIGO,
+            AnisuColorSwatch.SAKURA_BLOOM -> settings.copy(colorSwatch = AnisuColorSwatch.WHITE)
+            else -> settings
+        }
+    }
+    val accent = readerSettings.colorSwatch.primaryColor()
+    val onAccent = readerSettings.colorSwatch.onPrimaryColor()
+
+    val baseColors = KestrelTheme.colors
+    val syncedReaderColors = remember(baseColors, accent, onAccent) {
+        val isPurpleMode = baseColors.themeMode == AppThemeMode.PURPLE
+        baseColors.copy(
+            canvas = if (isPurpleMode) Color(0xFF000000) else baseColors.canvas,
+            surfaceLow = if (isPurpleMode) Color(0xFF111216) else baseColors.surfaceLow,
+            surface = if (isPurpleMode) Color(0xFF181920) else baseColors.surface,
+            surfaceHigh = if (isPurpleMode) Color(0xFF22242E) else baseColors.surfaceHigh,
+            borderSubtle = if (isPurpleMode) Color(0xFF262834) else baseColors.borderSubtle,
+            borderStrong = if (isPurpleMode) Color(0xFF3A3E50) else baseColors.borderStrong,
+            accent = accent,
+            onAccent = onAccent,
+            accentDim = accent.copy(alpha = 0.16f),
+            accentBorder = accent.copy(alpha = 0.45f),
+            accentAmber = accent,
+            accentAmberDim = accent.copy(alpha = 0.20f),
+            themeMode = if (isPurpleMode) AppThemeMode.BLACK else baseColors.themeMode
+        )
+    }
+
+    CompositionLocalProvider(LocalKestrelColors provides syncedReaderColors) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnisuAmbientCirclesBackground(settings = readerSettings)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("Manga", "Novel").forEachIndexed { idx, label ->
+                            val active = readerMode == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) accent else Color.Transparent)
+                                    .clickable { readerMode = idx }
+                                    .padding(horizontal = 16.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) onAccent else Color.White.copy(alpha = 0.78f),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .clickable {
+                                if (readerMode == 0) {
+                                    mangaProviderPickerNonce++
+                                } else {
+                                    novelProviderPickerNonce++
+                                }
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Extension,
+                                contentDescription = "Select Provider",
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Sources",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    if (readerMode == 0) {
+                        MangaScreen(
+                            onOpenMangaSourceSettings = onOpenSources,
+                            onOpenManga = onOpenManga,
+                            onOpenProvider = onOpenMangaProvider,
+                            appDeviceMode = AppDeviceMode.PHONE,
+                            includeStatusBarPadding = false,
+                            showTopHeader = false,
+                            providerPickerNonce = mangaProviderPickerNonce
+                        )
+                    } else {
+                        NovelCatalogScreen(
+                            onOpenNovelSources = onOpenSources,
+                            onOpenNovel = onOpenNovel,
+                            onContinueChapter = onContinueNovelChapter,
+                            onOpenProvider = onOpenNovelProvider,
+                            includeStatusBarPadding = false,
+                            showTopHeader = false,
+                            providerPickerNonce = novelProviderPickerNonce
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
