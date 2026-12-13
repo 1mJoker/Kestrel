@@ -39,7 +39,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -446,6 +448,8 @@ data class AnisuNavTab(
 val DefaultAnisuNavTabs: List<AnisuNavTab> = listOf(
     AnisuNavTab("home", "Home", Icons.Rounded.Home),
     AnisuNavTab("search", "Search", Icons.Rounded.Search),
+    AnisuNavTab("music", "Music", Icons.Rounded.MusicNote),
+    AnisuNavTab("reader", "Reader", Icons.Rounded.AutoStories),
     AnisuNavTab("schedule", "Schedule", Icons.Rounded.CalendarMonth),
     AnisuNavTab("profile", "Profile", Icons.Rounded.Person)
 )
@@ -526,7 +530,7 @@ fun AnisuFloatingGlassNavBar(
     Box(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
             .graphicsLayer {
                 translationY = translateY.toPx()
                 alpha = barAlpha
@@ -576,7 +580,7 @@ fun AnisuFloatingGlassNavBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(6.dp)
+                    .padding(4.dp)
                     .pointerInput(safeCount) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
@@ -689,7 +693,7 @@ fun AnisuFloatingGlassNavBar(
                                 contentDescription = tab.label,
                                 tint = if (selected) activeIconColor else Color.White.copy(alpha = 0.62f),
                                 modifier = Modifier
-                                    .size(25.dp)
+                                    .size(23.dp)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale

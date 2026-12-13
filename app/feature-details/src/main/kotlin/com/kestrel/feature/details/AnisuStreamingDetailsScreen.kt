@@ -79,6 +79,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.kestrel.core.designsystem.onPrimaryColor
+import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.domain.model.ActorCredit
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.Episode
@@ -139,12 +141,17 @@ fun AnisuStreamingDetailsScreen(
     modifier: Modifier = Modifier
 ) {
     val isLight = settings.whiteYellowDetailsTheme
-    val bg = if (isLight) Color(0xFFFFFFFF) else Color(0xFF0A0C0F)
-    val surface = if (isLight) Color(0xFFF3F4F6) else Color(0xFF161920)
-    val cardBorder = if (isLight) Color(0xFFE2E5EC) else Color(0xFF282C38)
+    val themeAccent = settings.colorSwatch.primaryColor()
+    val onThemeAccent = settings.colorSwatch.onPrimaryColor()
+    val bg = if (isLight) Color(0xFFFFFFFF) else Color(0xFF000000)
+    val surface = if (isLight) Color(0xFFF3F4F6) else Color(0xFF0E1117)
+    val cardBorder = if (isLight) Color(0xFFE2E5EC) else Color(0xFF1F242E)
     val textPrimary = if (isLight) Color(0xFF111318) else Color(0xFFF5F6FA)
-    val textSecondary = if (isLight) Color(0xFF555B68) else Color(0xFFA2A8B8)
-    val accentBar = if (isLight) StreamingYellowCta else Color(0xFF22C55E)
+    val textSecondary = if (isLight) Color(0xFF555B68) else Color(0xFF9EA6B8)
+    val ctaColor = if (isLight) StreamingYellowCta else themeAccent
+    val onCtaColor = if (isLight) StreamingYellowOnCta else onThemeAccent
+    val detailAccent = if (isLight) Color(0xFFB45309) else themeAccent
+    val accentBar = ctaColor
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Overview, 1 = Episodes, 2 = Comments
     var showFullPlot by remember { mutableStateOf(false) }
@@ -208,18 +215,22 @@ fun AnisuStreamingDetailsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val topOrbBg = if (isLight) Color.White.copy(alpha = 0.86f) else Color.Black.copy(alpha = 0.56f)
+                    val topOrbTint = if (isLight) Color(0xFF141414) else Color.White
+                    val topOrbBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.18f)
                     Box(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.86f))
+                            .background(topOrbBg)
+                            .border(1.dp, topOrbBorder, CircleShape)
                             .clickable(onClick = onBack),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color(0xFF141414)
+                            tint = topOrbTint
                         )
                     }
 
@@ -228,20 +239,21 @@ fun AnisuStreamingDetailsScreen(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.86f))
+                                .background(topOrbBg)
+                                .border(1.dp, topOrbBorder, CircleShape)
                                 .clickable { showMoreMenu = true },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "More options",
-                                tint = Color(0xFF141414)
+                                tint = topOrbTint
                             )
                         }
                         DropdownMenu(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false },
-                            containerColor = if (isLight) Color.White else Color(0xFF1B1F2A)
+                            containerColor = if (isLight) Color.White else Color(0xFF12161F)
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Open in Web Browser", color = textPrimary) },
@@ -264,7 +276,7 @@ fun AnisuStreamingDetailsScreen(
                                     Icon(
                                         if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
                                         null,
-                                        tint = if (isNotified) Color(0xFFD97706) else textPrimary,
+                                        tint = if (isNotified) ctaColor else textPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 },
@@ -333,7 +345,7 @@ fun AnisuStreamingDetailsScreen(
                     Icon(
                         imageVector = Icons.Rounded.Star,
                         contentDescription = null,
-                        tint = if (isLight) Color(0xFF4B5563) else Color(0xFFFFD60A),
+                        tint = if (isLight) Color(0xFF4B5563) else ctaColor,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(4.dp))
@@ -372,7 +384,7 @@ fun AnisuStreamingDetailsScreen(
                             .weight(1f)
                             .height(50.dp)
                             .clip(CircleShape)
-                            .background(StreamingYellowCta)
+                            .background(ctaColor)
                             .clickable { onPlayEpisode(primaryEpisode) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -383,12 +395,12 @@ fun AnisuStreamingDetailsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = StreamingYellowOnCta,
+                                tint = onCtaColor,
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
                                 text = ctaLabel,
-                                color = StreamingYellowOnCta,
+                                color = onCtaColor,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -414,7 +426,7 @@ fun AnisuStreamingDetailsScreen(
                     QuickCircleAction(
                         icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                         label = if (isFavorite) "Saved" else "Save",
-                        iconTint = if (isFavorite) Color(0xFFE11D48) else textPrimary,
+                        iconTint = if (isFavorite) ctaColor else textPrimary,
                         borderColor = cardBorder,
                         labelColor = textPrimary,
                         onClick = onToggleFavorite
@@ -430,7 +442,7 @@ fun AnisuStreamingDetailsScreen(
                     QuickCircleAction(
                         icon = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
                         label = "Notify",
-                        iconTint = if (isNotified) Color(0xFFD97706) else textPrimary,
+                        iconTint = if (isNotified) ctaColor else textPrimary,
                         borderColor = cardBorder,
                         labelColor = textPrimary,
                         onClick = onToggleNotify
@@ -548,7 +560,7 @@ fun AnisuStreamingDetailsScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (showFullPlot) "Show Less" else "Read More",
-                        color = if (isLight) Color(0xFFB45309) else StreamingYellowCta,
+                        color = detailAccent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable { showFullPlot = !showFullPlot }
@@ -602,7 +614,7 @@ fun AnisuStreamingDetailsScreen(
                             )
                             Text(
                                 text = if (showSpoilerTags) "Hide Spoiler" else "Show Spoiler",
-                                color = if (isLight) Color(0xFFB45309) else Color(0xFF34D399),
+                                color = detailAccent,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable { showSpoilerTags = !showSpoilerTags }
@@ -625,7 +637,7 @@ fun AnisuStreamingDetailsScreen(
                                 ) {
                                     Text(
                                         text = "${tag.rankPercent}%",
-                                        color = if (isLight) Color(0xFFB45309) else Color(0xFF34D399),
+                                        color = detailAccent,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -649,12 +661,12 @@ fun AnisuStreamingDetailsScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.ExpandMore,
                                     contentDescription = null,
-                                    tint = if (isLight) Color(0xFFB45309) else Color(0xFF34D399),
+                                    tint = detailAccent,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = if (showAllTags) "Less" else "More",
-                                    color = if (isLight) Color(0xFFB45309) else Color(0xFF34D399),
+                                    color = detailAccent,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -780,7 +792,7 @@ fun AnisuStreamingDetailsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
-                                tint = Color(0xFFFACC15),
+                                tint = ctaColor,
                                 modifier = Modifier.size(16.dp)
                             )
                             Box(
@@ -875,7 +887,7 @@ fun AnisuStreamingDetailsScreen(
                                     Icon(
                                         imageVector = if (badge.isRatingRank) Icons.Rounded.Star else Icons.Rounded.Favorite,
                                         contentDescription = null,
-                                        tint = if (badge.isRatingRank) Color(0xFFFACC15) else Color(0xFFF43F5E),
+                                        tint = if (badge.isRatingRank) ctaColor else Color(0xFFF43F5E),
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
@@ -1243,13 +1255,13 @@ fun AnisuStreamingDetailsScreen(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(StreamingYellowCta),
+                                .background(ctaColor),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Play",
-                                tint = StreamingYellowOnCta,
+                                tint = onCtaColor,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1307,7 +1319,7 @@ fun AnisuStreamingDetailsScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = textPrimary,
                             unfocusedTextColor = textPrimary,
-                            focusedBorderColor = StreamingYellowCta,
+                            focusedBorderColor = ctaColor,
                             unfocusedBorderColor = cardBorder,
                             focusedContainerColor = surface,
                             unfocusedContainerColor = surface
@@ -1318,7 +1330,7 @@ fun AnisuStreamingDetailsScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(StreamingYellowCta)
+                            .background(ctaColor)
                             .clickable {
                                 if (commentDraft.isNotBlank()) {
                                     onPostComment(commentDraft.trim())
@@ -1330,7 +1342,7 @@ fun AnisuStreamingDetailsScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
                             contentDescription = "Post comment",
-                            tint = StreamingYellowOnCta,
+                            tint = onCtaColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1407,6 +1419,9 @@ fun AnisuStreamingDetailsScreen(
     if (showListDialog) {
         AlertDialog(
             onDismissRequest = { showListDialog = false },
+            containerColor = if (isLight) Color.White else Color(0xFF11151E),
+            titleContentColor = textPrimary,
+            textContentColor = textPrimary,
             title = { Text("Save to My List") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1416,7 +1431,7 @@ fun AnisuStreamingDetailsScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (bucket == savedBucket) StreamingYellowCta.copy(alpha = 0.2f)
+                                    if (bucket == savedBucket) ctaColor.copy(alpha = 0.22f)
                                     else Color.Transparent
                                 )
                                 .clickable {
@@ -1444,6 +1459,9 @@ fun AnisuStreamingDetailsScreen(
     if (showRatingDialog) {
         AlertDialog(
             onDismissRequest = { showRatingDialog = false },
+            containerColor = if (isLight) Color.White else Color(0xFF11151E),
+            titleContentColor = textPrimary,
+            textContentColor = textPrimary,
             title = { Text("Rate ${details.title}") },
             text = {
                 Row(
@@ -1455,7 +1473,7 @@ fun AnisuStreamingDetailsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = "$star stars",
-                                tint = if (star <= userStars) Color(0xFFFACC15) else Color.Gray.copy(alpha = 0.4f),
+                                tint = if (star <= userStars) ctaColor else Color.Gray.copy(alpha = 0.4f),
                                 modifier = Modifier.size(32.dp)
                             )
                         }

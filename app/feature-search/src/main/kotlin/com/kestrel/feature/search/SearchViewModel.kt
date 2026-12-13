@@ -536,6 +536,7 @@ class SearchViewModel @Inject constructor(
             _uiState.update { it.copy(isLoadingSuggestions = true) }
             val items = runCatching {
                 catalogRepository.searchSuggestionsByCategory(query, category)
+                    .ifEmpty { catalogRepository.searchSuggestions(query, StreamingServiceFilter.ALL) }
             }.getOrDefault(emptyList())
             _uiState.update { state ->
                 if (state.query.trim() == query && state.selectedCategory == category) {

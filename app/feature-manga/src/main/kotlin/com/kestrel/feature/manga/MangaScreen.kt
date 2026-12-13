@@ -109,6 +109,7 @@ fun MangaScreen(
     onOpenManga: (MangaSummary) -> Unit,
     appDeviceMode: AppDeviceMode = AppDeviceMode.AUTO,
     tvPosterScale: Float = 1.0f,
+    includeStatusBarPadding: Boolean = true,
     modifier: Modifier = Modifier,
     viewModel: MangaViewModel = hiltViewModel()
 ) {
@@ -161,7 +162,7 @@ fun MangaScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .then(if (includeStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
             ) {
                 // Clean Section Header: Title + Search + Provider Picker
                 val themeColors = KestrelTheme.colors

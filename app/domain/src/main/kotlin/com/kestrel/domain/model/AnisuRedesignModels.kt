@@ -227,7 +227,7 @@ data class AnisuUiRedesignSettings(
     val navBar: AnisuNavBarSettings = AnisuNavBarSettings(),
     val frostedBlur: FrostedBlurSettings = FrostedBlurSettings.PixelOsDefault,
     val detailsLayoutMode: AnisuDetailsLayoutMode = AnisuDetailsLayoutMode.STREAMING,
-    val whiteYellowDetailsTheme: Boolean = true,
+    val whiteYellowDetailsTheme: Boolean = false,
     val verticalHeroBanner: Boolean = true,
     val commentsUnderPlayer: Boolean = true,
     val selectedAppIcon: AnisuAppIconOption = AnisuAppIconOption.CANDY,

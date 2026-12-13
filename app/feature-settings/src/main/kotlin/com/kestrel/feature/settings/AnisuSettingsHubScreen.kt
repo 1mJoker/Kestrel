@@ -41,6 +41,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.Widgets
+import com.kestrel.domain.model.PluginMetadata
+import com.kestrel.domain.model.ProviderSettingsUiTarget
+import com.kestrel.domain.model.RepoType
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
@@ -177,6 +186,7 @@ enum class AuraSettingsRoute {
     REPO_DETAIL,
     PLUGIN_DOWNLOAD,
     BROWSE_REPOSITORY,
+    STREMIO_ADDONS,
     MANGA_NOVEL_HUB,
     MANGA_NOVEL_DOWNLOAD,
     UNIVERSAL_SCRAPER,
@@ -258,6 +268,7 @@ fun AnisuSettingsHubScreen(
             // Extensions children -> EXTENSIONS_HUB
             AuraSettingsRoute.REPO_INSTALLS,
             AuraSettingsRoute.BROWSE_REPOSITORY,
+            AuraSettingsRoute.STREMIO_ADDONS,
             AuraSettingsRoute.MANGA_NOVEL_HUB,
             AuraSettingsRoute.UNIVERSAL_SCRAPER,
             AuraSettingsRoute.HOME_SERVERS,
@@ -506,6 +517,7 @@ fun AnisuSettingsHubScreen(
                 AuraSettingsRoute.EXTENSIONS_HUB -> ExtensionsHubContent(
                     settings = settings,
                     pluginRepoCount = settingsState.pluginRepos.size,
+                    stremioAddonCount = settingsState.stremioAddons.size,
                     mangaRepoCount = mangaState.repos.size,
                     accent = accent,
                     onBack = ::navigateUp,
@@ -577,6 +589,21 @@ fun AnisuSettingsHubScreen(
                     isTv = false,
                     onBack = ::navigateUp,
                     onOpenSearchForPick = onOpenSearchForPick
+                )
+
+                AuraSettingsRoute.STREMIO_ADDONS -> AuraStremioAddonsPage(
+                    settings = settings,
+                    state = settingsState,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onInputChanged = settingsViewModel::onAddonInputChanged,
+                    onInstallAddon = settingsViewModel::installAddonUrl,
+                    onRefreshAddon = settingsViewModel::refreshRepository,
+                    onOpenSettings = settingsViewModel::openPluginSettings,
+                    onToggleEnabled = settingsViewModel::togglePluginEnabled,
+                    onDeleteAddon = settingsViewModel::removeRepository,
+                    onDismissBanner = settingsViewModel::dismissBanner
                 )
 
                 AuraSettingsRoute.MANGA_NOVEL_HUB -> NovelsAndMangaInstallsPage(
@@ -681,6 +708,32 @@ fun AnisuSettingsHubScreen(
                     onBack = ::navigateUp
                 )
             }
+        }
+
+        when (val target = settingsState.actions.activeSettingsTarget) {
+            is ProviderSettingsUiTarget.NuvioConfig -> {
+                NuvioSettingsDialog(
+                    target = target,
+                    isSaving = settingsState.actions.isSavingSettings,
+                    errorMessage = settingsState.actions.settingsError,
+                    onDismiss = settingsViewModel::dismissSettingsDialog,
+                    onSave = { values, headers ->
+                        settingsViewModel.saveNuvioSettings(target.pluginId, values, headers)
+                    }
+                )
+            }
+            is ProviderSettingsUiTarget.StremioConfig -> {
+                StremioSettingsDialog(
+                    target = target,
+                    isSaving = settingsState.actions.isSavingSettings,
+                    errorMessage = settingsState.actions.settingsError,
+                    onDismiss = settingsViewModel::dismissSettingsDialog,
+                    onSave = { manifestUrl, configValues, headers ->
+                        settingsViewModel.saveStremioSettings(target.pluginId, manifestUrl, configValues, headers)
+                    }
+                )
+            }
+            else -> Unit
         }
     }
 }
@@ -867,6 +920,7 @@ private fun SettingsRootContent(
 private fun ExtensionsHubContent(
     settings: AnisuUiRedesignSettings,
     pluginRepoCount: Int,
+    stremioAddonCount: Int,
     mangaRepoCount: Int,
     accent: Color,
     onBack: () -> Unit,
@@ -895,6 +949,18 @@ private fun ExtensionsHubContent(
                         subtitle = "Auto-discover CS3, Nuvio, Stremio, Sora, AnymeX & community repos",
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.BROWSE_REPOSITORY) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Rounded.Widgets,
+                        title = "Stremio Addons",
+                        subtitle = if (stremioAddonCount > 0) {
+                            "$stremioAddonCount installed · Add manifest URLs & configure Stremio addons"
+                        } else {
+                            "Install via https://.../manifest.json or stremio:// URLs"
+                        },
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.STREMIO_ADDONS) }
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsNavRow(
@@ -1491,7 +1557,7 @@ private fun LayoutSettingsContent(
                 Column {
                     SettingsToggleRow(
                         title = "Light streaming details theme",
-                        subtitle = "Crisp light overview with yellow play pill (turn off for dark details)",
+                        subtitle = "Optional white & yellow overview (off = Dark AMOLED with your Appearance accent)",
                         checked = settings.whiteYellowDetailsTheme,
                         accent = accent,
                         onCheckedChange = { v -> onUpdate { it.copy(whiteYellowDetailsTheme = v) } }
@@ -2985,3 +3051,380 @@ private val PlaybackStartMode.displayName: String
         PlaybackStartMode.FIRST_FOUND -> "First found"
         PlaybackStartMode.WAIT_FOR_MORE -> "Wait for more"
     }
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AuraStremioAddonsPage(
+    settings: AnisuUiRedesignSettings,
+    state: SettingsUiState,
+    accent: Color,
+    onAccent: Color,
+    onBack: () -> Unit,
+    onInputChanged: (String) -> Unit,
+    onInstallAddon: () -> Unit,
+    onRefreshAddon: (String) -> Unit,
+    onOpenSettings: (PluginMetadata) -> Unit,
+    onToggleEnabled: (String, Boolean) -> Unit,
+    onDeleteAddon: (String) -> Unit,
+    onDismissBanner: () -> Unit
+) {
+    val addons = state.stremioAddons
+    val activeCount = addons.count { it.isEnabled }
+    val typeCount = addons.flatMap { it.tvTypes }.distinct().size
+    val addonInput = state.actions.addonInput
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (!state.actions.bannerMessage.isNullOrBlank()) {
+                item(key = "aura_addons_banner") {
+                    AnisuFrostedCard(
+                        blurSettings = settings.frostedBlur,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (state.actions.bannerIsError) Color(0xFFFB7185) else accent.copy(alpha = 0.5f),
+                                RoundedCornerShape(22.dp)
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = state.actions.bannerMessage,
+                                color = if (state.actions.bannerIsError) Color(0xFFFCA5A5) else Color.White,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = onDismissBanner,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "aura_addons_overview") {
+                SettingsSectionLabel("OVERVIEW")
+                AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AddonOverviewStatColumn(addons.size.toString(), "Addons", Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(32.dp)
+                                .background(Color.White.copy(alpha = 0.1f))
+                        )
+                        AddonOverviewStatColumn(activeCount.toString(), "Active", Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(32.dp)
+                                .background(Color.White.copy(alpha = 0.1f))
+                        )
+                        AddonOverviewStatColumn(typeCount.toString(), "Types", Modifier.weight(1f))
+                    }
+                }
+            }
+
+            item(key = "aura_add_addon") {
+                SettingsSectionLabel("ADD STREMIO ADDON")
+                AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = addonInput,
+                            onValueChange = onInputChanged,
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    text = "https://.../manifest.json or stremio://",
+                                    color = Color.White.copy(alpha = 0.45f),
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (addonInput.isNotBlank() && !state.actions.isAddingAddon) onInstallAddon()
+                            }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                                focusedContainerColor = Color.White.copy(alpha = 0.05f),
+                                unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
+                                cursorColor = accent
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val canInstall = addonInput.isNotBlank() && !state.actions.isAddingAddon
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (canInstall) accent else Color.White.copy(alpha = 0.12f))
+                                .clickable(enabled = canInstall, onClick = onInstallAddon),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (state.actions.isAddingAddon) {
+                                CircularProgressIndicator(
+                                    color = onAccent,
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text(
+                                    text = "Install Addon",
+                                    color = if (canInstall) onAccent else Color.White.copy(alpha = 0.45f),
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "aura_installed_addons_label") {
+                SettingsSectionLabel("INSTALLED ADDONS")
+            }
+
+            if (addons.isEmpty()) {
+                item(key = "aura_addons_empty") {
+                    AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "No Stremio addons installed yet. Paste an addon manifest URL above or install one from Browse Repository.",
+                            color = Color.White.copy(alpha = 0.68f),
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            modifier = Modifier.padding(18.dp)
+                        )
+                    }
+                }
+            } else {
+                items(addons, key = { it.id }) { addon ->
+                    val isRefreshing = addon.repoId in state.actions.refreshingRepoIds
+                    val isSettingsLoading = addon.id in state.actions.loadingSettingsPluginIds
+                    AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(accent.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!addon.iconUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = addon.iconUrl,
+                                            contentDescription = addon.displayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Extension,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = addon.displayName,
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Version ${addon.version}",
+                                        color = Color.White.copy(alpha = 0.62f),
+                                        fontSize = 12.5.sp
+                                    )
+                                }
+                                AuraToggleSwitch(
+                                    checked = addon.isEnabled,
+                                    accent = accent,
+                                    onCheckedChange = { enabled -> onToggleEnabled(addon.id, enabled) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = { onRefreshAddon(addon.repoId) },
+                                    enabled = !isRefreshing
+                                ) {
+                                    if (isRefreshing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = accent
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = "Refresh addon",
+                                            tint = accent
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onOpenSettings(addon) },
+                                    enabled = !isSettingsLoading
+                                ) {
+                                    if (isSettingsLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color.White
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Settings,
+                                            contentDescription = "Addon settings",
+                                            tint = Color.White.copy(alpha = 0.88f)
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { onDeleteAddon(addon.repoId) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Remove addon",
+                                        tint = Color(0xFFFB7185)
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AddonMetaChip(if (addon.isEnabled) "Active" else "Disabled")
+                                AddonMetaChip("v${addon.version}")
+                                if (addon.id in state.configurablePluginIds || addon.repoType == RepoType.STREMIO) {
+                                    AddonMetaChip("Configurable")
+                                }
+                                addon.tvTypes.take(3).forEach { tag ->
+                                    AddonMetaChip(tag)
+                                }
+                            }
+
+                            if (addon.description.isNotBlank()) {
+                                Text(
+                                    text = addon.description,
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnisuFrostedTopBar(
+            title = "Stremio Addons",
+            onBack = onBack,
+            blurSettings = settings.frostedBlur
+        )
+    }
+}
+
+@Composable
+private fun AddonOverviewStatColumn(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = value,
+            color = Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.62f),
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun AddonMetaChip(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}

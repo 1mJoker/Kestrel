@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -51,7 +52,7 @@ class CloudStreamAdapter(
     override suspend fun getCatalog(page: Int): Result<List<CatalogRow>> =
         sandbox.execute(
             pluginId = pluginId,
-            timeoutMs = maxOf(api.getMainPageTimeoutMs ?: 0L, 40_000L)
+            timeoutMs = maxOf(api.getMainPageTimeoutMs ?: 0L, 50_000L)
         ) {
             if (!api.hasMainPage) return@execute emptyList()
             val sections = api.mainPage
@@ -59,7 +60,7 @@ class CloudStreamAdapter(
                 .ifEmpty { listOf(MainPageData("", "", false)) }
 
             val sectionErrors = Collections.synchronizedList(mutableListOf<Throwable>())
-            val sectionSemaphore = Semaphore(8)
+            val sectionSemaphore = Semaphore(4)
             val rows = coroutineScope {
                 sections.map { section ->
                     async {
@@ -69,7 +70,7 @@ class CloudStreamAdapter(
                                 data = section.data,
                                 horizontalImages = section.horizontalImages
                             )
-                            val response = withTimeoutOrNull(14_000L) {
+                            var response = withTimeoutOrNull(22_000L) {
                                 try {
                                     api.getMainPage(page, req)
                                 } catch (ce: CancellationException) {
@@ -77,6 +78,20 @@ class CloudStreamAdapter(
                                 } catch (t: Throwable) {
                                     sectionErrors.add(t)
                                     null
+                                }
+                            }
+                            // 1-time transient retry if host timed out or dropped the section request
+                            if (response == null) {
+                                delay(350L)
+                                response = withTimeoutOrNull(22_000L) {
+                                    try {
+                                        api.getMainPage(page, req)
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (t: Throwable) {
+                                        sectionErrors.add(t)
+                                        null
+                                    }
                                 }
                             }
                             response?.items.orEmpty().map { list ->

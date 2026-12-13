@@ -4375,7 +4375,7 @@ private fun ServerExtensionPickerDialog(
 }
 
 @Composable
-private fun NuvioSettingsDialog(
+internal fun NuvioSettingsDialog(
     target: ProviderSettingsUiTarget.NuvioConfig,
     isSaving: Boolean,
     errorMessage: String?,
@@ -4468,7 +4468,7 @@ private fun NuvioSettingsDialog(
 }
 
 @Composable
-private fun StremioSettingsDialog(
+internal fun StremioSettingsDialog(
     target: ProviderSettingsUiTarget.StremioConfig,
     isSaving: Boolean,
     errorMessage: String?,

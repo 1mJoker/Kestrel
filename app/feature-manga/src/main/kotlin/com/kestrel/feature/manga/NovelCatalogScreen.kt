@@ -120,6 +120,7 @@ fun NovelCatalogScreen(
     onOpenNovelSources: () -> Unit,
     onOpenNovel: (MangaSummary) -> Unit,
     onContinueChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit,
+    includeStatusBarPadding: Boolean = true,
     viewModel: NovelCatalogViewModel = hiltViewModel()
 ) {
     val colors = KestrelTheme.colors
@@ -161,7 +162,7 @@ fun NovelCatalogScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .then(if (includeStatusBarPadding) Modifier.statusBarsPadding() else Modifier),
             contentPadding = PaddingValues(top = 6.dp, bottom = 126.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             flingBehavior = rememberKestrelFling()

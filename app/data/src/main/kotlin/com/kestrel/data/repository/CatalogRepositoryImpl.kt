@@ -188,7 +188,7 @@ class CatalogRepositoryImpl @Inject constructor(
             matching
         }
 
-        val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)
+        val semaphore = Semaphore(if (providerFilterId != null) 2 else MAX_CONCURRENT_CATALOG_PROVIDERS)
         supervisorScope {
             providers.forEach { provider ->
                 launch {
@@ -1400,9 +1400,10 @@ class CatalogRepositoryImpl @Inject constructor(
 
     companion object {
         private const val MAX_CONCURRENT_PROVIDERS = 10
+        private const val MAX_CONCURRENT_CATALOG_PROVIDERS = 4
         private const val MAX_CONCURRENT_SERVER_SEARCH = 6
         private const val MAX_CONCURRENT_PLUGIN_LOADS = 6
-        private const val PROVIDER_CATALOG_TIMEOUT_MS = 18_000L
+        private const val PROVIDER_CATALOG_TIMEOUT_MS = 45_000L
         private const val MAX_DETAILS_CACHE = 64
         private const val MAX_LINKS_CACHE = 48
         private const val DETAILS_CACHE_TTL_MS = 10L * 60L * 1000L

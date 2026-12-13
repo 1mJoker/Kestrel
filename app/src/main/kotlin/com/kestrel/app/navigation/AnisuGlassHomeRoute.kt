@@ -12,6 +12,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.KestrelImageLoading
 import com.kestrel.domain.model.AppCustomizeSettings
+import com.kestrel.domain.model.MangaSummary
 import com.kestrel.domain.model.LibraryEntry
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.UiLayoutMode
@@ -35,6 +36,9 @@ fun AnisuGlassHomeRoute(
     homeViewModel: HomeViewModel,
     libraryViewModel: LibraryViewModel,
     onOpenDetails: (MediaSummary) -> Unit,
+    onOpenManga: (MangaSummary) -> Unit,
+    onOpenNovel: (MangaSummary) -> Unit,
+    onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit,
     onOpenProviderPicker: () -> Unit,
     onOpenNotificationTarget: (String) -> Unit,
     onOpenDownloads: () -> Unit,
@@ -84,6 +88,8 @@ fun AnisuGlassHomeRoute(
         heroItems = heroItems,
         heroDetails = homeState.heroDetails,
         catalogRows = homeState.rows,
+        isCatalogLoading = homeState.isLoading,
+        catalogErrors = homeState.providerErrors,
         searchUiState = searchState,
         scheduleItems = scheduleItems,
         profileName = activeProfile.name,
@@ -106,13 +112,23 @@ fun AnisuGlassHomeRoute(
         onRequestHeroDetails = homeViewModel::requestHeroDetails,
         onToggleFavorite = { item -> homeViewModel.toggleWatchlist(item) },
         onOpenProviderPicker = onOpenProviderPicker,
+        onRetryCatalog = homeViewModel::refreshCatalogs,
         onEnableNotifications = anisuViewModel::enableNotifications,
         onClearNotifications = anisuViewModel::clearNotifications,
         onOpenNotificationTarget = onOpenNotificationTarget,
         onEnsureScheduleLoaded = anisuViewModel::ensureScheduleLoaded,
         onSearchQueryChange = searchViewModel::onPhoneQueryChanged,
         onSelectSearchCategory = searchViewModel::selectCategory,
-        onSearchSubmit = { searchViewModel.submitPhoneSearch() },
+        onSearchSubmit = { overrideQuery -> searchViewModel.submitPhoneSearch(overrideQuery) },
+        onToggleSearchProviderFilter = searchViewModel::toggleProviderFilterSelection,
+        onClearSearchProviderFilters = searchViewModel::clearProviderFilterSelection,
+        onOpenSearchGenre = searchViewModel::openGenre,
+        onCloseSearchGenre = searchViewModel::closeGenre,
+        onClearRecentSearches = searchViewModel::clearRecentSearches,
+        onRemoveRecentSearch = searchViewModel::removeRecentSearch,
+        onOpenManga = onOpenManga,
+        onOpenNovel = onOpenNovel,
+        onContinueNovelChapter = onContinueNovelChapter,
         onToggleScheduleNotify = anisuViewModel::toggleScheduleNotify,
         onOpenDownloads = onOpenDownloads,
         onCheckForUpdates = onCheckForUpdates,

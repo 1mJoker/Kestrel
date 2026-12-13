@@ -495,6 +495,15 @@ fun KestrelAppShell(
                             onOpenDetails = { media ->
                                 navController.navigate(detailsRoute(media.providerId, media.url))
                             },
+                            onOpenManga = { manga ->
+                                navController.navigate(mangaDetailsRoute(manga.extensionId, manga.sourceId, manga.url))
+                            },
+                            onOpenNovel = { novel ->
+                                navController.navigate(novelDetailsRoute(novel.extensionId, novel.sourceId, novel.url))
+                            },
+                            onContinueNovelChapter = { extId, srcId, nUrl, chUrl ->
+                                navController.navigate(novelReaderRoute(extId, srcId, nUrl, chUrl))
+                            },
                             onOpenProviderPicker = { showProviderSheet = true },
                             onOpenNotificationTarget = handleNotificationTarget,
                             onOpenDownloads = { navigateToTopTab(KestrelRoute.Library.route) },

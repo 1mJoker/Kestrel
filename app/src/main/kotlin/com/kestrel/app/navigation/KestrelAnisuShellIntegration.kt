@@ -83,6 +83,15 @@ import com.kestrel.domain.model.ScheduleAiringItem
 import com.kestrel.domain.model.SearchContentCategory
 import com.kestrel.domain.model.UiLayoutMode
 import com.kestrel.domain.model.UserProfile
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.outlined.Extension
+import com.kestrel.domain.model.AppDeviceMode
+import com.kestrel.domain.model.GenreCategory
+import com.kestrel.domain.model.MangaSummary
+import com.kestrel.feature.manga.MangaScreen
+import com.kestrel.feature.manga.NovelCatalogScreen
+import com.kestrel.feature.music.ui.MusicScreen
 import com.kestrel.feature.home.AnisuHomeScreen
 import com.kestrel.feature.schedule.AnisuScheduleScreen
 import com.kestrel.feature.search.AnisuSearchScreen
@@ -105,6 +114,8 @@ fun KestrelAnisuShellHost(
     heroItems: List<MediaSummary>,
     heroDetails: Map<String, MediaDetails>,
     catalogRows: List<CatalogRow>,
+    isCatalogLoading: Boolean,
+    catalogErrors: List<String>,
     searchUiState: SearchUiState,
     scheduleItems: List<ScheduleAiringItem>,
     profileName: String,
@@ -127,13 +138,23 @@ fun KestrelAnisuShellHost(
     onRequestHeroDetails: (MediaSummary) -> Unit,
     onToggleFavorite: (MediaSummary) -> Unit,
     onOpenProviderPicker: () -> Unit,
+    onRetryCatalog: () -> Unit,
     onEnableNotifications: () -> Unit,
     onClearNotifications: () -> Unit,
     onOpenNotificationTarget: (String) -> Unit,
     onEnsureScheduleLoaded: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectSearchCategory: (SearchContentCategory) -> Unit,
-    onSearchSubmit: () -> Unit,
+    onSearchSubmit: (String?) -> Unit,
+    onToggleSearchProviderFilter: (String) -> Unit,
+    onClearSearchProviderFilters: () -> Unit,
+    onOpenSearchGenre: (GenreCategory) -> Unit,
+    onCloseSearchGenre: () -> Unit,
+    onClearRecentSearches: () -> Unit,
+    onRemoveRecentSearch: (String) -> Unit,
+    onOpenManga: (MangaSummary) -> Unit,
+    onOpenNovel: (MangaSummary) -> Unit,
+    onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit,
     onToggleScheduleNotify: (String) -> Unit,
     onOpenDownloads: () -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -145,7 +166,7 @@ fun KestrelAnisuShellHost(
     modifier: Modifier = Modifier
 ) {
     // rememberSaveable so the selected tab survives opening a Details page and coming back.
-    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Schedule, 3=Profile
+    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Music, 3=Reader, 4=Schedule, 5=Profile
     var showingSettings by rememberSaveable { mutableStateOf(false) }
     var settingsInitialRouteName by rememberSaveable { mutableStateOf(AuraSettingsRoute.ROOT.name) }
     var showingNotifications by rememberSaveable { mutableStateOf(false) }
@@ -168,7 +189,7 @@ fun KestrelAnisuShellHost(
 
     LaunchedEffect(selectedTab, showingSettings, showingNotifications) {
         scrollState.show()
-        if (selectedTab == 2) {
+        if (selectedTab == 4) {
             onEnsureScheduleLoaded()
         }
     }
@@ -226,7 +247,10 @@ fun KestrelAnisuShellHost(
                     onRequestHeroDetails = onRequestHeroDetails,
                     activeProviderName = activeProviderName,
                     onOpenProviderPicker = onOpenProviderPicker,
-                    unreadNotificationCount = unreadCount
+                    unreadNotificationCount = unreadCount,
+                    isLoading = isCatalogLoading,
+                    providerErrors = catalogErrors,
+                    onRetryCatalog = onRetryCatalog
                 )
                 1 -> AnisuSearchScreen(
                     uiState = searchUiState,
@@ -234,9 +258,33 @@ fun KestrelAnisuShellHost(
                     onQueryChange = onSearchQueryChange,
                     onSelectCategory = onSelectSearchCategory,
                     onSearchSubmit = onSearchSubmit,
-                    onOpenDetails = onOpenDetails
+                    onOpenDetails = onOpenDetails,
+                    onToggleProviderFilter = onToggleSearchProviderFilter,
+                    onClearProviderFilters = onClearSearchProviderFilters,
+                    onOpenGenre = onOpenSearchGenre,
+                    onCloseGenre = onCloseSearchGenre,
+                    onClearRecentSearches = onClearRecentSearches,
+                    onRemoveRecentSearch = onRemoveRecentSearch,
+                    onOpenExtensions = {
+                        settingsInitialRouteName = AuraSettingsRoute.EXTENSIONS_HUB.name
+                        showingSettings = true
+                    }
                 )
-                2 -> AnisuScheduleScreen(
+                2 -> MusicScreen(
+                    appDeviceMode = AppDeviceMode.PHONE,
+                    modifier = Modifier.fillMaxSize()
+                )
+                3 -> AuraReaderHubScreen(
+                    settings = settings,
+                    onOpenSources = {
+                        settingsInitialRouteName = AuraSettingsRoute.MANGA_NOVEL_HUB.name
+                        showingSettings = true
+                    },
+                    onOpenManga = onOpenManga,
+                    onOpenNovel = onOpenNovel,
+                    onContinueNovelChapter = onContinueNovelChapter
+                )
+                4 -> AnisuScheduleScreen(
                     scheduleItems = scheduleItems,
                     settings = settings,
                     onToggleNotify = onToggleScheduleNotify,
@@ -255,7 +303,7 @@ fun KestrelAnisuShellHost(
                         )
                     }
                 )
-                3 -> AnisuProfileScreen(
+                5 -> AnisuProfileScreen(
                     profileName = profileName,
                     connectedProviderLabel = connectedProviderLabel,
                     favorites = favorites,
@@ -622,6 +670,116 @@ private fun AuraNotificationsOverlay(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AuraReaderHubScreen(
+    settings: AnisuUiRedesignSettings,
+    onOpenSources: () -> Unit,
+    onOpenManga: (MangaSummary) -> Unit,
+    onOpenNovel: (MangaSummary) -> Unit,
+    onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit
+) {
+    var readerMode by rememberSaveable { mutableStateOf(0) } // 0 = Manga, 1 = Novel
+    val accent = settings.colorSwatch.primaryColor()
+    val onAccent = settings.colorSwatch.onPrimaryColor()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnisuAmbientCirclesBackground(settings = settings)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("Manga", "Novel").forEachIndexed { idx, label ->
+                        val active = readerMode == idx
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) accent else Color.Transparent)
+                                .clickable { readerMode = idx }
+                                .padding(horizontal = 16.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) onAccent else Color.White.copy(alpha = 0.78f),
+                                fontSize = 13.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable(onClick = onOpenSources)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Extension,
+                            contentDescription = "Reader Sources",
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Sources",
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (readerMode == 0) {
+                    MangaScreen(
+                        onOpenMangaSourceSettings = onOpenSources,
+                        onOpenManga = onOpenManga,
+                        appDeviceMode = AppDeviceMode.PHONE,
+                        includeStatusBarPadding = false
+                    )
+                } else {
+                    NovelCatalogScreen(
+                        onOpenNovelSources = onOpenSources,
+                        onOpenNovel = onOpenNovel,
+                        onContinueChapter = onContinueNovelChapter,
+                        includeStatusBarPadding = false
+                    )
                 }
             }
         }

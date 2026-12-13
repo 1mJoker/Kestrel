@@ -111,6 +111,7 @@ class HomeViewModel @Inject constructor(
     private var fetchJob: Job? = null
     private var allCachedRows: List<CatalogRow> = emptyList()
     private var allCachedErrors: Map<String, String> = emptyMap()
+    private val explicitlyLoadedProviderIds = HashSet<String>()
     private var lastLoadedProviderIds: Set<String> = emptySet()
     private val serviceJobs = HashMap<StreamingServiceFilter, Job>()
     private val heroTrailerRequested = HashSet<String>()
@@ -225,6 +226,7 @@ class HomeViewModel @Inject constructor(
                     if (optionIds.isEmpty()) {
                         allCachedRows = emptyList()
                         allCachedErrors = emptyMap()
+                    explicitlyLoadedProviderIds.clear()
                         lastLoadedProviderIds = emptySet()
                         _uiState.update {
                             it.copy(
@@ -272,6 +274,7 @@ class HomeViewModel @Inject constructor(
                 homePrefs.edit().putString(KEY_LAST_PROVIDER, providerId ?: "").apply()
             }
         }
+        val hadError = providerId != null && providerId in allCachedErrors
         if (providerId != null) {
             allCachedErrors = allCachedErrors - providerId
         }
@@ -282,7 +285,7 @@ class HomeViewModel @Inject constructor(
                 providerErrors = filterErrors(allCachedErrors, providerId)
             )
         }
-        if (providerId != null && allCachedRows.none { it.providerId == providerId }) {
+        if (providerId != null && (hadError || allCachedRows.none { it.providerId == providerId } || providerId !in explicitlyLoadedProviderIds)) {
             refreshCatalogs()
         } else if (providerId == null && allCachedRows.isEmpty()) {
             refreshCatalogs()
@@ -728,6 +731,9 @@ class HomeViewModel @Inject constructor(
     fun refreshCatalogs() {
         fetchJob?.cancel()
         val selectedAtStart = _uiState.value.selectedProviderId
+        if (selectedAtStart != null) {
+            explicitlyLoadedProviderIds.add(selectedAtStart)
+        }
         fetchJob = viewModelScope.launch {
             lastPublishAt = 0L
             publishJob?.cancel()

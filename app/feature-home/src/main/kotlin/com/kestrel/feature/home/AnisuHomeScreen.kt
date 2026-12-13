@@ -33,8 +33,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,9 +44,11 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
+import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
@@ -103,7 +106,10 @@ fun AnisuHomeScreen(
     onRequestHeroDetails: (MediaSummary) -> Unit = {},
     activeProviderName: String? = null,
     onOpenProviderPicker: () -> Unit = {},
-    unreadNotificationCount: Int = 0
+    unreadNotificationCount: Int = 0,
+    isLoading: Boolean = false,
+    providerErrors: List<String> = emptyList(),
+    onRetryCatalog: () -> Unit = {}
 ) {
     var expandedCategoryRow by remember { mutableStateOf<CatalogRow?>(null) }
 
@@ -120,16 +126,31 @@ fun AnisuHomeScreen(
             return@Box
         }
 
-        // Order and filter rows according to Settings -> Home Layout
+        // Prioritize configured Home Layout rows, then preserve all other rows returned by the provider
         val orderedRows = remember(catalogRows, settings.homeRows) {
-            val enabledIds = settings.homeRows.filter { it.enabled }
-            val byId = catalogRows.associateBy { it.id.lowercase() }
-            val byTitle = catalogRows.associateBy { it.title.lowercase() }
-            val matched = enabledIds.mapNotNull { cfg ->
-                byId[cfg.id.lowercase()] ?: byTitle[cfg.title.lowercase()]
+            val disabledIds = settings.homeRows.filterNot { it.enabled }.map { it.id.lowercase() }.toSet()
+            val disabledTitles = settings.homeRows.filterNot { it.enabled }.map { it.title.lowercase() }.toSet()
+            val enabledConfigs = settings.homeRows.filter { it.enabled }
+            val remaining = catalogRows.toMutableList()
+            val prioritized = mutableListOf<CatalogRow>()
+            for (cfg in enabledConfigs) {
+                val cfgId = cfg.id.lowercase()
+                val cfgTitle = cfg.title.lowercase()
+                val idx = remaining.indexOfFirst {
+                    it.id.lowercase() == cfgId || it.title.lowercase() == cfgTitle
+                }
+                if (idx >= 0) {
+                    prioritized += remaining.removeAt(idx)
+                }
             }
-            if (matched.isNotEmpty()) matched else catalogRows
+            val extraRows = remaining.filterNot { row ->
+                row.id.lowercase() in disabledIds || row.title.lowercase() in disabledTitles
+            }
+            prioritized + extraRows
         }
+
+        val accent = settings.colorSwatch.primaryColor()
+        val onAccent = settings.colorSwatch.onPrimaryColor()
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -151,12 +172,116 @@ fun AnisuHomeScreen(
                 )
             }
 
-            items(orderedRows, key = { it.id }) { row ->
-                AnisuHomePosterRow(
-                    row = row,
-                    onSeeAll = { expandedCategoryRow = row },
-                    onOpenDetails = onOpenDetails
-                )
+            if (orderedRows.isEmpty()) {
+                item(key = "aura_home_empty_state") {
+                    AnisuFrostedCard(
+                        blurSettings = settings.frostedBlur,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 20.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    color = accent,
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.5.dp
+                                )
+                                Text(
+                                    text = if (!activeProviderName.isNullOrBlank()) {
+                                        "Loading $activeProviderName catalog..."
+                                    } else {
+                                        "Loading provider catalogs..."
+                                    },
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Text(
+                                    text = if (!activeProviderName.isNullOrBlank()) {
+                                        "$activeProviderName returned no catalog rows"
+                                    } else {
+                                        "No catalog rows available"
+                                    },
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (providerErrors.isNotEmpty()) {
+                                    Text(
+                                        text = providerErrors.first(),
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        fontSize = 12.5.sp,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(accent)
+                                            .clickable(onClick = onRetryCatalog)
+                                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            tint = onAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Retry",
+                                            color = onAccent,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.1f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                            .clickable(onClick = onOpenProviderPicker)
+                                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = "Switch Provider",
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    orderedRows,
+                    key = { idx, row -> "${row.providerId}_${row.id}_$idx" }
+                ) { _, row ->
+                    AnisuHomePosterRow(
+                        row = row,
+                        onSeeAll = { expandedCategoryRow = row },
+                        onOpenDetails = onOpenDetails
+                    )
+                }
             }
         }
     }
@@ -601,7 +726,7 @@ private fun AnisuHomePosterRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(row.items, key = { "${row.id}_${it.id}" }) { item ->
+            itemsIndexed(row.items, key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" }) { _, item ->
                 AnisuPosterCard(
                     item = item,
                     modifier = Modifier.width(122.dp),
@@ -698,7 +823,7 @@ fun AnisuCategoryGridScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(row.items, key = { it.id }) { item ->
+            gridItemsIndexed(row.items, key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" }) { _, item ->
                 AnisuPosterCard(
                     item = item,
                     onClick = { onOpenDetails(item) }
