@@ -327,6 +327,7 @@ fun KestrelAppShell(
     var pendingRepoDetailId by remember { mutableStateOf<String?>(null) }
     var settingsNavNonce by remember { mutableIntStateOf(0) }
     var showUpdateDialogManually by remember { mutableStateOf(false) }
+    var isAuraMusicOverlayOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         // Defer update check so cold start stays zero-lag.
@@ -495,6 +496,10 @@ fun KestrelAppShell(
                             onOpenDetails = { media ->
                                 navController.navigate(detailsRoute(media.providerId, media.url))
                             },
+                            onPlayMedia = { media ->
+                                navController.navigate(detailsRoute(media.providerId, media.url, resume = true))
+                            },
+                            onMusicOverlayVisibilityChanged = { isAuraMusicOverlayOpen = it },
                             onOpenManga = { manga ->
                                 navController.navigate(mangaDetailsRoute(manga.extensionId, manga.sourceId, manga.url))
                             },
@@ -980,7 +985,8 @@ fun KestrelAppShell(
         }
 
         val inFullscreenVideoRoute = currentRoute == "player" || currentRoute?.startsWith("iptv_player") == true
-        if (!isTvLayout && musicPlayerState.currentTrack != null && !isMusicExpanded && !inFullscreenVideoRoute) {
+        val hideMiniForAuraMusic = anisuShellActive && isAuraMusicOverlayOpen
+        if (!isTvLayout && musicPlayerState.currentTrack != null && !isMusicExpanded && !inFullscreenVideoRoute && !hideMiniForAuraMusic) {
             val hasBottomDock = liquidDockVisible || anisuShellActive
             val hasProviderChipAboveDock = false
             val miniPlayerBottomPad = when {

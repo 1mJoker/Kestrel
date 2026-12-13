@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.details
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,51 +24,49 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apartment
-import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
-import kotlin.math.abs
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,24 +98,29 @@ import com.kestrel.domain.model.StudioCredit
 import com.kestrel.domain.model.TmdbExtendedMediaDetails
 import com.kestrel.domain.model.TrailerInfo
 import com.kestrel.domain.model.WatchlistBucket
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.abs
 
 private val StreamingYellowCta = Color(0xFFFFD60A)
 private val StreamingYellowOnCta = Color(0xFF141414)
 
+private enum class AnisuDetailsSectionTab(val label: String) {
+    EPISODES("Episodes"),
+    OVERVIEW("Overview"),
+    COMMENTS("Comments")
+}
+
 /**
- * Exact White & Yellow Streaming Details Screen matching the user's reference image
- * (with seamless support for dark mode if toggled off in Appearance -> Layout):
- * - Full-bleed vertical hero artwork with Back & Overflow circular glass buttons
- * - Logo overlay + Rating/Year/Type/Episodes/Genres metadata line
- * - Full-width Yellow "Play Episode 1" pill + circular Download & Bookmark buttons
- * - 5 circular Quick Actions: Favourite, Add to List, Notify, Share, Web
- * - Segmented Tabs: Overview | Episodes | Comments
- * - Complete TMDB-enriched Overview: About (Director/Writer/Read More), Genres,
- *   Percentage Tags (+ Show Spoiler & More), Trailers, Ratings 5..1 bars + Add your rating,
- *   Popularity rankings, More from this Show, Characters / Cast, Staff & Production,
- *   More Like This, and Studio & Production Companies.
+ * Streaming Details Screen:
+ * - Floating Sticky Top Header: Back orb + centered Title Logo & Play pill + Save (+) & More menu
+ * - Full-bleed hero artwork fading cleanly into AMOLED Black (or Light surface if toggled)
+ * - Primary "Play S1 E1" CTA pill + circular (+) Save + circular Download buttons
+ * - Compact Frosted Utility Pill Strip (List, Notify, Share, Web)
+ * - Expandable Synopsis with inline "More" / "Less" toggle
+ * - Season selector pills + clean 16:9 Episode cards (without play icon overlays)
+ * - Complete TMDB Overview (Cast, Staff, Trailers, Ratings, Tags, Studios) & Comments tabs
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -144,16 +151,31 @@ fun AnisuStreamingDetailsScreen(
     val themeAccent = settings.colorSwatch.primaryColor()
     val onThemeAccent = settings.colorSwatch.onPrimaryColor()
     val bg = if (isLight) Color(0xFFFFFFFF) else Color(0xFF000000)
-    val surface = if (isLight) Color(0xFFF3F4F6) else Color(0xFF0E1117)
-    val cardBorder = if (isLight) Color(0xFFE2E5EC) else Color(0xFF1F242E)
+    val surface = if (isLight) Color(0xFFF3F4F6) else Color(0xFF111319)
+    val cardBorder = if (isLight) Color(0xFFE2E5EC) else Color(0xFF232732)
     val textPrimary = if (isLight) Color(0xFF111318) else Color(0xFFF5F6FA)
-    val textSecondary = if (isLight) Color(0xFF555B68) else Color(0xFF9EA6B8)
-    val ctaColor = if (isLight) StreamingYellowCta else themeAccent
-    val onCtaColor = if (isLight) StreamingYellowOnCta else onThemeAccent
-    val detailAccent = if (isLight) Color(0xFFB45309) else themeAccent
-    val accentBar = ctaColor
+    val textSecondary = if (isLight) Color(0xFF555B68) else Color(0xFFA0A7B8)
+    val ctaColor = if (isLight) StreamingYellowCta else Color.White
+    val onCtaColor = if (isLight) StreamingYellowOnCta else Color(0xFF0E1015)
+    val detailAccent = if (isLight) Color(0xFF2563EB) else themeAccent
+    val accentBar = themeAccent
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Overview, 1 = Episodes, 2 = Comments
+    val hasEpisodes = details.episodes.isNotEmpty()
+    val seasons = remember(details.episodes) {
+        details.episodes.map { it.season ?: 1 }.distinct().sorted()
+    }
+    var selectedSeason by rememberSaveable(details.id, seasons) {
+        mutableIntStateOf(seasons.firstOrNull() ?: 1)
+    }
+    val seasonEpisodes = remember(details.episodes, selectedSeason) {
+        details.episodes.filter { (it.season ?: 1) == selectedSeason }
+    }
+
+    var activeTab by remember(details.id, hasEpisodes) {
+        mutableStateOf(
+            if (hasEpisodes) AnisuDetailsSectionTab.EPISODES else AnisuDetailsSectionTab.OVERVIEW
+        )
+    }
     var showFullPlot by remember { mutableStateOf(false) }
     var showSpoilerTags by remember { mutableStateOf(false) }
     var showAllTags by remember { mutableStateOf(false) }
@@ -165,426 +187,429 @@ fun AnisuStreamingDetailsScreen(
 
     val primaryEpisode = details.episodes.firstOrNull()
     val ctaLabel = if (primaryEpisode != null) {
-        "Play Episode ${primaryEpisode.episodeNumber ?: 1}"
+        val sNum = primaryEpisode.season ?: 1
+        val eNum = primaryEpisode.episodeNumber ?: 1
+        "Play S$sNum E$eNum"
     } else {
         "Play Now"
     }
 
-    LazyColumn(
+    val listState = rememberLazyListState()
+    val isHeaderSticky by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 190
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bg),
-        contentPadding = PaddingValues(bottom = 64.dp)
+            .background(bg)
     ) {
-        // 1. Full-Bleed Vertical Hero Artwork + Logo Overlay + White Bottom Fade
-        item(key = "hero") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (settings.verticalHeroBanner) 470.dp else 300.dp)
-            ) {
-                AsyncImage(
-                    model = details.posterUrl ?: details.backdropUrl,
-                    contentDescription = details.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Soft blend into the White (or Dark) page canvas
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 72.dp)
+        ) {
+            // 1. Full-Bleed Vertical Hero Artwork + Logo Overlay
+            item(key = "hero") {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.28f),
-                                    0.55f to Color.Transparent,
-                                    0.86f to bg.copy(alpha = 0.82f),
-                                    1.0f to bg
-                                )
-                            )
-                        )
-                )
-
-                // Top Circular Back & Overflow Menu Buttons
-                Row(
-                    modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(380.dp)
                 ) {
-                    val topOrbBg = if (isLight) Color.White.copy(alpha = 0.86f) else Color.Black.copy(alpha = 0.56f)
-                    val topOrbTint = if (isLight) Color(0xFF141414) else Color.White
-                    val topOrbBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.18f)
+                    AsyncImage(
+                        model = details.backdropUrl ?: details.posterUrl,
+                        contentDescription = details.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(topOrbBg)
-                            .border(1.dp, topOrbBorder, CircleShape)
-                            .clickable(onClick = onBack),
-                        contentAlignment = Alignment.Center
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Black.copy(alpha = 0.45f),
+                                        0.38f to Color.Transparent,
+                                        0.76f to bg.copy(alpha = 0.80f),
+                                        1.0f to bg
+                                    )
+                                )
+                            )
+                    )
+
+                    // Centered Title Logo / Display Title
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = topOrbTint
-                        )
-                    }
-
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(topOrbBg)
-                                .border(1.dp, topOrbBorder, CircleShape)
-                                .clickable { showMoreMenu = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "More options",
-                                tint = topOrbTint
+                        if (!details.logoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = details.logoUrl,
+                                contentDescription = details.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .height(74.dp)
+                                    .fillMaxWidth(0.76f)
+                            )
+                        } else {
+                            Text(
+                                text = details.title,
+                                color = textPrimary,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Black,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            containerColor = if (isLight) Color.White else Color(0xFF12161F)
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Open in Web Browser", color = textPrimary) },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.Public, null, tint = textPrimary, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onOpenWeb()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (isNotified) "Disable Episode Alerts" else "Notify New Episodes",
-                                        color = textPrimary
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
-                                        null,
-                                        tint = if (isNotified) ctaColor else textPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onToggleNotify()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Share", color = textPrimary) },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.Share, null, tint = textPrimary, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onShare()
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Centered Title Logo / Stylized Title at bottom of hero
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (!details.logoUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = details.logoUrl,
-                            contentDescription = details.title,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.height(78.dp).fillMaxWidth(0.76f)
-                        )
-                    } else {
-                        Text(
-                            text = details.title,
-                            color = textPrimary,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Black,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
-        }
 
-        // 2. Metadata Strip: ★ 8.8 · 2026 · TV · 12 Episodes · Action, Adventure, Fantasy
-        item(key = "metadata_and_ctas") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxWidth()
+            // 2. Metadata Strip + Primary Play/Save/Download Row + Sleek Utility Strip + Synopsis + Segmented Switch
+            item(key = "metadata_and_ctas") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = null,
-                        tint = if (isLight) Color(0xFF4B5563) else ctaColor,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    val ratingStr = details.rating?.let { String.format(Locale.US, "%.1f", it) } ?: "8.5"
-                    val typeStr = if (details.episodes.isNotEmpty()) "TV" else "Movie"
-                    val epStr = if (details.episodes.isNotEmpty()) "${details.episodes.size} Episodes" else null
-                    val genreStr = details.tags.take(3).joinToString(", ")
-                    val meta = listOfNotNull(
-                        ratingStr,
-                        details.year?.toString(),
-                        typeStr,
-                        epStr,
-                        genreStr.takeIf { it.isNotBlank() }
-                    ).joinToString("  ·  ")
-
-                    Text(
-                        text = meta,
-                        color = textSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                // 3. Primary Yellow Play Pill + Circular Download + Circular Bookmark
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .clip(CircleShape)
-                            .background(ctaColor)
-                            .clickable { onPlayEpisode(primaryEpisode) },
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        val ratingStr = details.rating?.takeIf { it > 0.0 }?.let { String.format(Locale.US, "%.1f", it) }
+                        val typeStr = if (details.episodes.isNotEmpty()) "TV" else "Movie"
+                        val seasonCountStr = when {
+                            seasons.size > 1 -> "${seasons.size} Seasons"
+                            details.episodes.isNotEmpty() -> "${details.episodes.size} Episodes"
+                            else -> null
+                        }
+                        val genreStr = details.tags.take(2).joinToString(" • ")
+                        val meta = listOfNotNull(
+                            details.year?.toString(),
+                            genreStr.takeIf { it.isNotBlank() },
+                            seasonCountStr ?: typeStr
+                        ).joinToString("  •  ")
+
+                        Text(
+                            text = meta,
+                            color = textSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (ratingStr != null) {
+                            Spacer(Modifier.width(8.dp))
                             Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
+                                imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
-                                tint = onCtaColor,
-                                modifier = Modifier.size(22.dp)
+                                tint = Color(0xFFFACC15),
+                                modifier = Modifier.size(14.dp)
                             )
+                            Spacer(Modifier.width(3.dp))
                             Text(
-                                text = ctaLabel,
-                                color = onCtaColor,
-                                fontSize = 15.5.sp,
+                                text = ratingStr,
+                                color = textPrimary,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
 
-                    CircleOutlineButton(
-                        icon = Icons.Outlined.Download,
-                        contentDescription = "Download",
-                        borderColor = cardBorder,
-                        iconTint = textPrimary,
-                        onClick = onDownload
-                    )
-                }
+                    Spacer(Modifier.height(16.dp))
 
-                Spacer(Modifier.height(20.dp))
-
-                // 4. Five Circular Quick Action Buttons (Favourite, Add to List, Notify, Share, Web)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    QuickCircleAction(
-                        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        label = if (isFavorite) "Saved" else "Save",
-                        iconTint = if (isFavorite) ctaColor else textPrimary,
-                        borderColor = cardBorder,
-                        labelColor = textPrimary,
-                        onClick = onToggleFavorite
-                    )
-                    QuickCircleAction(
-                        icon = Icons.Outlined.PlaylistAdd,
-                        label = savedBucket?.displayName ?: "Add to List",
-                        iconTint = textPrimary,
-                        borderColor = cardBorder,
-                        labelColor = textPrimary,
-                        onClick = { showListDialog = true }
-                    )
-                    QuickCircleAction(
-                        icon = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
-                        label = "Notify",
-                        iconTint = if (isNotified) ctaColor else textPrimary,
-                        borderColor = cardBorder,
-                        labelColor = textPrimary,
-                        onClick = onToggleNotify
-                    )
-                    QuickCircleAction(
-                        icon = Icons.Outlined.Share,
-                        label = "Share",
-                        iconTint = textPrimary,
-                        borderColor = cardBorder,
-                        labelColor = textPrimary,
-                        onClick = onShare
-                    )
-                    QuickCircleAction(
-                        icon = Icons.Outlined.Public,
-                        label = "Web",
-                        iconTint = textPrimary,
-                        borderColor = cardBorder,
-                        labelColor = textPrimary,
-                        onClick = onOpenWeb
-                    )
-                }
-
-                Spacer(Modifier.height(22.dp))
-
-                // 5. Segmented Control: Overview | Episodes | Comments
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(surface)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("Overview", "Episodes", "Comments").forEachIndexed { idx, tabTitle ->
-                        val active = idx == selectedTab
+                    // Primary Pill: [ ▶ Play S1 E1 ] + [ + ] + [ ↓ ]
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
+                                .height(48.dp)
                                 .clip(CircleShape)
-                                .background(if (active) bg else Color.Transparent)
-                                .clickable { selectedTab = idx },
+                                .background(ctaColor)
+                                .clickable { onPlayEpisode(primaryEpisode) },
                             contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (idx == 2) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ChatBubbleOutline,
-                                        contentDescription = null,
-                                        tint = if (active) textPrimary else textSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = onCtaColor,
+                                    modifier = Modifier.size(21.dp)
+                                )
                                 Text(
-                                    text = tabTitle,
-                                    color = if (active) textPrimary else textSecondary,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                    text = ctaLabel,
+                                    color = onCtaColor,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(surface)
+                                .border(1.dp, cardBorder, CircleShape)
+                                .clickable(onClick = onToggleFavorite),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Rounded.Check else Icons.Rounded.Add,
+                                contentDescription = if (isFavorite) "Saved" else "Save",
+                                tint = if (isFavorite) detailAccent else textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(surface)
+                                .border(1.dp, cardBorder, CircleShape)
+                                .clickable(onClick = onDownload),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = "Download",
+                                tint = textPrimary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    // Compact Sleek Frosted Utility Strip (List, Notify, Share, Web)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        UtilityCompactChip(
+                            icon = Icons.Outlined.PlaylistAdd,
+                            label = savedBucket?.displayName ?: "List",
+                            active = savedBucket != null,
+                            surface = surface,
+                            borderColor = cardBorder,
+                            textColor = textPrimary,
+                            accent = detailAccent,
+                            onClick = { showListDialog = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                        UtilityCompactChip(
+                            icon = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
+                            label = "Notify",
+                            active = isNotified,
+                            surface = surface,
+                            borderColor = cardBorder,
+                            textColor = textPrimary,
+                            accent = detailAccent,
+                            onClick = onToggleNotify,
+                            modifier = Modifier.weight(1f)
+                        )
+                        UtilityCompactChip(
+                            icon = Icons.Outlined.Share,
+                            label = "Share",
+                            active = false,
+                            surface = surface,
+                            borderColor = cardBorder,
+                            textColor = textPrimary,
+                            accent = detailAccent,
+                            onClick = onShare,
+                            modifier = Modifier.weight(1f)
+                        )
+                        UtilityCompactChip(
+                            icon = Icons.Outlined.Public,
+                            label = "Web",
+                            active = false,
+                            surface = surface,
+                            borderColor = cardBorder,
+                            textColor = textPrimary,
+                            accent = detailAccent,
+                            onClick = onOpenWeb,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    // Expandable Synopsis directly visible like Screenshot 7
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = details.plot ?: "No synopsis available yet.",
+                            color = textPrimary.copy(alpha = 0.88f),
+                            fontSize = 14.5.sp,
+                            lineHeight = 21.sp,
+                            maxLines = if (showFullPlot) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (showFullPlot) "Less" else "More",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { showFullPlot = !showFullPlot }
+                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    // Segmented Switch: Episodes | Overview | Comments
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(surface)
+                            .border(1.dp, cardBorder, CircleShape)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AnisuDetailsSectionTab.entries.forEach { tab ->
+                            val active = tab == activeTab
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) textPrimary else Color.Transparent)
+                                    .clickable { activeTab = tab },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    color = if (active) bg else textSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
                         }
                     }
+
+                    Spacer(Modifier.height(14.dp))
                 }
             }
-        }
 
-        // TAB 0: OVERVIEW — Complete TMDB & Anisu Detail Sections
-        if (selectedTab == 0) {
-            item(key = "about_section") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 20.dp)
-                ) {
-                    Text(
-                        text = "ABOUT",
-                        color = textSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-
-                    val directorName = extended.director ?: details.director
-                    val writerName = extended.writer
-                    if (!directorName.isNullOrBlank()) {
-                        Text(
-                            text = "Director: $directorName",
-                            color = textSecondary,
-                            fontSize = 13.5.sp
-                        )
-                    }
-                    if (!writerName.isNullOrBlank()) {
-                        Text(
-                            text = "Writer: $writerName",
-                            color = textSecondary,
-                            fontSize = 13.5.sp
-                        )
-                    }
-                    if (!directorName.isNullOrBlank() || !writerName.isNullOrBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                    }
-
-                    Text(
-                        text = details.plot ?: "No synopsis available yet.",
-                        color = textPrimary,
-                        fontSize = 15.sp,
-                        lineHeight = 22.sp,
-                        maxLines = if (showFullPlot) Int.MAX_VALUE else 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (showFullPlot) "Show Less" else "Read More",
-                        color = detailAccent,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { showFullPlot = !showFullPlot }
-                    )
-
-                    if (details.tags.isNotEmpty()) {
-                        Spacer(Modifier.height(14.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+            // TAB 0: EPISODES (Default for Series/Anime — Season Pills + Clean Thumbnail Episode Cards)
+            if (activeTab == AnisuDetailsSectionTab.EPISODES) {
+                if (seasons.isNotEmpty() && details.episodes.isNotEmpty()) {
+                    item(key = "season_selector_pills") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            details.tags.forEach { genre ->
+                            items(seasons, key = { "season_$it" }) { seasonNum ->
+                                val active = seasonNum == selectedSeason
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(surface)
-                                        .border(1.dp, cardBorder, CircleShape)
-                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                        .background(if (active) Color.White else surface)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (active) Color.White else cardBorder,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { selectedSeason = seasonNum }
+                                        .padding(horizontal = 18.dp, vertical = 9.dp)
                                 ) {
                                     Text(
-                                        text = genre,
-                                        color = textPrimary,
+                                        text = "Season $seasonNum",
+                                        color = if (active) Color(0xFF0E1015) else textPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (seasonEpisodes.isEmpty()) {
+                    item(key = "episodes_empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No episodes listed for this source. Use Play Now above to watch directly.",
+                                color = textSecondary,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else {
+                    items(seasonEpisodes, key = { "ep_${it.id}_${it.season}_${it.episodeNumber}" }) { ep ->
+                        // Clean Episode Card — NO round play icon overlay on thumbnail!
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(surface.copy(alpha = 0.72f))
+                                .border(0.75.dp, cardBorder.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .clickable { onPlayEpisode(ep) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = ep.posterUrl ?: details.backdropUrl ?: details.posterUrl,
+                                contentDescription = ep.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .height(78.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF1B1F28))
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${ep.episodeNumber ?: 1}. ${ep.name}",
+                                    color = textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val epDescription = ep.description
+                                if (!epDescription.isNullOrBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = epDescription,
+                                        color = textSecondary,
                                         fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium
+                                        lineHeight = 17.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                ep.runtimeMinutes?.let { mins ->
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "${mins}m",
+                                        color = textSecondary.copy(alpha = 0.75f),
+                                        fontSize = 11.sp
                                     )
                                 }
                             }
@@ -593,6 +618,60 @@ fun AnisuStreamingDetailsScreen(
                 }
             }
 
+            // TAB 1: OVERVIEW — Complete TMDB & Anisu Detail Sections
+            if (activeTab == AnisuDetailsSectionTab.OVERVIEW) {
+                val directorName = extended.director ?: details.director
+                val writerName = extended.writer
+                if (!directorName.isNullOrBlank() || !writerName.isNullOrBlank() || details.tags.isNotEmpty()) {
+                    item(key = "credits_genres_section") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            if (!directorName.isNullOrBlank() || !writerName.isNullOrBlank()) {
+                                Text(
+                                    text = "CREDITS",
+                                    color = textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                if (!directorName.isNullOrBlank()) {
+                                    Text(text = "Director: $directorName", color = textPrimary, fontSize = 14.sp)
+                                }
+                                if (!writerName.isNullOrBlank()) {
+                                    Text(text = "Writer: $writerName", color = textSecondary, fontSize = 13.5.sp)
+                                }
+                            }
+                            if (details.tags.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    details.tags.forEach { genre ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(surface)
+                                                .border(1.dp, cardBorder, CircleShape)
+                                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = genre,
+                                                color = textPrimary,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             // Percentage Tags + Show Spoiler + More
             if (extended.weightedTags.isNotEmpty()) {
                 item(key = "tags_section") {
@@ -1225,83 +1304,10 @@ fun AnisuStreamingDetailsScreen(
                     }
                 }
             }
-        }
-
-        // TAB 1: EPISODES
-        if (selectedTab == 1) {
-            items(details.episodes, key = { it.id }) { ep ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlayEpisode(ep) }
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(124.dp)
-                            .height(74.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(surface),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AsyncImage(
-                            model = ep.posterUrl ?: details.backdropUrl,
-                            contentDescription = ep.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(ctaColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Play",
-                                tint = onCtaColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Episode ${ep.episodeNumber ?: 1} · ${ep.name}",
-                            color = textPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val epDescription = ep.description
-                        if (!epDescription.isNullOrBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = epDescription,
-                                color = textSecondary,
-                                fontSize = 12.5.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        ep.runtimeMinutes?.let { mins ->
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "${mins}m",
-                                color = textSecondary,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
         // TAB 2: COMMENTS
-        if (selectedTab == 2) {
+        if (activeTab == AnisuDetailsSectionTab.COMMENTS) {
             item(key = "comment_composer") {
                 Row(
                     modifier = Modifier
@@ -1415,6 +1421,194 @@ fun AnisuStreamingDetailsScreen(
         }
     }
 
+
+        // Sticky Floating Top Header matching Screenshot 7: [ ← ]  [ Logo + Play ]  [ + ] [ ⋮ ]
+        val stickyBgAlpha by animateFloatAsState(
+            targetValue = if (isHeaderSticky) 0.92f else 0f,
+            label = "details_sticky_bg"
+        )
+        val topOrbBg = if (isLight) Color.White.copy(alpha = 0.86f) else Color.Black.copy(alpha = 0.56f)
+        val topOrbTint = if (isLight) Color(0xFF141414) else Color.White
+        val topOrbBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.18f)
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            bg.copy(alpha = stickyBgAlpha),
+                            bg.copy(alpha = stickyBgAlpha * 0.72f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(topOrbBg)
+                        .border(1.dp, topOrbBorder, CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = topOrbTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isHeaderSticky,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (!details.logoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = details.logoUrl,
+                                contentDescription = details.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .height(26.dp)
+                                    .widthIn(max = 136.dp)
+                            )
+                        } else {
+                            Text(
+                                text = details.title,
+                                color = textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 140.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(ctaColor)
+                                .clickable { onPlayEpisode(primaryEpisode) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Play",
+                                color = onCtaColor,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(topOrbBg)
+                            .border(1.dp, topOrbBorder, CircleShape)
+                            .clickable(onClick = onToggleFavorite),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Check else Icons.Rounded.Add,
+                            contentDescription = "Save",
+                            tint = if (isFavorite) detailAccent else topOrbTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(topOrbBg)
+                                .border(1.dp, topOrbBorder, CircleShape)
+                                .clickable { showMoreMenu = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More options",
+                                tint = topOrbTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            containerColor = if (isLight) Color.White else Color(0xFF12161F)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Open in Web Browser", color = textPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Public, null, tint = textPrimary, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenWeb()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isNotified) "Disable Episode Alerts" else "Notify New Episodes",
+                                        color = textPrimary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
+                                        null,
+                                        tint = if (isNotified) detailAccent else textPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleNotify()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share", color = textPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Share, null, tint = textPrimary, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onShare()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
     // Add to List Status Picker Dialog
     if (showListDialog) {
         AlertDialog(
@@ -1494,64 +1688,46 @@ fun AnisuStreamingDetailsScreen(
 }
 
 @Composable
-private fun CircleOutlineButton(
+private fun UtilityCompactChip(
     icon: ImageVector,
-    contentDescription: String,
+    label: String,
+    active: Boolean,
+    surface: Color,
     borderColor: Color,
-    iconTint: Color,
-    onClick: () -> Unit
+    textColor: Color,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = Modifier
-            .size(50.dp)
-            .clip(CircleShape)
-            .border(1.2.dp, borderColor, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) accent.copy(alpha = 0.16f) else surface)
+            .border(
+                width = 1.dp,
+                color = if (active) accent.copy(alpha = 0.45f) else borderColor,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp)
+            contentDescription = label,
+            tint = if (active) accent else textColor.copy(alpha = 0.85f),
+            modifier = Modifier.size(15.dp)
         )
-    }
-}
-
-@Composable
-private fun QuickCircleAction(
-    icon: ImageVector,
-    label: String,
-    iconTint: Color,
-    borderColor: Color,
-    labelColor: Color,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .border(1.2.dp, borderColor, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(21.dp)
-            )
-        }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
             text = label,
-            color = labelColor,
+            color = if (active) accent else textColor.copy(alpha = 0.9f),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -91,7 +91,7 @@ import com.kestrel.domain.model.GenreCategory
 import com.kestrel.domain.model.MangaSummary
 import com.kestrel.feature.manga.MangaScreen
 import com.kestrel.feature.manga.NovelCatalogScreen
-import com.kestrel.feature.music.ui.MusicScreen
+import com.kestrel.feature.music.ui.AuraMusicScreen
 import com.kestrel.feature.home.AnisuHomeScreen
 import com.kestrel.feature.schedule.AnisuScheduleScreen
 import com.kestrel.feature.search.AnisuSearchScreen
@@ -135,8 +135,11 @@ fun KestrelAnisuShellHost(
     onUpdateSettings: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
     onSelectUiLayoutMode: (UiLayoutMode) -> Unit,
     onOpenDetails: (MediaSummary) -> Unit,
+    onPlayMedia: (MediaSummary) -> Unit = onOpenDetails,
     onRequestHeroDetails: (MediaSummary) -> Unit,
     onToggleFavorite: (MediaSummary) -> Unit,
+    onUpdateProfile: (id: String, name: String, avatarColorHex: Long, avatarUrl: String?) -> Unit = { _, _, _, _ -> },
+    onMusicOverlayVisibilityChanged: (Boolean) -> Unit = {},
     onOpenProviderPicker: () -> Unit,
     onRetryCatalog: () -> Unit,
     onEnableNotifications: () -> Unit,
@@ -166,10 +169,11 @@ fun KestrelAnisuShellHost(
     modifier: Modifier = Modifier
 ) {
     // rememberSaveable so the selected tab survives opening a Details page and coming back.
-    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Music, 3=Reader, 4=Schedule, 5=Profile
+    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Reader, 3=Schedule, 4=Profile
     var showingSettings by rememberSaveable { mutableStateOf(false) }
     var settingsInitialRouteName by rememberSaveable { mutableStateOf(AuraSettingsRoute.ROOT.name) }
     var showingNotifications by rememberSaveable { mutableStateOf(false) }
+    var showingMusicOverlay by rememberSaveable { mutableStateOf(false) }
 
     val settingsInitialRoute = remember(settingsInitialRouteName) {
         runCatching { AuraSettingsRoute.valueOf(settingsInitialRouteName) }
@@ -180,16 +184,24 @@ fun KestrelAnisuShellHost(
     BackHandler(enabled = showingNotifications) {
         showingNotifications = false
     }
+    // Standalone Aura Music overlay back handling
+    BackHandler(enabled = showingMusicOverlay && !showingSettings && !showingNotifications) {
+        showingMusicOverlay = false
+    }
     // Non-Home tab back handling (when Settings is active, AnisuSettingsHubScreen handles its own BackHandler!)
-    BackHandler(enabled = !showingSettings && !showingNotifications && selectedTab != 0) {
+    BackHandler(enabled = !showingSettings && !showingNotifications && !showingMusicOverlay && selectedTab != 0) {
         selectedTab = 0
     }
 
     val scrollState = rememberAnisuNavScrollState()
 
-    LaunchedEffect(selectedTab, showingSettings, showingNotifications) {
+    LaunchedEffect(showingMusicOverlay, showingSettings) {
+        onMusicOverlayVisibilityChanged(showingMusicOverlay && !showingSettings)
+    }
+
+    LaunchedEffect(selectedTab, showingSettings, showingNotifications, showingMusicOverlay) {
         scrollState.show()
-        if (selectedTab == 4) {
+        if (selectedTab == 3) {
             onEnsureScheduleLoaded()
         }
     }
@@ -250,7 +262,8 @@ fun KestrelAnisuShellHost(
                     unreadNotificationCount = unreadCount,
                     isLoading = isCatalogLoading,
                     providerErrors = catalogErrors,
-                    onRetryCatalog = onRetryCatalog
+                    onRetryCatalog = onRetryCatalog,
+                    onPlayMedia = onPlayMedia
                 )
                 1 -> AnisuSearchScreen(
                     uiState = searchUiState,
@@ -270,11 +283,7 @@ fun KestrelAnisuShellHost(
                         showingSettings = true
                     }
                 )
-                2 -> MusicScreen(
-                    appDeviceMode = AppDeviceMode.PHONE,
-                    modifier = Modifier.fillMaxSize()
-                )
-                3 -> AuraReaderHubScreen(
+                2 -> AuraReaderHubScreen(
                     settings = settings,
                     onOpenSources = {
                         settingsInitialRouteName = AuraSettingsRoute.MANGA_NOVEL_HUB.name
@@ -284,7 +293,7 @@ fun KestrelAnisuShellHost(
                     onOpenNovel = onOpenNovel,
                     onContinueNovelChapter = onContinueNovelChapter
                 )
-                4 -> AnisuScheduleScreen(
+                3 -> AnisuScheduleScreen(
                     scheduleItems = scheduleItems,
                     settings = settings,
                     onToggleNotify = onToggleScheduleNotify,
@@ -303,9 +312,11 @@ fun KestrelAnisuShellHost(
                         )
                     }
                 )
-                5 -> AnisuProfileScreen(
+                4 -> AnisuProfileScreen(
                     profileName = profileName,
+                    activeProfile = activeProfile,
                     connectedProviderLabel = connectedProviderLabel,
+                    appVersionName = appVersionName,
                     favorites = favorites,
                     watching = watching,
                     planning = planning,
@@ -316,11 +327,25 @@ fun KestrelAnisuShellHost(
                         settingsInitialRouteName = AuraSettingsRoute.INTEGRATIONS_AUTH.name
                         showingSettings = true
                     },
+                    onUpdateProfile = onUpdateProfile,
+                    onOpenDownloads = onOpenDownloads,
+                    onOpenMusic = { showingMusicOverlay = true },
+                    onOpenRemote = {
+                        settingsInitialRouteName = AuraSettingsRoute.WATCH_PARTY.name
+                        showingSettings = true
+                    },
                     onOpenSettings = {
                         settingsInitialRouteName = AuraSettingsRoute.ROOT.name
                         showingSettings = true
                     },
-                    onOpenDownloads = onOpenDownloads,
+                    onOpenReportBug = {
+                        settingsInitialRouteName = AuraSettingsRoute.SYSTEM.name
+                        showingSettings = true
+                    },
+                    onOpenUpdates = {
+                        settingsInitialRouteName = AuraSettingsRoute.UPDATES.name
+                        showingSettings = true
+                    },
                     onOpenEntry = { entry ->
                         onOpenDetails(
                             MediaSummary(
@@ -345,8 +370,29 @@ fun KestrelAnisuShellHost(
                 navSettings = settings.navBar,
                 blurSettings = settings.frostedBlur,
                 colorSwatch = settings.colorSwatch,
-                hidden = scrollState.isNavHidden || showingNotifications,
+                hidden = scrollState.isNavHidden || showingNotifications || showingMusicOverlay,
                 modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+
+        // Standalone Liquid Glass Aura Music experience launched from Profile
+        AnimatedVisibility(
+            visible = showingMusicOverlay && !showingSettings,
+            enter = fadeIn(animationSpec = tween(220)) +
+                slideInVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) { it / 10 },
+            exit = fadeOut(animationSpec = tween(170)) +
+                slideOutVertically(animationSpec = tween(170)) { it / 10 }
+        ) {
+            AuraMusicScreen(
+                activeProfile = activeProfile,
+                settings = settings,
+                onClose = { showingMusicOverlay = false },
+                modifier = Modifier.fillMaxSize()
             )
         }
 

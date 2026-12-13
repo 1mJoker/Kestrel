@@ -41,12 +41,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -82,6 +83,7 @@ import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.MediaDetails
 import com.kestrel.domain.model.MediaSummary
+import com.kestrel.domain.model.MediaType
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -109,7 +111,8 @@ fun AnisuHomeScreen(
     unreadNotificationCount: Int = 0,
     isLoading: Boolean = false,
     providerErrors: List<String> = emptyList(),
-    onRetryCatalog: () -> Unit = {}
+    onRetryCatalog: () -> Unit = {},
+    onPlayMedia: (MediaSummary) -> Unit = onOpenDetails
 ) {
     var expandedCategoryRow by remember { mutableStateOf<CatalogRow?>(null) }
 
@@ -166,6 +169,7 @@ fun AnisuHomeScreen(
                     unreadNotificationCount = unreadNotificationCount,
                     onRequestHeroDetails = onRequestHeroDetails,
                     onOpenDetails = onOpenDetails,
+                    onPlayMedia = onPlayMedia,
                     onToggleFavorite = onToggleFavorite,
                     onOpenNotifications = onOpenNotifications,
                     onOpenProviderPicker = onOpenProviderPicker
@@ -297,15 +301,14 @@ private fun AnisuHeroCarouselBanner(
     unreadNotificationCount: Int,
     onRequestHeroDetails: (MediaSummary) -> Unit,
     onOpenDetails: (MediaSummary) -> Unit,
+    onPlayMedia: (MediaSummary) -> Unit,
     onToggleFavorite: (MediaSummary) -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenProviderPicker: () -> Unit
 ) {
     val ctaBg = settings.colorSwatch.primaryColor()
-    val ctaFg = settings.colorSwatch.onPrimaryColor()
 
     if (items.isEmpty()) {
-        // Show top bar controls even while catalog is loading or empty so user can switch providers / open notifications
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -328,7 +331,6 @@ private fun AnisuHeroCarouselBanner(
 
     val pagerState = rememberPagerState(pageCount = { items.size })
 
-    // Fetch enriched title logo & genres for active slide + prefetch next slide smoothly
     LaunchedEffect(pagerState.currentPage, items) {
         val cur = items.getOrNull(pagerState.currentPage)
         if (cur != null) onRequestHeroDetails(cur)
@@ -354,25 +356,29 @@ private fun AnisuHeroCarouselBanner(
         ?: currentItem.logoUrl?.takeIf { it.isNotBlank() }
     val resolvedGenres = remember(enriched, currentItem) {
         val raw = enriched?.tags?.takeIf { it.isNotEmpty() } ?: currentItem.genres
-        raw.filter { it.isNotBlank() }.distinct().take(3)
+        raw.filter { it.isNotBlank() }.distinct().take(2)
     }
     val resolvedYear = enriched?.year ?: currentItem.year
     val resolvedRating = enriched?.rating?.takeIf { it > 0.0 } ?: currentItem.rating?.takeIf { it > 0.0 }
-
-    // Smooth animated rating count-up on load / slide change
-    val animatedRating by animateFloatAsState(
-        targetValue = (resolvedRating ?: 0.0).toFloat(),
-        animationSpec = spring(
-            dampingRatio = 0.8f,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "hero_rating_anim"
-    )
+    val resolvedOverview = enriched?.plot?.takeIf { it.isNotBlank() }
+    val typeLabel = when (enriched?.type ?: currentItem.type) {
+        MediaType.SERIES -> "Series"
+        MediaType.ANIME -> "Anime"
+        MediaType.MOVIE -> "Movie"
+        else -> currentItem.type.name.lowercase(Locale.US).replaceFirstChar { it.uppercase() }
+    }
+    val qualityText = currentItem.qualityLabel?.takeIf { it.isNotBlank() } ?: "HD"
+    val statusBadgeLabel = when {
+        enriched?.showStatus?.contains("air", ignoreCase = true) == true ||
+            enriched?.showStatus?.contains("ongoing", ignoreCase = true) == true -> "ONGOING SERIES"
+        resolvedYear != null && resolvedYear >= 2025 -> "NOW STREAMING"
+        else -> "FEATURED"
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(545.dp)
+            .height(565.dp)
     ) {
         HorizontalPager(
             state = pagerState,
@@ -391,7 +397,7 @@ private fun AnisuHeroCarouselBanner(
             )
         }
 
-        // Cinematic atmospheric fade scrim
+        // Deep atmospheric AMOLED gradient fade
         val bottomCanvas = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
         Box(
             modifier = Modifier
@@ -399,17 +405,17 @@ private fun AnisuHeroCarouselBanner(
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.42f),
-                            0.24f to Color.Transparent,
-                            0.52f to bottomCanvas.copy(alpha = 0.35f),
-                            0.78f to bottomCanvas.copy(alpha = 0.88f),
+                            0.0f to Color.Black.copy(alpha = 0.44f),
+                            0.22f to Color.Transparent,
+                            0.46f to bottomCanvas.copy(alpha = 0.34f),
+                            0.74f to bottomCanvas.copy(alpha = 0.88f),
                             1.0f to bottomCanvas
                         )
                     )
                 )
         )
 
-        // Top-right frosted controls: Provider Selector + Notification Bell
+        // Top-right controls: Provider Picker + Notification Bell
         HeroTopRightControls(
             activeProviderName = activeProviderName,
             unreadNotificationCount = unreadNotificationCount,
@@ -422,7 +428,7 @@ private fun AnisuHeroCarouselBanner(
                 .padding(top = 12.dp, end = 16.dp)
         )
 
-        // Bottom centered hero logo/title + genres + animated rating + CTAs + pager dots
+        // Bottom Centered Editorial Overlay (Status Pill -> Logo -> Metadata -> 2-line Plot -> Play/+ /i -> Indicator)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -430,18 +436,38 @@ private fun AnisuHeroCarouselBanner(
                 .padding(horizontal = 22.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Centered Status Badge Pill
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = statusBadgeLabel,
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Title Logo or Clean Drop-Shadowed Display Title
             AnimatedContent(
                 targetState = currentItem.id to resolvedLogoUrl,
                 transitionSpec = {
-                    (fadeIn(tween(260)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260))) togetherWith
-                        fadeOut(tween(180))
+                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(240))) togetherWith
+                        fadeOut(tween(170))
                 },
                 label = "hero_logo_or_title"
             ) { (_, logoUrl) ->
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!logoUrl.isNullOrBlank()) {
@@ -450,8 +476,8 @@ private fun AnisuHeroCarouselBanner(
                             contentDescription = currentItem.title,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .fillMaxWidth(0.76f)
-                                .height(78.dp)
+                                .fillMaxWidth(0.78f)
+                                .height(80.dp)
                         )
                     } else {
                         Text(
@@ -460,14 +486,14 @@ private fun AnisuHeroCarouselBanner(
                             fontSize = 28.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
-                            lineHeight = 33.sp,
+                            lineHeight = 32.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
                                 shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.72f),
+                                    color = Color.Black.copy(alpha = 0.78f),
                                     offset = Offset(0f, 3f),
-                                    blurRadius = 10f
+                                    blurRadius = 12f
                                 )
                             ),
                             modifier = Modifier.fillMaxWidth()
@@ -478,71 +504,87 @@ private fun AnisuHeroCarouselBanner(
 
             Spacer(Modifier.height(10.dp))
 
-            // Animated Rating + Year + Genre Pills row
+            // Compact Metadata Line: [HD] Type • Genre1 • Genre2 • Year (• ★ Rating)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 6.dp)
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
             ) {
-                if (animatedRating > 0.1f) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = Color(0xFFFACC15),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = String.format(Locale.US, "%.1f", animatedRating),
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                if (resolvedYear != null) {
-                    HeroMetaChip(label = resolvedYear.toString())
-                }
-
-                resolvedGenres.take(if (resolvedYear != null) 2 else 3).forEach { genre ->
-                    HeroMetaChip(label = genre)
-                }
-
-                if (resolvedGenres.isEmpty() && resolvedYear == null) {
-                    HeroMetaChip(
-                        label = currentItem.type.name.lowercase(Locale.US)
-                            .replaceFirstChar { it.uppercase() }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = qualityText,
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
+                Spacer(Modifier.width(7.dp))
+                val metaParts = buildList {
+                    add(typeLabel)
+                    resolvedGenres.forEach { add(it) }
+                    resolvedYear?.let { add(it.toString()) }
+                    if (resolvedRating != null) {
+                        add("★ ${String.format(Locale.US, "%.1f", resolvedRating)}")
+                    }
+                }
+                Text(
+                    text = metaParts.joinToString(" • "),
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
+            if (!resolvedOverview.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = resolvedOverview,
+                    color = Color.White.copy(alpha = 0.70f),
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(0.94f)
+                )
+            }
 
+            Spacer(Modifier.height(14.dp))
+
+            // Action Row: [ ▶ Play ] [ + ] [ ⓘ ]
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(46.dp)
                         .clip(CircleShape)
-                        .background(ctaBg)
-                        .clickable { onOpenDetails(currentItem) }
-                        .padding(horizontal = 32.dp),
-                    contentAlignment = Alignment.Center
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .clickable { onPlayMedia(currentItem) }
+                        .padding(horizontal = 28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
+                    )
                     Text(
-                        text = "View Details",
-                        color = ctaFg,
+                        text = "Play",
+                        color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -550,43 +592,65 @@ private fun AnisuHeroCarouselBanner(
 
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(46.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1A1D24).copy(alpha = 0.84f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
                         .clickable { onToggleFavorite(currentItem) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Favourite",
-                        tint = if (isFav) Color(0xFFFF4D6D) else Color.White,
+                        imageVector = if (isFav) Icons.Rounded.Check else Icons.Rounded.Add,
+                        contentDescription = if (isFav) "Saved in My List" else "Add to My List",
+                        tint = if (isFav) ctaBg else Color.White,
                         modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        .clickable { onOpenDetails(currentItem) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = "Details",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // Smooth spring pagination capsule dots
+            // Pager Dots inside Dark Translucent Pill
             Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.1f), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.indices.forEach { idx ->
                     val active = idx == pagerState.currentPage
                     val dotWidth by animateDpAsState(
-                        targetValue = if (active) 22.dp else 6.dp,
+                        targetValue = if (active) 18.dp else 5.dp,
                         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
                         label = "pager_dot_$idx"
                     )
                     Box(
                         modifier = Modifier
-                            .height(6.dp)
+                            .height(5.dp)
                             .width(dotWidth)
                             .clip(CircleShape)
                             .background(
-                                if (active) Color.White else Color.White.copy(alpha = 0.34f)
+                                if (active) Color.White else Color.White.copy(alpha = 0.4f)
                             )
                     )
                 }

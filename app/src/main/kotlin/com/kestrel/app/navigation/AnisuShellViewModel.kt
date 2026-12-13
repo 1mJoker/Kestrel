@@ -122,4 +122,30 @@ class AnisuShellViewModel @Inject constructor(
             settingsRepository.updateAppCustomizeSettings { it.copy(uiLayoutMode = mode) }
         }
     }
+
+    fun updateActiveProfile(
+        id: String,
+        name: String,
+        avatarColorHex: Long,
+        avatarUrl: String?
+    ) {
+        val clean = name.trim().ifEmpty { "Guest" }
+        viewModelScope.launch {
+            settingsRepository.updateProfilesState { state ->
+                state.copy(
+                    profiles = state.profiles.map { profile ->
+                        if (profile.id == id) {
+                            profile.copy(
+                                name = clean,
+                                avatarColorHex = avatarColorHex,
+                                avatarUrl = avatarUrl?.trim()?.ifBlank { null }
+                            )
+                        } else {
+                            profile
+                        }
+                    }
+                )
+            }
+        }
+    }
 }

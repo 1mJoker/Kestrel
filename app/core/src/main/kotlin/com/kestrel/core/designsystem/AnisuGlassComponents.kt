@@ -41,7 +41,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -448,7 +447,6 @@ data class AnisuNavTab(
 val DefaultAnisuNavTabs: List<AnisuNavTab> = listOf(
     AnisuNavTab("home", "Home", Icons.Rounded.Home),
     AnisuNavTab("search", "Search", Icons.Rounded.Search),
-    AnisuNavTab("music", "Music", Icons.Rounded.MusicNote),
     AnisuNavTab("reader", "Reader", Icons.Rounded.AutoStories),
     AnisuNavTab("schedule", "Schedule", Icons.Rounded.CalendarMonth),
     AnisuNavTab("profile", "Profile", Icons.Rounded.Person)
