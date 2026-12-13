@@ -517,9 +517,9 @@ fun AnisuSearchScreen(
                                         )
                                         Text(
                                             text = if (filteredCount > 0) {
-                                                "Search "${uiState.query.trim()}" in $activeFilterNames"
+                                                "Search \"${uiState.query.trim()}\" in $activeFilterNames"
                                             } else {
-                                                "Search "${uiState.query.trim()}" in installed providers"
+                                                "Search \"${uiState.query.trim()}\" in installed providers"
                                             },
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -856,9 +856,10 @@ fun AnisuSearchScreen(
                                                 )
                                             }
                                         }
-                                        if (group.errorMessage != null) {
+                                        val groupErrorText = group.errorMessage
+                                        if (groupErrorText != null) {
                                             Text(
-                                                text = group.errorMessage,
+                                                text = groupErrorText,
                                                 fontSize = 11.5.sp,
                                                 color = Color(0xFFFCA5A5),
                                                 maxLines = 1,
