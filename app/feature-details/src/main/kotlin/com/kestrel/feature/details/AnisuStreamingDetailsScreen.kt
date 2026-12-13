@@ -1153,10 +1153,11 @@ fun AnisuStreamingDetailsScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (!ep.description.isNullOrBlank()) {
+                        val epDescription = ep.description
+                        if (!epDescription.isNullOrBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = ep.description,
+                                text = epDescription,
                                 color = textSecondary,
                                 fontSize = 12.5.sp,
                                 maxLines = 2,
