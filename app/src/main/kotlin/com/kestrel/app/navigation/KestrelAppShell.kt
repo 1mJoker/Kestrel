@@ -327,7 +327,6 @@ fun KestrelAppShell(
     var pendingRepoDetailId by remember { mutableStateOf<String?>(null) }
     var settingsNavNonce by remember { mutableIntStateOf(0) }
     var showUpdateDialogManually by remember { mutableStateOf(false) }
-    var isAuraMusicOverlayOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         // Defer update check so cold start stays zero-lag.
@@ -499,7 +498,6 @@ fun KestrelAppShell(
                             onPlayMedia = { media ->
                                 navController.navigate(detailsRoute(media.providerId, media.url, resume = true))
                             },
-                            onMusicOverlayVisibilityChanged = { isAuraMusicOverlayOpen = it },
                             onOpenManga = { manga ->
                                 navController.navigate(mangaDetailsRoute(manga.extensionId, manga.sourceId, manga.url))
                             },
@@ -618,6 +616,14 @@ fun KestrelAppShell(
                         onOpenExtensions = { openSettingsAt(SettingsDestination.REPO_INSTALLS) },
                         onPlayOffline = { navController.navigate("player") },
                         onPlayOfflineMusic = { task -> musicController.playOfflineDownload(task) },
+                        downloadsOnly = isAnisuGlass,
+                        onBack = if (isAnisuGlass) {
+                            {
+                                if (!navController.popBackStack()) {
+                                    navigateToTopTab(KestrelRoute.Home.route)
+                                }
+                            }
+                        } else null,
                         appDeviceMode = customize.appDeviceMode,
                         tvPosterScale = customize.tvPosterScale
                     )
@@ -985,8 +991,13 @@ fun KestrelAppShell(
         }
 
         val inFullscreenVideoRoute = currentRoute == "player" || currentRoute?.startsWith("iptv_player") == true
-        val hideMiniForAuraMusic = anisuShellActive && isAuraMusicOverlayOpen
-        if (!isTvLayout && musicPlayerState.currentTrack != null && !isMusicExpanded && !inFullscreenVideoRoute && !hideMiniForAuraMusic) {
+        val showLegacyMusicBar = !isTvLayout &&
+            !isAnisuGlass &&
+            currentRoute == KestrelRoute.Music.route &&
+            musicPlayerState.currentTrack != null &&
+            !isMusicExpanded &&
+            !inFullscreenVideoRoute
+        if (showLegacyMusicBar) {
             val hasBottomDock = liquidDockVisible || anisuShellActive
             val hasProviderChipAboveDock = false
             val miniPlayerBottomPad = when {

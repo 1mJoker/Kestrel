@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -330,16 +331,8 @@ fun KestrelAnisuShellHost(
                     onUpdateProfile = onUpdateProfile,
                     onOpenDownloads = onOpenDownloads,
                     onOpenMusic = { showingMusicOverlay = true },
-                    onOpenRemote = {
-                        settingsInitialRouteName = AuraSettingsRoute.WATCH_PARTY.name
-                        showingSettings = true
-                    },
                     onOpenSettings = {
                         settingsInitialRouteName = AuraSettingsRoute.ROOT.name
-                        showingSettings = true
-                    },
-                    onOpenReportBug = {
-                        settingsInitialRouteName = AuraSettingsRoute.SYSTEM.name
                         showingSettings = true
                     },
                     onOpenUpdates = {
@@ -732,6 +725,8 @@ private fun AuraReaderHubScreen(
     onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit
 ) {
     var readerMode by rememberSaveable { mutableStateOf(0) } // 0 = Manga, 1 = Novel
+    var mangaProviderPickerNonce by remember { mutableIntStateOf(0) }
+    var novelProviderPickerNonce by remember { mutableIntStateOf(0) }
     val accent = settings.colorSwatch.primaryColor()
     val onAccent = settings.colorSwatch.onPrimaryColor()
 
@@ -783,7 +778,13 @@ private fun AuraReaderHubScreen(
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
                         .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                        .clickable(onClick = onOpenSources)
+                        .clickable {
+                            if (readerMode == 0) {
+                                mangaProviderPickerNonce++
+                            } else {
+                                novelProviderPickerNonce++
+                            }
+                        }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -793,7 +794,7 @@ private fun AuraReaderHubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Extension,
-                            contentDescription = "Reader Sources",
+                            contentDescription = "Select Provider",
                             tint = accent,
                             modifier = Modifier.size(16.dp)
                         )
@@ -817,14 +818,18 @@ private fun AuraReaderHubScreen(
                         onOpenMangaSourceSettings = onOpenSources,
                         onOpenManga = onOpenManga,
                         appDeviceMode = AppDeviceMode.PHONE,
-                        includeStatusBarPadding = false
+                        includeStatusBarPadding = false,
+                        showTopHeader = false,
+                        providerPickerNonce = mangaProviderPickerNonce
                     )
                 } else {
                     NovelCatalogScreen(
                         onOpenNovelSources = onOpenSources,
                         onOpenNovel = onOpenNovel,
                         onContinueChapter = onContinueNovelChapter,
-                        includeStatusBarPadding = false
+                        includeStatusBarPadding = false,
+                        showTopHeader = false,
+                        providerPickerNonce = novelProviderPickerNonce
                     )
                 }
             }

@@ -47,6 +47,7 @@ data class NovelCatalogUiState(
     val selectedSourceId: String? = null,
     val selectedCategory: NovelCategoryChip = NovelCategoryChip.ALL,
     val query: String = "",
+    val catalogItems: List<MangaSummary> = emptyList(),
     val trendingNovels: List<MangaSummary> = emptyList(),
     val newReleases: List<MangaSummary> = emptyList(),
     val searchResults: List<MangaSummary> = emptyList(),
@@ -145,6 +146,7 @@ class NovelCatalogViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 selectedSourceId = sourceId,
+                catalogItems = emptyList(),
                 trendingNovels = emptyList(),
                 newReleases = emptyList(),
                 searchResults = emptyList(),
@@ -170,6 +172,7 @@ class NovelCatalogViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 selectedCategory = category,
+                catalogItems = emptyList(),
                 trendingNovels = emptyList(),
                 newReleases = emptyList(),
                 currentPage = 1,
@@ -252,6 +255,7 @@ class NovelCatalogViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isLoading = false,
+                    catalogItems = emptyList(),
                     trendingNovels = emptyList(),
                     newReleases = emptyList(),
                     searchResults = emptyList(),
@@ -275,7 +279,7 @@ class NovelCatalogViewModel @Inject constructor(
             result
                 .onSuccess { page ->
                     if (catalogRequestSeq.get() != requestId) return@onSuccess
-                    val items = page.items
+                    val items = page.items.distinctBy { it.id }
                     val splitAt = (items.size / 2).coerceAtLeast(minOf(8, items.size))
                     val trending = items.take(splitAt)
                     val releases = if (items.size > splitAt) items.drop(splitAt) else items
@@ -288,6 +292,7 @@ class NovelCatalogViewModel @Inject constructor(
                     } else null
                     _uiState.update {
                         it.copy(
+                            catalogItems = items,
                             trendingNovels = trending,
                             newReleases = releases,
                             currentPage = 1,
@@ -301,6 +306,7 @@ class NovelCatalogViewModel @Inject constructor(
                     if (catalogRequestSeq.get() != requestId) return@onFailure
                     _uiState.update {
                         it.copy(
+                            catalogItems = emptyList(),
                             trendingNovels = emptyList(),
                             newReleases = emptyList(),
                             hasNextPage = false,
@@ -338,17 +344,22 @@ class NovelCatalogViewModel @Inject constructor(
                 .onSuccess { page ->
                     _uiState.update { cur ->
                         if (cur.query.isNotBlank()) {
+                            val existingSearchIds = cur.searchResults.asSequence().map { it.id }.toHashSet()
+                            val newUniqueSearch = page.items.filter { it.id !in existingSearchIds }
                             cur.copy(
-                                searchResults = (cur.searchResults + page.items).distinctBy { it.id },
+                                searchResults = cur.searchResults + newUniqueSearch,
                                 currentPage = nextPage,
-                                hasNextPage = page.hasNextPage,
+                                hasNextPage = page.hasNextPage && newUniqueSearch.isNotEmpty(),
                                 isLoadingMore = false
                             )
                         } else {
+                            val existingCatalogIds = cur.catalogItems.asSequence().map { it.id }.toHashSet()
+                            val newUniqueCatalog = page.items.filter { it.id !in existingCatalogIds }
                             cur.copy(
-                                newReleases = (cur.newReleases + page.items).distinctBy { it.id },
+                                catalogItems = cur.catalogItems + newUniqueCatalog,
+                                newReleases = (cur.newReleases + newUniqueCatalog).distinctBy { it.id },
                                 currentPage = nextPage,
-                                hasNextPage = page.hasNextPage,
+                                hasNextPage = page.hasNextPage && newUniqueCatalog.isNotEmpty(),
                                 isLoadingMore = false
                             )
                         }

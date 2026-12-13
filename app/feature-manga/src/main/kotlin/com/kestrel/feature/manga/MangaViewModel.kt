@@ -193,68 +193,39 @@ class MangaViewModel @Inject constructor(
                 )
             }
 
-            if (snapshotSource == null && snapshotQuery.isBlank() && snapshotSeeAll == null) {
-                val rowsResult = mangaRepository.loadAllCatalogRows()
-                if (requestSeq.get() != reqId ||
-                    _uiState.value.selectedSourceId != null ||
-                    _uiState.value.query.trim().isNotEmpty() ||
-                    _uiState.value.seeAllTitle != null
-                ) return@launch
+            val result = when {
+                snapshotQuery.isNotBlank() -> mangaRepository.searchManga(snapshotQuery, snapshotSource, 1)
+                snapshotMode == MangaBrowseMode.LATEST -> mangaRepository.browseLatest(snapshotSource, 1)
+                else -> mangaRepository.browsePopular(snapshotSource, 1)
+            }
+            if (requestSeq.get() != reqId ||
+                _uiState.value.selectedSourceId != snapshotSource ||
+                _uiState.value.browseMode != snapshotMode ||
+                _uiState.value.query.trim() != snapshotQuery ||
+                _uiState.value.seeAllTitle != snapshotSeeAll
+            ) return@launch
 
-                rowsResult.onSuccess { rows ->
-                    val merged = rows.flatMap { it.items }.distinctBy { it.id }
-                    _uiState.update {
-                        it.copy(
-                            sectionRows = rows,
-                            items = merged,
-                            currentPage = 1,
-                            hasNextPage = rows.any { r -> r.hasNextPage },
-                            isLoading = false,
-                            error = null
-                        )
-                    }
-                }.onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            sectionRows = emptyList(),
-                            items = emptyList(),
-                            isLoading = false,
-                            error = err.message ?: "Failed to load manga catalogs"
-                        )
-                    }
+            result.onSuccess { page ->
+                _uiState.update {
+                    it.copy(
+                        sectionRows = emptyList(),
+                        items = page.items.distinctBy { m -> m.id },
+                        currentPage = 1,
+                        hasNextPage = page.hasNextPage,
+                        isLoading = false,
+                        error = null
+                    )
                 }
-            } else {
-                val result = when {
-                    snapshotQuery.isNotBlank() -> mangaRepository.searchManga(snapshotQuery, snapshotSource, 1)
-                    snapshotMode == MangaBrowseMode.LATEST -> mangaRepository.browseLatest(snapshotSource, 1)
-                    else -> mangaRepository.browsePopular(snapshotSource, 1)
-                }
-                if (requestSeq.get() != reqId ||
-                    _uiState.value.selectedSourceId != snapshotSource ||
-                    _uiState.value.browseMode != snapshotMode ||
-                    _uiState.value.query.trim() != snapshotQuery
-                ) return@launch
-
-                result.onSuccess { page ->
-                    _uiState.update {
-                        it.copy(
-                            items = page.items.distinctBy { m -> m.id },
-                            currentPage = 1,
-                            hasNextPage = page.hasNextPage,
-                            isLoading = false,
-                            error = null
-                        )
-                    }
-                }.onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            items = emptyList(),
-                            currentPage = 1,
-                            hasNextPage = false,
-                            isLoading = false,
-                            error = err.message ?: "Failed to load catalog"
-                        )
-                    }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        sectionRows = emptyList(),
+                        items = emptyList(),
+                        currentPage = 1,
+                        hasNextPage = false,
+                        isLoading = false,
+                        error = err.message ?: "Failed to load catalog"
+                    )
                 }
             }
         }

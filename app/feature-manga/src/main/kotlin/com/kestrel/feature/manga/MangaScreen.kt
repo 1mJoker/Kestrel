@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.manga
 
-import com.kestrel.core.designsystem.rememberKestrelFling
-import com.kestrel.core.designsystem.posterReveal
-import com.kestrel.core.designsystem.KestrelTheme
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.foundation.pager.PagerSnapDistance
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,35 +15,30 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -76,20 +59,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.EmptyStateView
 import com.kestrel.core.designsystem.GlassSearchField
+import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.LocalGlassState
 import com.kestrel.core.designsystem.kestrelNavClearance
+import com.kestrel.core.designsystem.posterReveal
 import com.kestrel.core.designsystem.rememberGlassState
 import com.kestrel.core.designsystem.rememberIsTvLayout
+import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
 import com.kestrel.domain.model.AppDeviceMode
 import com.kestrel.domain.model.MangaBrowseMode
-import com.kestrel.domain.model.MangaProgressInfo
-import com.kestrel.domain.model.MangaSectionRow
 import com.kestrel.domain.model.MangaSourceDescriptor
 import com.kestrel.domain.model.MangaSummary
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -110,6 +96,8 @@ fun MangaScreen(
     appDeviceMode: AppDeviceMode = AppDeviceMode.AUTO,
     tvPosterScale: Float = 1.0f,
     includeStatusBarPadding: Boolean = true,
+    showTopHeader: Boolean = true,
+    providerPickerNonce: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: MangaViewModel = hiltViewModel()
 ) {
@@ -131,6 +119,12 @@ fun MangaScreen(
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showProviderSheet by remember { mutableStateOf(false) }
 
+    LaunchedEffect(providerPickerNonce) {
+        if (providerPickerNonce > 0) {
+            showProviderSheet = true
+        }
+    }
+
     val sources = remember(state.installedExtensions) {
         state.installedExtensions
             .flatMap { ext ->
@@ -143,11 +137,9 @@ fun MangaScreen(
             .distinctBy { it.id }
     }
     val duplicateSourceNames = remember(sources) { sources.groupingBy { it.name }.eachCount() }
-
-
-    val isOverviewMode = state.selectedSourceId == null &&
-        state.query.isBlank() &&
-        state.seeAllTitle == null
+    val activeSourceName = remember(sources, state.selectedSourceId) {
+        sources.firstOrNull { it.id == state.selectedSourceId }?.name
+    }
 
     Box(
         modifier = modifier
@@ -164,66 +156,137 @@ fun MangaScreen(
                     .fillMaxSize()
                     .then(if (includeStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
             ) {
-                // Clean Section Header: Title + Search + Provider Picker
                 val themeColors = KestrelTheme.colors
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Manga",
-                        color = themeColors.textPrimary,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
+                if (showTopHeader) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        PlumCircleAction(
-                            onClick = {
-                                if (searchExpanded && state.query.isNotBlank()) {
-                                    viewModel.onQueryChanged("")
-                                    viewModel.loadCatalog()
-                                }
-                                searchExpanded = !searchExpanded
-                            }
+                        Text(
+                            text = "Manga",
+                            color = themeColors.textPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                contentDescription = "Search manga",
-                                tint = if (searchExpanded) LavenderAccent else themeColors.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                            PlumCircleAction(
+                                onClick = {
+                                    if (searchExpanded && state.query.isNotBlank()) {
+                                        viewModel.onQueryChanged("")
+                                        viewModel.loadCatalog()
+                                    }
+                                    searchExpanded = !searchExpanded
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    contentDescription = "Search manga",
+                                    tint = if (searchExpanded) LavenderAccent else themeColors.textPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            PlumCircleAction(onClick = { showProviderSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.VideoLibrary,
+                                    contentDescription = "Select Manga Provider",
+                                    tint = if (state.selectedSourceId != null) LavenderAccent else themeColors.textPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                    AnimatedVisibility(visible = searchExpanded || state.query.isNotBlank()) {
+                        GlassSearchField(
+                            value = state.query,
+                            onValueChange = viewModel::onQueryChanged,
+                            placeholder = "Search manga, manhwa, webtoons...",
+                            onSearch = viewModel::loadCatalog,
+                            onClear = {
+                                viewModel.onQueryChanged("")
+                                viewModel.loadCatalog()
+                            },
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (state.query.isBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PlumModePill(
+                                    label = "Popular",
+                                    selected = state.browseMode == MangaBrowseMode.POPULAR,
+                                    onClick = { viewModel.selectBrowseMode(MangaBrowseMode.POPULAR) }
+                                )
+                                PlumModePill(
+                                    label = "Latest",
+                                    selected = state.browseMode == MangaBrowseMode.LATEST,
+                                    onClick = { viewModel.selectBrowseMode(MangaBrowseMode.LATEST) }
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Search Results",
+                                color = themeColors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
                         }
-                        PlumCircleAction(onClick = { showProviderSheet = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.VideoLibrary,
-                                contentDescription = "Select Manga Provider",
-                                tint = if (state.selectedSourceId != null) LavenderAccent else themeColors.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(PlumSurfaceElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (state.selectedSourceId != null) LavenderAccent.copy(alpha = 0.45f)
+                                    else themeColors.borderSubtle,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { showProviderSheet = true }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = activeSourceName ?: "All Sources",
+                                color = if (state.selectedSourceId != null) LavenderAccent else TextMutedPlum,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                }
-                AnimatedVisibility(visible = searchExpanded || state.query.isNotBlank()) {
+
                     GlassSearchField(
                         value = state.query,
                         onValueChange = viewModel::onQueryChanged,
-                        placeholder = "Search manga, manhwa, webtoons...",
+                        placeholder = if (activeSourceName != null) {
+                            "Search $activeSourceName..."
+                        } else {
+                            "Search manga..."
+                        },
                         onSearch = viewModel::loadCatalog,
                         onClear = {
                             viewModel.onQueryChanged("")
                             viewModel.loadCatalog()
                         },
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -237,7 +300,7 @@ fun MangaScreen(
                             )
                         }
 
-                        state.error != null -> {
+                        state.error != null && state.items.isEmpty() -> {
                             EmptyStateView(
                                 icon = Icons.Outlined.ErrorOutline,
                                 title = "Source error",
@@ -257,70 +320,35 @@ fun MangaScreen(
                             )
                         }
 
-                        isOverviewMode -> {
-                            if (state.sectionRows.isEmpty() && state.items.isEmpty() && state.libraryEntries.isEmpty()) {
-                                EmptyStateView(
-                                    icon = Icons.Outlined.AutoStories,
-                                    title = "No results from installed sources",
-                                    description = "Try refreshing or check your enabled extensions in Settings -> Manga Source.",
-                                    actionLabel = "Retry",
-                                    onAction = viewModel::loadCatalog
-                                )
-                            } else {
-                                MangaOverviewFeed(
-                                    heroItems = state.items.take(6),
-                                    libraryEntries = state.libraryEntries,
-                                    sectionRows = state.sectionRows,
-                                    bottomPadding = navClearance + 22.dp,
-                                    onOpenManga = onOpenManga,
-                                    onSeeAll = viewModel::openSeeAll,
-                                    onRetry = viewModel::loadCatalog
-                                )
-                            }
+                        state.items.isEmpty() -> {
+                            EmptyStateView(
+                                icon = Icons.Outlined.AutoStories,
+                                title = "No results from this source",
+                                description = "Try another search query, switch provider, or toggle Popular / Latest.",
+                                actionLabel = "Retry",
+                                onAction = viewModel::loadCatalog
+                            )
                         }
 
                         else -> {
-                            val activeSourceName = sources.firstOrNull { it.id == state.selectedSourceId }?.name
                             Column(modifier = Modifier.fillMaxSize()) {
-                                // Grid Header & Popular/Latest Toggle
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 18.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                if (showTopHeader && state.query.isBlank()) {
                                     Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        if (state.seeAllTitle != null) {
-                                            PlumCircleAction(
-                                                size = 32.dp,
-                                                onClick = viewModel::closeSeeAll
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                                    contentDescription = "Back to all sections",
-                                                    tint = KestrelTheme.colors.textPrimary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
                                         Text(
-                                            text = state.seeAllTitle
-                                                ?: activeSourceName
-                                                ?: if (state.query.isNotBlank()) "Search Results" else "Catalog",
+                                            text = activeSourceName ?: "All Sources",
                                             color = KestrelTheme.colors.textPrimary,
-                                            fontSize = 16.sp,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                    }
-
-                                    if (state.query.isBlank() && state.seeAllTitle == null) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             PlumModePill(
                                                 label = "Popular",
@@ -335,25 +363,14 @@ fun MangaScreen(
                                         }
                                     }
                                 }
-
-                                if (state.items.isEmpty()) {
-                                    EmptyStateView(
-                                        icon = Icons.Outlined.AutoStories,
-                                        title = "No results from this source",
-                                        description = "Try another search query, switch provider, or toggle Popular / Latest.",
-                                        actionLabel = "Retry",
-                                        onAction = viewModel::loadCatalog
-                                    )
-                                } else {
-                                    MangaPaginatedGrid(
-                                        items = state.items,
-                                        hasNextPage = state.hasNextPage,
-                                        isLoadingMore = state.isLoadingMore,
-                                        bottomPadding = navClearance + 22.dp,
-                                        onLoadMore = viewModel::loadNextPage,
-                                        onOpenManga = onOpenManga
-                                    )
-                                }
+                                MangaPaginatedGrid(
+                                    items = state.items,
+                                    hasNextPage = state.hasNextPage,
+                                    isLoadingMore = state.isLoadingMore,
+                                    bottomPadding = navClearance + 22.dp,
+                                    onLoadMore = viewModel::loadNextPage,
+                                    onOpenManga = onOpenManga
+                                )
                             }
                         }
                     }
@@ -376,348 +393,6 @@ fun MangaScreen(
                 onDismiss = { showProviderSheet = false }
             )
         }
-    }
-}
-
-@Composable
-private fun MangaOverviewFeed(
-    heroItems: List<MangaSummary>,
-    libraryEntries: List<MangaProgressInfo>,
-    sectionRows: List<MangaSectionRow>,
-    bottomPadding: androidx.compose.ui.unit.Dp,
-    onOpenManga: (MangaSummary) -> Unit,
-    onSeeAll: (MangaSectionRow) -> Unit,
-    onRetry: () -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 2.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        flingBehavior = rememberKestrelFling()
-    ) {
-        if (heroItems.isNotEmpty()) {
-            item(key = "hero_carousel") {
-                MangaHeroCarousel(
-                    items = heroItems,
-                    onOpenManga = onOpenManga
-                )
-            }
-        }
-
-        if (libraryEntries.isNotEmpty()) {
-            item(key = "continue_reading") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MangaSectionTitleRow(
-                        title = "Continue Reading",
-                        subtitle = "${libraryEntries.size} in library",
-                        onSeeAll = null
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(libraryEntries, key = { it.mangaId }) { entry ->
-                            ContinueReadingCard(
-                                entry = entry,
-                                onClick = {
-                                    onOpenManga(
-                                        MangaSummary(
-                                            id = entry.mangaId,
-                                            extensionId = entry.extensionId,
-                                            sourceId = entry.sourceId,
-                                            sourceName = entry.sourceName,
-                                            title = entry.title,
-                                            url = entry.url,
-                                            coverUrl = entry.coverUrl
-                                        )
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (sectionRows.isEmpty() && heroItems.isEmpty()) {
-            item(key = "catalog_empty_retry") {
-                EmptyStateView(
-                    icon = Icons.Outlined.AutoStories,
-                    title = "No catalog rows loaded",
-                    description = "Tap Retry to reload your installed manga sources.",
-                    actionLabel = "Retry",
-                    onAction = onRetry
-                )
-            }
-        }
-
-        items(sectionRows, key = { it.id }) { row ->
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MangaSectionTitleRow(
-                    title = row.title,
-                    subtitle = if (row.sourceId != null) row.sourceName else null,
-                    onSeeAll = { onSeeAll(row) }
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(row.items.distinctBy { it.id }, key = { "${row.id}_${it.id}" }) { manga ->
-                        MangaPosterTile(
-                            manga = manga,
-                            modifier = Modifier.width(114.dp),
-                            onClick = { onOpenManga(manga) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MangaHeroCarousel(
-    items: List<MangaSummary>,
-    onOpenManga: (MangaSummary) -> Unit
-) {
-    val pagerState = rememberPagerState(pageCount = { items.size })
-    val fastFling = PagerDefaults.flingBehavior(
-        state = pagerState,
-        pagerSnapDistance = PagerSnapDistance.atMost(2),
-        snapPositionalThreshold = 0.22f,
-        snapAnimationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessHigh
-        )
-    )
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            pageSpacing = 12.dp,
-            flingBehavior = fastFling,
-            modifier = Modifier.fillMaxWidth()
-        ) { pageIdx ->
-            val manga = items[pageIdx]
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(228.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(PlumSurface)
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
-                    .clickable { onOpenManga(manga) }
-            ) {
-                MangaCoverImage(
-                    url = manga.coverUrl,
-                    headers = manga.coverHeaders,
-                    contentDescription = manga.title,
-                    width = 720,
-                    height = 480,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    KestrelTheme.colors.canvas.copy(alpha = 0.22f),
-                                    KestrelTheme.colors.canvas.copy(alpha = 0.56f),
-                                    KestrelTheme.colors.canvas.copy(alpha = 0.96f)
-                                )
-                            )
-                        )
-                )
-                // Top-right rating/source pill + open arrow
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(KestrelTheme.colors.surfaceLow.copy(alpha = 0.78f))
-                            .border(1.dp, LavenderAccent.copy(alpha = 0.35f), RoundedCornerShape(50))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (manga.rating != null) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Star,
-                                    contentDescription = null,
-                                    tint = Color(0xFFF5C518),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.1f", manga.rating),
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            } else {
-                                Text(
-                                    text = manga.sourceName,
-                                    color = LavenderBright,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(KestrelTheme.colors.surfaceLow.copy(alpha = 0.78f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.NorthEast,
-                            contentDescription = "Open",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                // Bottom title & description
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = manga.title,
-                        color = Color.White,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val subtitle = manga.description?.takeIf { it.isNotBlank() }
-                        ?: listOfNotNull(manga.author?.takeIf { it.isNotBlank() }, manga.sourceName).joinToString(" · ")
-                    if (subtitle.isNotBlank()) {
-                        Text(
-                            text = subtitle,
-                            color = TextMutedPlum,
-                            fontSize = 12.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        if (items.size > 1) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(items.size) { index ->
-                    val selected = pagerState.currentPage == index
-                    Box(
-                        modifier = Modifier
-                            .height(6.dp)
-                            .width(if (selected) 20.dp else 6.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) LavenderAccent else KestrelTheme.colors.borderStrong)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinueReadingCard(
-    entry: MangaProgressInfo,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .width(126.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(PlumSurface)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(PlumSurfaceElevated)
-        ) {
-            MangaCoverImage(
-                url = entry.coverUrl,
-                headers = emptyMap(),
-                contentDescription = entry.title,
-                width = 260,
-                height = 390,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(KestrelTheme.colors.surfaceLow.copy(alpha = 0.85f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = entry.sourceName,
-                    color = LavenderBright,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-            }
-        }
-        Text(
-            text = entry.title,
-            color = KestrelTheme.colors.textPrimary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = entry.lastChapterName ?: "Continue reading",
-            color = TextMutedPlum,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        val progress = if (entry.totalPages > 0) {
-            ((entry.lastPageRead + 1).toFloat() / entry.totalPages.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0.25f
-        }
-        LinearProgressIndicator(
-            progress = { progress },
-            color = LavenderAccent,
-            trackColor = KestrelTheme.colors.surfaceHigh,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .clip(CircleShape)
-        )
     }
 }
 
@@ -830,28 +505,47 @@ private fun MangaPosterTile(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, KestrelTheme.colors.canvas.copy(alpha = 0.65f)),
-                            startY = 160f
+                            colors = listOf(Color.Transparent, KestrelTheme.colors.canvas.copy(alpha = 0.55f)),
+                            startY = 180f
                         )
                     )
             )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(KestrelTheme.colors.surfaceLow.copy(alpha = 0.86f))
-                    .border(1.dp, LavenderAccent.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = manga.sourceName.uppercase(Locale.US),
-                    color = LavenderBright,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (manga.rating != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "%.1f", manga.rating),
+                        color = Color(0xFFF5C518),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(KestrelTheme.colors.surfaceLow.copy(alpha = 0.86f))
+                        .border(1.dp, LavenderAccent.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = manga.sourceName.uppercase(Locale.US),
+                        color = LavenderBright,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -877,67 +571,9 @@ private fun MangaPosterTile(
 }
 
 @Composable
-private fun MangaSectionTitleRow(
-    title: String,
-    subtitle: String?,
-    onSeeAll: (() -> Unit)?
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = KestrelTheme.colors.textPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    color = TextMutedPlum,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        if (onSeeAll != null) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onSeeAll)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "See All",
-                    color = LavenderAccent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = "See all",
-                    tint = LavenderAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun PlumCircleAction(
+    size: androidx.compose.ui.unit.Dp = 40.dp,
     onClick: () -> Unit,
-    size: androidx.compose.ui.unit.Dp = 38.dp,
     content: @Composable () -> Unit
 ) {
     Box(
@@ -945,39 +581,11 @@ private fun PlumCircleAction(
             .size(size)
             .clip(CircleShape)
             .background(PlumSurfaceElevated)
-            .border(1.dp, KestrelTheme.colors.borderSubtle, CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         content()
-    }
-}
-
-@Composable
-private fun PlumFilterChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) LavenderAccent.copy(alpha = 0.24f) else PlumSurface)
-            .border(
-                width = 1.dp,
-                color = if (selected) LavenderAccent else KestrelTheme.colors.borderSubtle,
-                shape = RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = text,
-            color = if (selected) LavenderBright else TextMutedPlum,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
-        )
     }
 }
 
@@ -992,12 +600,12 @@ private fun PlumModePill(
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) LavenderAccent else PlumSurfaceElevated)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 11.dp, vertical = 5.dp)
     ) {
         Text(
             text = label,
             color = if (selected) KestrelTheme.colors.onAccent else TextMutedPlum,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -1012,7 +620,7 @@ private fun MangaCoverImage(
     height: Int,
     modifier: Modifier = Modifier
 ) {
-    val request = rememberKestrelImageRequest(url, headers, width, height)
+    val request = rememberKestrelImageRequest(url = url, headers = headers, width = width, height = height)
     if (request != null) {
         AsyncImage(
             model = request,
@@ -1034,7 +642,6 @@ private fun MangaCoverImage(
         }
     }
 }
-
 
 @Composable
 private fun MangaProviderSelectorSheet(

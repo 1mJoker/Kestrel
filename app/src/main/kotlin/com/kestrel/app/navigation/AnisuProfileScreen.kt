@@ -34,16 +34,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -104,7 +103,7 @@ private val ProfileAvatarColorOptions = listOf(
  * - Top-right Settings button
  * - Avatar + Profile Name + "Local account" + Edit Pencil (rename / color / Integrations Connect)
  * - 5-item Quick Action Strip: Downloads, My List, Continue, Collection, Music
- * - Single Rounded Menu Card: Remote, Settings, Help center, Discord, Report a bug, Update
+ * - Single Rounded Menu Card: Settings, Help center, Telegram, Report a bug, Update
  * - Centered version footer
  */
 @Composable
@@ -123,9 +122,7 @@ fun AnisuProfileScreen(
     onUpdateProfile: (id: String, name: String, avatarColorHex: Long, avatarUrl: String?) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenMusic: () -> Unit,
-    onOpenRemote: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenReportBug: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenEntry: (LibraryEntry) -> Unit,
     modifier: Modifier = Modifier
@@ -138,7 +135,6 @@ fun AnisuProfileScreen(
     var selectedBucket by rememberSaveable { mutableStateOf(WatchlistBucket.FAVOURITES) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
-    var showDiscordDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = libraryOverlay != null) {
         libraryOverlay = null
@@ -428,11 +424,6 @@ fun AnisuProfileScreen(
                             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(22.dp))
                     ) {
                         ProfileMenuCardRow(
-                            icon = Icons.Outlined.Tv,
-                            title = "Remote",
-                            onClick = onOpenRemote
-                        )
-                        ProfileMenuCardRow(
                             icon = Icons.Outlined.Settings,
                             title = "Settings",
                             onClick = onOpenSettings
@@ -443,14 +434,14 @@ fun AnisuProfileScreen(
                             onClick = { showHelpDialog = true }
                         )
                         ProfileMenuCardRow(
-                            icon = Icons.Outlined.Forum,
-                            title = "Discord",
-                            onClick = { showDiscordDialog = true }
+                            icon = Icons.AutoMirrored.Rounded.Send,
+                            title = "Telegram",
+                            onClick = { openBrowser("https://t.me/KiazkuOfficials") }
                         )
                         ProfileMenuCardRow(
                             icon = Icons.Outlined.BugReport,
                             title = "Report a bug",
-                            onClick = onOpenReportBug
+                            onClick = { openBrowser("https://t.me/KiazkuOfficials") }
                         )
                         ProfileMenuCardRow(
                             icon = Icons.Rounded.Sync,
@@ -621,35 +612,7 @@ fun AnisuProfileScreen(
         )
     }
 
-    if (showDiscordDialog) {
-        AlertDialog(
-            onDismissRequest = { showDiscordDialog = false },
-            containerColor = Color(0xFF12151D),
-            titleContentColor = Color.White,
-            textContentColor = Color.White.copy(alpha = 0.85f),
-            title = { Text("Kestrel Community", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Join community discussions, request extensions, and follow upcoming Aura Glass updates on GitHub.",
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDiscordDialog = false
-                    openBrowser("https://github.com/error-898-15/Kestrel/discussions")
-                }) {
-                    Text("Open Community", color = accent)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDiscordDialog = false }) {
-                    Text("Close", color = Color.White.copy(alpha = 0.7f))
-                }
-            }
-        )
-    }
+
 }
 
 @Composable

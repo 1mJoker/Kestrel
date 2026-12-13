@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Close
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -42,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +64,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.CrystalGlassAmbientBackdrop
 import com.kestrel.core.designsystem.CrystalGlassCard
-import com.kestrel.core.designsystem.CrystalGlassCircleButton
 import com.kestrel.core.designsystem.CrystalGlassTabRow
 import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.download.HighSpeedDownloadManager
@@ -86,6 +86,8 @@ fun LibraryScreen(
     onOpenExtensions: () -> Unit = {},
     onPlayOffline: () -> Unit = {},
     onPlayOfflineMusic: (DownloadTask) -> Unit = {},
+    downloadsOnly: Boolean = false,
+    onBack: (() -> Unit)? = null,
     appDeviceMode: AppDeviceMode = AppDeviceMode.AUTO,
     tvPosterScale: Float = 1.0f,
     modifier: Modifier = Modifier,
@@ -143,6 +145,14 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(downloadsOnly) {
+        if (downloadsOnly && state.selectedTab != LibraryTab.DOWNLOADS) {
+            viewModel.selectTab(LibraryTab.DOWNLOADS)
+        }
+    }
+
+    val effectiveTab = if (downloadsOnly) LibraryTab.DOWNLOADS else state.selectedTab
+
     // Continue Watching tab removed from Library (already on Home); replaced with Downloads
     val tabs = remember {
         listOf(
@@ -166,6 +176,42 @@ fun LibraryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             flingBehavior = rememberKestrelFling()
         ) {
+            if (downloadsOnly) {
+                item(key = "downloads_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (onBack != null) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Downloads",
+                            color = colors.textPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
             // Translucent Crystal Glass Search Capsule (placed right at top for maximum Library space)
             item(key = "library_search") {
                 Row(
@@ -193,7 +239,7 @@ fun LibraryScreen(
                         decorationBox = { inner ->
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = if (state.selectedTab == LibraryTab.DOWNLOADS) {
+                                    text = if (effectiveTab == LibraryTab.DOWNLOADS) {
                                         "Search downloads, quality, language..."
                                     } else {
                                         "Search your library..."
@@ -214,7 +260,7 @@ fun LibraryScreen(
                                 .size(18.dp)
                                 .clickable { searchQuery = "" }
                         )
-                    } else if (state.selectedTab == LibraryTab.HISTORY && state.history.isNotEmpty()) {
+                    } else if (effectiveTab == LibraryTab.HISTORY && state.history.isNotEmpty()) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteSweep,
                             contentDescription = "Clear history",
@@ -227,16 +273,18 @@ fun LibraryScreen(
                 }
             }
 
-            // Translucent Liquid Glass Tabs: Downloads | Favorites | History
-            item(key = "library_tabs") {
-                CrystalGlassTabRow(
-                    tabs = tabs.map { it.second },
-                    selectedIndex = tabs.indexOfFirst { it.first == state.selectedTab }.coerceAtLeast(0),
-                    onSelect = { idx -> viewModel.selectTab(tabs[idx].first) }
-                )
+            if (!downloadsOnly) {
+                // Translucent Liquid Glass Tabs: Downloads | Favorites | History
+                item(key = "library_tabs") {
+                    CrystalGlassTabRow(
+                        tabs = tabs.map { it.second },
+                        selectedIndex = tabs.indexOfFirst { it.first == state.selectedTab }.coerceAtLeast(0),
+                        onSelect = { idx -> viewModel.selectTab(tabs[idx].first) }
+                    )
+                }
             }
 
-            if (state.selectedTab == LibraryTab.DOWNLOADS) {
+            if (effectiveTab == LibraryTab.DOWNLOADS) {
                 if (filteredDownloads.isEmpty()) {
                     item(key = "downloads_empty") {
                         CrystalGlassCard(

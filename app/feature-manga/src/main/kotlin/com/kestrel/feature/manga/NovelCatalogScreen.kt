@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.manga
 
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,101 +20,87 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Coffee
-import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.HistoryEdu
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SentimentVerySatisfied
-import androidx.compose.material.icons.filled.SportsMartialArts
-import androidx.compose.material.icons.filled.Spa
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.TheaterComedy
-import androidx.compose.material.icons.filled.Theaters
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.kestrel.domain.model.MangaExtensionMetadata
-import java.util.Locale
-import kotlin.math.roundToInt
-import java.util.Date
-import java.text.SimpleDateFormat
-import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.foundation.lazy.rememberLazyListState
-import android.annotation.SuppressLint
-import android.content.Intent
-import android.webkit.CookieManager
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.viewinterop.AndroidView
-import com.kestrel.core.network.KestrelCookieJar
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.kestrel.core.designsystem.rememberKestrelFling
-import com.kestrel.core.designsystem.posterReveal
 import com.kestrel.core.designsystem.KestrelTheme
+import com.kestrel.core.designsystem.kestrelNavClearance
+import com.kestrel.core.designsystem.posterReveal
+import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
+import com.kestrel.core.network.KestrelCookieJar
+import com.kestrel.domain.model.MangaExtensionMetadata
 import com.kestrel.domain.model.MangaSummary
-import kotlin.math.abs
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 
 private val NovelAccent: Color @Composable get() = KestrelTheme.colors.accent
 private val NovelAccentBright: Color @Composable get() = KestrelTheme.colors.accent
@@ -121,6 +113,8 @@ fun NovelCatalogScreen(
     onOpenNovel: (MangaSummary) -> Unit,
     onContinueChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit,
     includeStatusBarPadding: Boolean = true,
+    showTopHeader: Boolean = true,
+    providerPickerNonce: Int = 0,
     viewModel: NovelCatalogViewModel = hiltViewModel()
 ) {
     val colors = KestrelTheme.colors
@@ -128,6 +122,19 @@ fun NovelCatalogScreen(
     var showSearchBar by remember { mutableStateOf(false) }
     var showProviderSheet by remember { mutableStateOf(false) }
     var webViewSolverUrl by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(providerPickerNonce) {
+        if (providerPickerNonce > 0) {
+            showProviderSheet = true
+        }
+    }
+
+    val activeSourceName = remember(state.selectedSourceId, state.installedNovelPlugins) {
+        val sel = state.selectedSourceId ?: return@remember null
+        state.installedNovelPlugins.firstOrNull { ext ->
+            ext.id == sel || ext.sources.any { it.id == sel }
+        }?.name
+    }
 
     val activeWebViewUrl = remember(state.selectedSourceId, state.installedNovelPlugins, state.error) {
         val selectedPlugin = state.selectedSourceId?.let { sel ->
@@ -150,524 +157,426 @@ fun NovelCatalogScreen(
         selectedBase ?: errorUrl ?: fallbackBase
     }
 
+    val displayedNovels = remember(state.query, state.searchResults, state.catalogItems) {
+        val raw = if (state.query.isNotBlank()) state.searchResults else state.catalogItems
+        raw.distinctBy { it.id }
+    }
+
     val canvasBg = colors.canvas
     val cardBg = colors.surfaceLow
     val cardBorder = colors.borderSubtle
+    val navClearance = kestrelNavClearance()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(canvasBg)
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (includeStatusBarPadding) Modifier.statusBarsPadding() else Modifier),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 126.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            flingBehavior = rememberKestrelFling()
+                .then(if (includeStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
         ) {
-            // Clean Section Header: Title + Search + Provider Picker
-            item(key = "novel_top_bar") {
-                val orbBg = if (colors.isLightTheme) colors.surfaceLow else Color.White.copy(alpha = 0.09f)
-                val orbBorder = colors.borderSubtle
-                Column(
+            val orbBg = if (colors.isLightTheme) colors.surfaceLow else Color.White.copy(alpha = 0.09f)
+            val orbBorder = colors.borderSubtle
+
+            if (showTopHeader) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Text(
+                        text = "Novels",
+                        color = colors.textPrimary,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Novels",
-                            color = colors.textPrimary,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(orbBg)
-                                    .border(1.dp, orbBorder, CircleShape)
-                                    .clickable {
-                                        showSearchBar = !showSearchBar
-                                        if (!showSearchBar) viewModel.onQueryChanged("")
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (showSearchBar) Icons.Outlined.Close else Icons.Filled.Search,
-                                    contentDescription = "Search Novels",
-                                    tint = if (showSearchBar) NovelAccentBright else colors.textPrimary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(orbBg)
-                                    .border(1.dp, orbBorder, CircleShape)
-                                    .clickable { showProviderSheet = true },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.VideoLibrary,
-                                    contentDescription = "Select Novel Provider",
-                                    tint = if (state.selectedSourceId != null) NovelAccentBright else colors.textPrimary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Genre filter pills
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(NovelCategoryChip.entries, key = { "novel_genre_${it.name}" }) { genre ->
-                            val isSelected = state.selectedCategory == genre
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) NovelAccent else orbBg)
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) NovelAccentBright else orbBorder,
-                                        CircleShape
-                                    )
-                                    .clickable { viewModel.selectCategory(genre) }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = genre.label,
-                                    color = if (isSelected) NovelOnAccent else colors.textPrimary,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            // Optional expandable search bar
-            if (showSearchBar) {
-                item(key = "novel_search_bar") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(cardBg)
-                            .border(1.dp, NovelAccentBright.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = null,
-                            tint = NovelAccentBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        BasicTextField(
-                            value = state.query,
-                            onValueChange = viewModel::onQueryChanged,
-                            singleLine = true,
-                            textStyle = TextStyle(color = colors.textPrimary, fontSize = 14.sp),
-                            cursorBrush = SolidColor(NovelAccentBright),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
-                            modifier = Modifier.weight(1f),
-                            decorationBox = { inner ->
-                                if (state.query.isBlank()) {
-                                    Text(
-                                        text = "Search light novels, web novels, authors...",
-                                        color = colors.textMuted,
-                                        fontSize = 14.sp
-                                    )
-                                }
-                                inner()
-                            }
-                        )
-                        if (state.query.isNotBlank()) {
-                            Text(
-                                text = "Search",
-                                color = NovelOnAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(NovelAccentSoft)
-                                    .clickable { viewModel.submitSearch() }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Empty state if no LNReader plugin is installed yet
-            if (state.installedNovelPlugins.isEmpty()) {
-                item(key = "novel_empty_plugins") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(cardBg)
-                            .border(1.dp, cardBorder, RoundedCornerShape(22.dp))
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(NovelAccent.copy(alpha = 0.18f)),
+                                .background(orbBg)
+                                .border(1.dp, orbBorder, CircleShape)
+                                .clickable {
+                                    showSearchBar = !showSearchBar
+                                    if (!showSearchBar) viewModel.onQueryChanged("")
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.MenuBook,
-                                contentDescription = null,
-                                tint = NovelAccentBright,
-                                modifier = Modifier.size(28.dp)
+                                imageVector = if (showSearchBar) Icons.Outlined.Close else Icons.Filled.Search,
+                                contentDescription = "Search Novels",
+                                tint = if (showSearchBar) NovelAccentBright else colors.textPrimary,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
-                        Text(
-                            text = "No Novel Sources Installed",
-                            color = colors.textPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "LNReader, Legado, IReader, AnymeX Novel, and Tsundoku repositories are available in Settings → Novels & Manga. Install any novel source to start reading.",
-                            color = colors.textSecondary,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp
-                        )
                         Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(orbBg)
+                                .border(1.dp, orbBorder, CircleShape)
+                                .clickable { showProviderSheet = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.VideoLibrary,
+                                contentDescription = "Select Novel Provider",
+                                tint = if (state.selectedSourceId != null) NovelAccentBright else colors.textPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!showTopHeader) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (state.query.isNotBlank()) "Search Results" else "Popular",
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceHigh)
+                            .border(
+                                width = 1.dp,
+                                color = if (state.selectedSourceId != null) NovelAccentBright.copy(alpha = 0.45f)
+                                else cardBorder,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { showProviderSheet = true }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = activeSourceName ?: "All Sources",
+                            color = if (state.selectedSourceId != null) NovelAccentBright else colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (!showTopHeader || showSearchBar || state.query.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(cardBg)
+                        .border(
+                            1.dp,
+                            if (state.query.isNotBlank()) NovelAccentBright.copy(alpha = 0.4f) else cardBorder,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = if (state.query.isNotBlank()) NovelAccentBright else colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = viewModel::onQueryChanged,
+                        singleLine = true,
+                        textStyle = TextStyle(color = colors.textPrimary, fontSize = 14.sp),
+                        cursorBrush = SolidColor(NovelAccentBright),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (state.query.isBlank()) {
+                                Text(
+                                    text = if (activeSourceName != null) {
+                                        "Search $activeSourceName..."
+                                    } else {
+                                        "Search novels..."
+                                    },
+                                    color = colors.textMuted,
+                                    fontSize = 14.sp
+                                )
+                            }
+                            inner()
+                        }
+                    )
+                    if (state.query.isNotBlank()) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Clear search",
+                            tint = colors.textSecondary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { viewModel.onQueryChanged("") }
+                        )
+                        Text(
+                            text = "Search",
+                            color = NovelOnAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(NovelAccentSoft)
-                                .clickable(onClick = onOpenNovelSources)
-                                .padding(horizontal = 22.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = "Install Novel Sources",
-                                color = NovelOnAccent,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            } else if (state.isLoading || state.isSearching) {
-                item(key = "novel_loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = NovelAccentBright)
-                    }
-                }
-            } else if (state.error != null && state.trendingNovels.isEmpty() && state.searchResults.isEmpty()) {
-                item(key = "novel_error") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(cardBg)
-                            .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = state.error ?: "Unable to load novels",
-                            color = colors.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Retry",
-                                color = NovelOnAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(NovelAccentSoft)
-                                    .clickable { viewModel.refresh() }
-                                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                            )
-                            Text(
-                                text = "Switch Source",
-                                color = colors.textPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceHigh)
-                                    .border(1.dp, cardBorder, CircleShape)
-                                    .clickable { showProviderSheet = true }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                        if (activeWebViewUrl != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceHigh)
-                                    .border(1.dp, NovelAccentBright.copy(alpha = 0.55f), CircleShape)
-                                    .clickable { webViewSolverUrl = activeWebViewUrl }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Public,
-                                    contentDescription = null,
-                                    tint = NovelAccentBright,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Open in WebView",
-                                    color = colors.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-            } else if (state.query.isNotBlank() && state.searchResults.isNotEmpty()) {
-                // Search Results list
-                item(key = "novel_search_header") {
-                    NovelSectionHeader(
-                        title = "Search Results (${state.searchResults.size})",
-                        actionLabel = "Clear",
-                        onAction = { viewModel.onQueryChanged("") }
-                    )
-                }
-                items(state.searchResults, key = { "search_${it.id}" }) { novel ->
-                    NovelReleaseRowCard(
-                        novel = novel,
-                        cardBg = cardBg,
-                        cardBorder = cardBorder,
-                        onClick = { onOpenNovel(novel) },
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
-                }
-            } else if (state.query.isNotBlank() && state.searchResults.isEmpty()) {
-                item(key = "novel_search_empty") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(cardBg)
-                            .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "No novels matched \"${state.query}\"",
-                            color = colors.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Clear Search",
-                                color = NovelOnAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(NovelAccentSoft)
-                                    .clickable { viewModel.onQueryChanged("") }
-                                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                            )
-                            Text(
-                                text = "Switch Source",
-                                color = colors.textPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceHigh)
-                                    .border(1.dp, cardBorder, CircleShape)
-                                    .clickable { showProviderSheet = true }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            } else if (state.trendingNovels.isEmpty() && state.newReleases.isEmpty()) {
-                item(key = "novel_empty_catalog") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(cardBg)
-                            .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "No novels loaded from the active source yet.",
-                            color = colors.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Retry",
-                                color = NovelOnAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(NovelAccentSoft)
-                                    .clickable { viewModel.refresh() }
-                                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                            )
-                            Text(
-                                text = "Switch Source",
-                                color = colors.textPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceHigh)
-                                    .border(1.dp, cardBorder, CircleShape)
-                                    .clickable { showProviderSheet = true }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                        if (activeWebViewUrl != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceHigh)
-                                    .border(1.dp, NovelAccentBright.copy(alpha = 0.55f), CircleShape)
-                                    .clickable { webViewSolverUrl = activeWebViewUrl }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Public,
-                                    contentDescription = null,
-                                    tint = NovelAccentBright,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Open in WebView",
-                                    color = colors.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Trending Now — 2:3 Portrait Cover Carousel with Purple Star Ratings
-                if (state.trendingNovels.isNotEmpty()) {
-                    item(key = "trending_header") {
-                        NovelSectionHeader(
-                            title = "Trending Now",
-                            actionLabel = "View all",
-                            onAction = { viewModel.loadMore() }
+                                .clickable { viewModel.submitSearch() }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
                         )
                     }
-                    item(key = "trending_carousel") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(state.trendingNovels, key = { "trend_${it.id}" }) { novel ->
-                                NovelTrendingPosterCard(
-                                    novel = novel,
-                                    onClick = { onOpenNovel(novel) }
-                                )
-                            }
-                        }
-                    }
                 }
+            }
 
-                // New Releases — Horizontal Cards with Genre Pills, 2-Line Synopsis & Purple Star Rating
-                if (state.newReleases.isNotEmpty()) {
-                    item(key = "releases_header") {
-                        NovelSectionHeader(
-                            title = "New Releases",
-                            actionLabel = "View all",
-                            onAction = { viewModel.loadMore() }
-                        )
-                    }
-                    items(state.newReleases, key = { "rel_${it.id}" }) { novel ->
-                        NovelReleaseRowCard(
-                            novel = novel,
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onClick = { onOpenNovel(novel) },
-                            modifier = Modifier.padding(horizontal = 18.dp)
-                        )
-                    }
-                }
-
-                if (state.hasNextPage) {
-                    item(key = "novel_load_more") {
-                        Box(
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when {
+                    state.installedNovelPlugins.isEmpty() -> {
+                        Column(
                             modifier = Modifier
+                                .align(Alignment.Center)
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(horizontal = 18.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(cardBg)
+                                .border(1.dp, cardBorder, RoundedCornerShape(22.dp))
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            if (state.isLoadingMore) {
-                                CircularProgressIndicator(
-                                    color = NovelAccentBright,
-                                    modifier = Modifier.size(26.dp),
-                                    strokeWidth = 2.5.dp
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .background(NovelAccent.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MenuBook,
+                                    contentDescription = null,
+                                    tint = NovelAccentBright,
+                                    modifier = Modifier.size(28.dp)
                                 )
-                            } else {
+                            }
+                            Text(
+                                text = "No Novel Sources Installed",
+                                color = colors.textPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "LNReader, Legado, IReader, AnymeX Novel, and Tsundoku repositories are available in Settings -> Novels & Manga. Install any novel source to start reading.",
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(NovelAccentSoft)
+                                    .clickable(onClick = onOpenNovelSources)
+                                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                            ) {
                                 Text(
-                                    text = "Load More Novels",
-                                    color = NovelAccentBright,
+                                    text = "Install Novel Sources",
+                                    color = NovelOnAccent,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    state.isLoading || state.isSearching -> {
+                        CircularProgressIndicator(
+                            color = NovelAccentBright,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+
+                    state.error != null && displayedNovels.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardBg)
+                                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = state.error ?: "Unable to load novels",
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Retry",
+                                    color = NovelOnAccent,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(NovelAccent.copy(alpha = 0.14f))
-                                        .border(1.dp, NovelAccentBright.copy(alpha = 0.35f), CircleShape)
-                                        .clickable { viewModel.loadMore() }
-                                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                                        .background(NovelAccentSoft)
+                                        .clickable { viewModel.refresh() }
+                                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                                )
+                                Text(
+                                    text = "Switch Source",
+                                    color = colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceHigh)
+                                        .border(1.dp, cardBorder, CircleShape)
+                                        .clickable { showProviderSheet = true }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
                             }
+                            if (activeWebViewUrl != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceHigh)
+                                        .border(1.dp, NovelAccentBright.copy(alpha = 0.55f), CircleShape)
+                                        .clickable { webViewSolverUrl = activeWebViewUrl }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Public,
+                                        contentDescription = null,
+                                        tint = NovelAccentBright,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Open in WebView",
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
+                    }
+
+                    displayedNovels.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardBg)
+                                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = if (state.query.isNotBlank()) {
+                                    "No novels matched \"${state.query}\""
+                                } else {
+                                    "No novels loaded from the active source yet."
+                                },
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = if (state.query.isNotBlank()) "Clear Search" else "Retry",
+                                    color = NovelOnAccent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(NovelAccentSoft)
+                                        .clickable {
+                                            if (state.query.isNotBlank()) viewModel.onQueryChanged("")
+                                            else viewModel.refresh()
+                                        }
+                                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                                )
+                                Text(
+                                    text = "Switch Source",
+                                    color = colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceHigh)
+                                        .border(1.dp, cardBorder, CircleShape)
+                                        .clickable { showProviderSheet = true }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                            }
+                            if (activeWebViewUrl != null && state.query.isBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceHigh)
+                                        .border(1.dp, NovelAccentBright.copy(alpha = 0.55f), CircleShape)
+                                        .clickable { webViewSolverUrl = activeWebViewUrl }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Public,
+                                        contentDescription = null,
+                                        tint = NovelAccentBright,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Open in WebView",
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        NovelPaginatedGrid(
+                            items = displayedNovels,
+                            hasNextPage = state.hasNextPage,
+                            isLoadingMore = state.isLoadingMore,
+                            bottomPadding = navClearance + 22.dp,
+                            onLoadMore = viewModel::loadMore,
+                            onOpenNovel = onOpenNovel
+                        )
                     }
                 }
             }
@@ -702,6 +611,207 @@ fun NovelCatalogScreen(
                     viewModel.refresh()
                 },
                 onDismiss = { webViewSolverUrl = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun NovelPaginatedGrid(
+    items: List<MangaSummary>,
+    hasNextPage: Boolean,
+    isLoadingMore: Boolean,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    onLoadMore: () -> Unit,
+    onOpenNovel: (MangaSummary) -> Unit
+) {
+    val gridState = rememberLazyGridState()
+    val distinctItems = remember(items) { items.distinctBy { it.id } }
+
+    LaunchedEffect(gridState, distinctItems.size, hasNextPage, isLoadingMore) {
+        snapshotFlow {
+            val info = gridState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to info.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .collect { (lastVisible, total) ->
+                if (total > 0 && lastVisible >= total - 6 && hasNextPage && !isLoadingMore) {
+                    onLoadMore()
+                }
+            }
+    }
+
+    LazyVerticalGrid(
+        state = gridState,
+        columns = GridCells.Fixed(3),
+        flingBehavior = rememberKestrelFling(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 6.dp,
+            bottom = bottomPadding
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(distinctItems, key = { it.id }) { novel ->
+            NovelGridPosterTile(
+                novel = novel,
+                onClick = { onOpenNovel(novel) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (isLoadingMore || (!hasNextPage && distinctItems.isNotEmpty())) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "novel_grid_footer") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isLoadingMore) {
+                        CircularProgressIndicator(
+                            color = NovelAccentBright,
+                            modifier = Modifier.size(26.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
+                        Text(
+                            text = "That's everything",
+                            color = KestrelTheme.colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NovelGridPosterTile(
+    novel: MangaSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = KestrelTheme.colors
+    Column(
+        modifier = modifier
+            .posterReveal()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.surfaceLow)
+                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
+        ) {
+            val coverReq = rememberKestrelImageRequest(
+                url = novel.coverUrl,
+                headers = novel.coverHeaders,
+                width = 300,
+                height = 450
+            )
+            if (coverReq != null) {
+                AsyncImage(
+                    model = coverReq,
+                    contentDescription = novel.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(colors.surfaceHigh, colors.surfaceLow)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MenuBook,
+                        contentDescription = null,
+                        tint = NovelAccentBright.copy(alpha = 0.7f),
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.55f)),
+                            startY = 180f
+                        )
+                    )
+            )
+
+            if (novel.rating != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "%.1f", novel.rating),
+                        color = Color(0xFFF5C518),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.surfaceLow.copy(alpha = 0.86f))
+                        .border(1.dp, NovelAccentBright.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = novel.sourceName.uppercase(Locale.US),
+                        color = NovelAccentBright,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = novel.title,
+            color = colors.textPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 15.sp
+        )
+        novel.author?.takeIf { it.isNotBlank() }?.let { author ->
+            Text(
+                text = author,
+                color = colors.textSecondary,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -854,346 +964,6 @@ private fun NovelWebViewSolverDialog(
 }
 
 @Composable
-private fun NovelCategoryTile(
-    category: NovelCategoryChip,
-    selected: Boolean,
-    cardBg: Color,
-    cardBorder: Color,
-    onClick: () -> Unit
-) {
-    val colors = KestrelTheme.colors
-    val icon: ImageVector = when (category) {
-        NovelCategoryChip.ALL -> Icons.Filled.GridView
-        NovelCategoryChip.FANTASY -> Icons.Filled.AutoAwesome
-        NovelCategoryChip.ROMANCE -> Icons.Outlined.FavoriteBorder
-        NovelCategoryChip.ACTION -> Icons.Filled.LocalFireDepartment
-        NovelCategoryChip.ADVENTURE -> Icons.Filled.Explore
-        NovelCategoryChip.MYSTERY -> Icons.Filled.TheaterComedy
-        NovelCategoryChip.SCI_FI -> Icons.Filled.Public
-        NovelCategoryChip.MARTIAL_ARTS -> Icons.Filled.SportsMartialArts
-        NovelCategoryChip.XIANXIA -> Icons.Filled.Spa
-        NovelCategoryChip.COMEDY -> Icons.Filled.SentimentVerySatisfied
-        NovelCategoryChip.DRAMA -> Icons.Filled.Theaters
-        NovelCategoryChip.HORROR -> Icons.Filled.Warning
-        NovelCategoryChip.HISTORICAL -> Icons.Filled.HistoryEdu
-        NovelCategoryChip.SLICE_OF_LIFE -> Icons.Filled.Coffee
-    }
-    val tileBg = if (selected) NovelAccent.copy(alpha = 0.22f) else cardBg
-    val tileBorder = if (selected) NovelAccentBright.copy(alpha = 0.55f) else cardBorder
-    val iconTint = if (selected) NovelAccentBright else colors.textSecondary
-    val textTint = if (selected) NovelAccentBright else colors.textSecondary
-
-    Column(
-        modifier = Modifier
-            .width(74.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(tileBg)
-            .border(1.dp, tileBorder, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 13.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = category.label,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp)
-        )
-        Text(
-            text = category.label,
-            color = textTint,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun SourceFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = KestrelTheme.colors
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) NovelAccentSoft else colors.surfaceLow)
-            .border(
-                1.dp,
-                if (selected) NovelAccentBright else colors.borderSubtle,
-                CircleShape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (selected) NovelOnAccent else colors.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-@Composable
-private fun NovelSectionHeader(
-    title: String,
-    actionLabel: String,
-    onAction: () -> Unit
-) {
-    val colors = KestrelTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            color = colors.textPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = actionLabel,
-            color = NovelAccentBright,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.clickable(onClick = onAction)
-        )
-    }
-}
-
-@Composable
-private fun NovelTrendingPosterCard(
-    novel: MangaSummary,
-    onClick: () -> Unit
-) {
-    val colors = KestrelTheme.colors
-    val displayRating = novel.rating ?: syntheticRatingFor(novel.title)
-
-    Column(
-        modifier = Modifier
-            .width(122.dp)
-            .posterReveal()
-            .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.68f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(KestrelTheme.colors.surface)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-        ) {
-            val cardReq = rememberKestrelImageRequest(
-                url = novel.coverUrl,
-                headers = novel.coverHeaders,
-                width = 320,
-                height = 460
-            )
-            if (cardReq != null) {
-                AsyncImage(
-                    model = cardReq,
-                    contentDescription = novel.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(KestrelTheme.colors.surfaceHigh, KestrelTheme.colors.surfaceLow)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.MenuBook,
-                        contentDescription = null,
-                        tint = NovelAccentBright.copy(alpha = 0.7f),
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-            }
-        }
-        Text(
-            text = novel.title,
-            color = colors.textPrimary,
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Star,
-                contentDescription = null,
-                tint = NovelAccentBright,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = String.format("%.1f", displayRating),
-                color = colors.textSecondary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
-private fun NovelReleaseRowCard(
-    novel: MangaSummary,
-    cardBg: Color,
-    cardBorder: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = KestrelTheme.colors
-    val displayRating = novel.rating ?: syntheticRatingFor(novel.title)
-    val tags = remember(novel.id, novel.sourceName, novel.status) {
-        buildList {
-            add(novel.sourceName.take(14))
-            novel.status?.takeIf { it.isNotBlank() }?.let { add(it.take(12)) }
-            if (size < 2) add("Web Novel")
-        }.take(3)
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .posterReveal()
-            .clip(RoundedCornerShape(18.dp))
-            .background(cardBg)
-            .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(11.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(70.dp)
-                .height(98.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(KestrelTheme.colors.surface)
-        ) {
-            val cardReq = rememberKestrelImageRequest(
-                url = novel.coverUrl,
-                headers = novel.coverHeaders,
-                width = 320,
-                height = 460
-            )
-            if (cardReq != null) {
-                AsyncImage(
-                    model = cardReq,
-                    contentDescription = novel.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.MenuBook,
-                        contentDescription = null,
-                        tint = NovelAccentBright,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Text(
-                    text = novel.title,
-                    color = colors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = null,
-                        tint = NovelAccentBright,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = String.format("%.1f", displayRating),
-                        color = NovelAccentBright,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                tags.forEach { tag ->
-                    Text(
-                        text = tag,
-                        color = colors.textSecondary,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                colors.surface
-                            )
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = novel.description?.takeIf { it.isNotBlank() }
-                    ?: novel.author?.takeIf { it.isNotBlank() }?.let { "By $it • Available via ${novel.sourceName}" }
-                    ?: "Available to read cleanly in Kizaku Novel Reader via ${novel.sourceName}.",
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.5.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-private fun syntheticRatingFor(title: String): Double {
-    val bucket = abs(title.hashCode()) % 6
-    return 4.4 + bucket * 0.1
-}
-
-/**
- * Novel Details Screen — cover header, synopsis, genre tags, Start/Continue Reading button,
- * and full sortable chapter list from the LNReader plugin.
- */
-@Composable
 private fun NovelProviderSelectorSheet(
     plugins: List<MangaExtensionMetadata>,
     selectedSourceId: String?,
@@ -1288,7 +1058,7 @@ private fun NovelProviderSelectorSheet(
                         cursorBrush = SolidColor(NovelAccentBright),
                         modifier = Modifier.weight(1f),
                         decorationBox = { inner ->
-                            if (filterQuery.isBlank()) {
+                            if (filterQuery.isEmpty()) {
                                 Text(
                                     text = "Filter novel providers...",
                                     color = colors.textMuted,
@@ -1298,16 +1068,6 @@ private fun NovelProviderSelectorSheet(
                             inner()
                         }
                     )
-                    if (filterQuery.isNotBlank()) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Clear",
-                            tint = colors.textMuted,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { filterQuery = "" }
-                        )
-                    }
                 }
             }
 
