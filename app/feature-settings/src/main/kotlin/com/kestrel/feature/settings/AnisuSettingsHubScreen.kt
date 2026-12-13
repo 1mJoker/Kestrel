@@ -221,7 +221,7 @@ fun AnisuSettingsHubScreen(
     mangaViewModel: MangaSourceViewModel = hiltViewModel()
 ) {
     var page by remember(initialRoute) { mutableStateOf(initialRoute) }
-    var studioTargetSlot by remember { mutableStateOf(PlayerIconSlot.PLAY_PAUSE) }
+    var studioTargetSlot by remember { mutableStateOf(PlayerIconSlot.PLAY) }
 
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val playerCustomization by settingsViewModel.playerCustomization.collectAsStateWithLifecycle()
@@ -562,6 +562,8 @@ fun AnisuSettingsHubScreen(
                     state = settingsState,
                     onBack = ::navigateUp,
                     onSearchChanged = settingsViewModel::onPluginSearchChanged,
+                    onSelectCategory = settingsViewModel::setPluginDownloadCategory,
+                    onSelectLanguage = settingsViewModel::setPluginDownloadLanguage,
                     onSelectRepoFilter = settingsViewModel::selectPluginRepoFilter,
                     onInstallOrUpdatePlugin = settingsViewModel::installOrUpdatePlugin,
                     onUninstallPlugin = settingsViewModel::uninstallPlugin,
@@ -2971,3 +2973,15 @@ private fun SwatchCircle(
         }
     }
 }
+
+private val PlayerOrientationMode.displayName: String
+    get() = when (this) {
+        PlayerOrientationMode.LANDSCAPE -> "Landscape"
+        PlayerOrientationMode.AUTO -> "Auto rotate"
+    }
+
+private val PlaybackStartMode.displayName: String
+    get() = when (this) {
+        PlaybackStartMode.FIRST_FOUND -> "First found"
+        PlaybackStartMode.WAIT_FOR_MORE -> "Wait for more"
+    }
