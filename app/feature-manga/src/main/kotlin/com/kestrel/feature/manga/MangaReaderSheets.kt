@@ -89,13 +89,13 @@ import com.kestrel.domain.model.MangaReadingDirection
 import com.kestrel.domain.model.MangaReadingLayout
 import kotlin.math.roundToInt
 
-private val SheetBg: Color @Composable get() = KestrelTheme.colors.surfaceLow
-private val RowBg: Color @Composable get() = KestrelTheme.colors.surface
-private val ActiveRowBg: Color @Composable get() = KestrelTheme.colors.accentDim
-private val ChipBg: Color @Composable get() = KestrelTheme.colors.surfaceHigh
-private val Lavender: Color @Composable get() = KestrelTheme.colors.accent
-private val LavenderBright: Color @Composable get() = KestrelTheme.colors.accent
-private val MutedText: Color @Composable get() = KestrelTheme.colors.textSecondary
+private val SheetBg: Color @Composable get() = rememberMangaThemeColors().surfaceLow
+private val RowBg: Color @Composable get() = rememberMangaThemeColors().surface
+private val ActiveRowBg: Color @Composable get() = rememberMangaThemeColors().accentDim
+private val ChipBg: Color @Composable get() = rememberMangaThemeColors().surfaceHigh
+private val ReaderAccent: Color @Composable get() = rememberMangaThemeColors().accent
+private val ReaderAccentBright: Color @Composable get() = rememberMangaThemeColors().accent
+private val MutedText: Color @Composable get() = rememberMangaThemeColors().textSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,7 +138,7 @@ fun MangaChaptersBottomSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Outlined.AutoStories, contentDescription = null, tint = Lavender)
+                    Icon(Icons.Outlined.AutoStories, contentDescription = null, tint = ReaderAccent)
                     Text("Chapters", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Box(
                         modifier = Modifier
@@ -146,7 +146,7 @@ fun MangaChaptersBottomSheet(
                             .background(ChipBg)
                             .padding(horizontal = 10.dp, vertical = 2.dp)
                     ) {
-                        Text("${chapters.size}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = LavenderBright)
+                        Text("${chapters.size}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ReaderAccentBright)
                     }
                 }
                 IconButton(onClick = { sortDescending = !sortDescending }) {
@@ -169,8 +169,8 @@ fun MangaChaptersBottomSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = KestrelTheme.colors.surface,
-                    unfocusedContainerColor = KestrelTheme.colors.surface,
+                    focusedContainerColor = rememberMangaThemeColors().surface,
+                    unfocusedContainerColor = rememberMangaThemeColors().surface,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     focusedTextColor = Color.White,
@@ -195,7 +195,7 @@ fun MangaChaptersBottomSheet(
                             .background(if (isCurrent) ActiveRowBg else RowBg)
                             .border(
                                 width = 1.dp,
-                                color = if (isCurrent) Lavender.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.06f),
+                                color = if (isCurrent) ReaderAccent.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.06f),
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .clickable { onSelectChapter(origIdx) }
@@ -206,14 +206,14 @@ fun MangaChaptersBottomSheet(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isCurrent) KestrelTheme.colors.accentDim else ChipBg)
+                                .background(if (isCurrent) rememberMangaThemeColors().accentDim else ChipBg)
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "Ch. ${chapter.chapterNumber.toInt()}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isCurrent) LavenderBright else Lavender
+                                color = if (isCurrent) ReaderAccentBright else ReaderAccent
                             )
                         }
                         Text(
@@ -230,7 +230,7 @@ fun MangaChaptersBottomSheet(
                                 modifier = Modifier
                                     .size(20.dp)
                                     .clip(CircleShape)
-                                    .background(Lavender),
+                                    .background(ReaderAccent),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -262,6 +262,9 @@ fun MangaReaderSettingsSheet(
     pages: List<MangaPage>,
     isAutoScrolling: Boolean = settings.autoScroll,
     zoomScale: Float = 1f,
+    translateEnabled: Boolean = false,
+    translateSummary: String = "Off · Tap to translate pages",
+    onOpenTranslate: () -> Unit = {},
     onUpdateSettings: ((MangaReaderSettings) -> MangaReaderSettings) -> Unit,
     onToggleAutoScroll: (Boolean) -> Unit = { v -> onUpdateSettings { it.copy(autoScroll = v) } },
     onZoomScaleChange: (Float) -> Unit = {},
@@ -299,7 +302,7 @@ fun MangaReaderSettingsSheet(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (selected) LavenderBright else KestrelTheme.colors.surface)
+                            .background(if (selected) ReaderAccentBright else rememberMangaThemeColors().surface)
                             .clickable { activeTab = tab }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -309,20 +312,20 @@ fun MangaReaderSettingsSheet(
                             text = tab.label,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) KestrelTheme.colors.onAccent else KestrelTheme.colors.textSecondary
+                            color = if (selected) rememberMangaThemeColors().onAccent else rememberMangaThemeColors().textSecondary
                         )
                         if (tab.isNew) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(if (selected) KestrelTheme.colors.accent else KestrelTheme.colors.surfaceHigh)
+                                    .background(if (selected) rememberMangaThemeColors().accent else rememberMangaThemeColors().surfaceHigh)
                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
                                 Text(
                                     text = "NEW",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (selected) Color.White else LavenderBright
+                                    color = if (selected) Color.White else ReaderAccentBright
                                 )
                             }
                         }
@@ -437,8 +440,15 @@ fun MangaReaderSettingsSheet(
                     ReaderSettingsTab.GENERAL -> {
                         item {
                             ReaderCycleRow(
+                                title = "Translate Manga Pages",
+                                value = if (translateEnabled) "ON" else "OFF",
+                                onClick = onOpenTranslate
+                            )
+                        }
+                        item {
+                            ReaderCycleRow(
                                 title = "Control Theme",
-                                value = settings.controlTheme.name,
+                                value = if (settings.controlTheme.name.equals("LAVENDER", ignoreCase = true)) "KESTREL" else settings.controlTheme.name,
                                 onClick = {
                                     val all = MangaControlTheme.entries
                                     val next = all[(settings.controlTheme.ordinal + 1) % all.size]
@@ -564,7 +574,7 @@ fun MangaReaderSettingsSheet(
                                             .background(ChipBg)
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
-                                        Text("${settings.preloadPages}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = LavenderBright)
+                                        Text("${settings.preloadPages}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ReaderAccentBright)
                                     }
                                 }
                                 Slider(
@@ -572,8 +582,8 @@ fun MangaReaderSettingsSheet(
                                     onValueChange = { v -> onUpdateSettings { it.copy(preloadPages = v.roundToInt().coerceIn(1, 10)) } },
                                     valueRange = 1f..10f,
                                     colors = SliderDefaults.colors(
-                                        thumbColor = LavenderBright,
-                                        activeTrackColor = Lavender
+                                        thumbColor = ReaderAccentBright,
+                                        activeTrackColor = ReaderAccent
                                     )
                                 )
                             }
@@ -663,7 +673,7 @@ private fun UpscalePreviewCard(pages: List<MangaPage>) {
                 Text(
                     text = "Page ${previewIdx + 1} / ${maxOf(1, pages.size)}",
                     fontSize = 12.sp,
-                    color = LavenderBright
+                    color = ReaderAccentBright
                 )
                 IconButton(onClick = { previewIdx = (previewIdx + 1).coerceAtMost(maxOf(0, pages.lastIndex)) }) {
                     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = Color.White)
@@ -676,7 +686,7 @@ private fun UpscalePreviewCard(pages: List<MangaPage>) {
                 .fillMaxWidth()
                 .height(240.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(KestrelTheme.colors.canvas)
+                .background(rememberMangaThemeColors().canvas)
                 .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
                 .onSizeChanged { boxWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .pointerInput(Unit) {
@@ -724,12 +734,12 @@ private fun UpscalePreviewCard(pages: List<MangaPage>) {
                 text = "Super Res • Manga (Crisp Lines)",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = LavenderBright,
+                color = ReaderAccentBright,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(10.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(KestrelTheme.colors.accentDim)
+                    .background(rememberMangaThemeColors().accentDim)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
             Box(
@@ -768,9 +778,9 @@ private fun ReaderSwitchRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = SheetBg,
-                checkedTrackColor = Lavender,
+                checkedTrackColor = ReaderAccent,
                 uncheckedThumbColor = MutedText,
-                uncheckedTrackColor = KestrelTheme.colors.surfaceHigh
+                uncheckedTrackColor = rememberMangaThemeColors().surfaceHigh
             )
         )
     }
@@ -809,7 +819,7 @@ private fun <T> ReaderSegmentRow(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSel) KestrelTheme.colors.accentDim else Color.Transparent)
+                        .background(if (isSel) rememberMangaThemeColors().accentDim else Color.Transparent)
                         .clickable { onSelect(value) }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
@@ -817,7 +827,7 @@ private fun <T> ReaderSegmentRow(
                         text = label,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isSel) LavenderBright else MutedText
+                        color = if (isSel) ReaderAccentBright else MutedText
                     )
                 }
             }
@@ -843,7 +853,7 @@ private fun ReaderCycleRow(
     ) {
         Column {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(value, fontSize = 12.sp, color = Lavender)
+            Text(value, fontSize = 12.sp, color = ReaderAccent)
         }
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MutedText)
     }
@@ -866,7 +876,7 @@ private fun ReaderAutoScrollAndZoomCard(
             .background(RowBg)
             .border(
                 width = 1.dp,
-                color = if (isAutoScrolling) Lavender.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
+                color = if (isAutoScrolling) ReaderAccent.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(18.dp)
             )
             .padding(14.dp),
@@ -888,13 +898,13 @@ private fun ReaderAutoScrollAndZoomCard(
                 Text(
                     text = if (isAutoScrolling) "Playing at ${String.format(java.util.Locale.US, "%.1fx", autoScrollSpeed)} speed" else "Paused · Tap Play to start scrolling",
                     fontSize = 12.sp,
-                    color = if (isAutoScrolling) LavenderBright else MutedText
+                    color = if (isAutoScrolling) ReaderAccentBright else MutedText
                 )
             }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (isAutoScrolling) Lavender else ChipBg)
+                    .background(if (isAutoScrolling) ReaderAccent else ChipBg)
                     .clickable { onToggleAutoScroll(!isAutoScrolling) }
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -903,14 +913,14 @@ private fun ReaderAutoScrollAndZoomCard(
                 Icon(
                     imageVector = if (isAutoScrolling) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     contentDescription = if (isAutoScrolling) "Pause auto scroll" else "Play auto scroll",
-                    tint = if (isAutoScrolling) KestrelTheme.colors.onAccent else Color.White,
+                    tint = if (isAutoScrolling) rememberMangaThemeColors().onAccent else Color.White,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = if (isAutoScrolling) "Pause" else "Play",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isAutoScrolling) KestrelTheme.colors.onAccent else Color.White
+                    color = if (isAutoScrolling) rememberMangaThemeColors().onAccent else Color.White
                 )
             }
         }
@@ -927,7 +937,7 @@ private fun ReaderAutoScrollAndZoomCard(
                     text = String.format(java.util.Locale.US, "%.1fx", autoScrollSpeed),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = LavenderBright
+                    color = ReaderAccentBright
                 )
             }
             Slider(
@@ -935,8 +945,8 @@ private fun ReaderAutoScrollAndZoomCard(
                 onValueChange = { v -> onSpeedChange((v * 10f).roundToInt() / 10f) },
                 valueRange = 0.4f..3.0f,
                 colors = SliderDefaults.colors(
-                    thumbColor = LavenderBright,
-                    activeTrackColor = Lavender,
+                    thumbColor = ReaderAccentBright,
+                    activeTrackColor = ReaderAccent,
                     inactiveTrackColor = ChipBg
                 )
             )
@@ -958,7 +968,7 @@ private fun ReaderAutoScrollAndZoomCard(
                 Text(
                     text = "${(zoomScale * 100).roundToInt()}%",
                     fontSize = 12.sp,
-                    color = LavenderBright
+                    color = ReaderAccentBright
                 )
             }
             Row(

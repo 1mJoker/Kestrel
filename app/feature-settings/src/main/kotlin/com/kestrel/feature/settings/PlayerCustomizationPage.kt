@@ -99,6 +99,7 @@ import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.icons.CustomVectorIconCanvas
 import com.kestrel.core.icons.DefaultIconLibrary
 import com.kestrel.domain.model.ControlsPosition
+import com.kestrel.domain.model.HindiDubStylePreference
 import com.kestrel.domain.model.PlayerCustomizationSettings
 import com.kestrel.domain.model.PlayerIconPackStyle
 import com.kestrel.domain.model.PlayerIconSlot
@@ -909,6 +910,58 @@ fun PlayerCustomizationPage(
                     }
                     OptionSwitchRow("Show Time on Seek", draft.showTimeOnSeek) {
                         draft = draft.copy(showTimeOnSeek = it)
+                    }
+                }
+            }
+
+            item(key = "hindi_ai_dubbing_style") {
+                CustomizerCard(
+                    title = "Offline Hindi AI Dubbing",
+                    subtitle = "Default Hindi speaking style used across episodes in the player"
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HindiDubStylePreference.entries.forEach { style ->
+                            val selected = draft.hindiDubDefaultStyle == style
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) colors.accentDim else colors.surface)
+                                    .border(
+                                        1.dp,
+                                        if (selected) colors.accent else colors.borderSubtle,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        draft = draft.copy(hindiDubDefaultStyle = style)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${style.displayName} (${style.nativeLabel})",
+                                        color = colors.textPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = style.description,
+                                        color = colors.textSecondary,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

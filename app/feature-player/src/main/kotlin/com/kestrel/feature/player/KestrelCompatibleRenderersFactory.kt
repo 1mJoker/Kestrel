@@ -11,7 +11,10 @@ import androidx.core.content.FileProvider
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import com.kestrel.domain.model.StreamSource
@@ -32,10 +35,28 @@ object KestrelDecoderCompat {
         context: Context,
         mode: DecoderCompatMode,
         tvPriority: TvDecoderPriority = TvDecoderPriority.DEVICE_DEFAULT,
-        forceAsyncQueueing: Boolean = false
+        forceAsyncQueueing: Boolean = false,
+        audioProcessors: Array<AudioProcessor> = emptyArray()
     ): DefaultRenderersFactory {
         val selector = buildMediaCodecSelector(mode = mode, tvPriority = tvPriority)
-        return DefaultRenderersFactory(context)
+        val factory = if (audioProcessors.isNotEmpty()) {
+            object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    ctx: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean
+                ): AudioSink {
+                    return DefaultAudioSink.Builder(ctx)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(audioProcessors)
+                        .build()
+                }
+            }
+        } else {
+            DefaultRenderersFactory(context)
+        }
+        return factory
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(selector)

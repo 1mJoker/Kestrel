@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.StayCurrentPortrait
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
@@ -103,6 +104,8 @@ fun KestrelCinemaPlayerHud(
     onOpenEpisodesSheet: () -> Unit,
     onOpenSourcesSheet: () -> Unit,
     onOpenAudioSubtitlesSheet: () -> Unit,
+    hindiDubActive: Boolean = false,
+    onOpenAiDubSheet: () -> Unit = {},
     onOpenSpeedSheet: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onEnterPip: () -> Unit,
@@ -490,6 +493,14 @@ fun KestrelCinemaPlayerHud(
                             onClick = {
                                 onInteract()
                                 onOpenAudioSubtitlesSheet()
+                            }
+                        )
+                        CinemaDeckChip(
+                            icon = Icons.Outlined.RecordVoiceOver,
+                            label = if (hindiDubActive) "Hindi Dub · ON" else "AI Dub",
+                            onClick = {
+                                onInteract()
+                                onOpenAiDubSheet()
                             }
                         )
                         CinemaDeckChip(

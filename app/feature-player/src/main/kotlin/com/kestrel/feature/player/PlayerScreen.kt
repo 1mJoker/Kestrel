@@ -78,6 +78,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.WbSunny
@@ -171,7 +172,17 @@ import com.kestrel.domain.model.PlayerIconSlot
 import com.kestrel.domain.model.DefaultPlaybackQuality
 import com.kestrel.domain.model.PreferredAudioLanguage
 import com.kestrel.domain.model.StreamAutoSelector
+import com.kestrel.domain.model.HindiDubStylePreference
 import com.kestrel.domain.model.PlayerOrientationMode
+import com.kestrel.feature.player.dub.DubAudioMode
+import com.kestrel.feature.player.dub.DubEngineUiState
+import com.kestrel.feature.player.dub.DubModelPackId
+import com.kestrel.feature.player.dub.HindiDubAudioProcessor
+import com.kestrel.feature.player.dub.HindiDubConfig
+import com.kestrel.feature.player.dub.HindiDubControlPanel
+import com.kestrel.feature.player.dub.HindiDubEngine
+import com.kestrel.feature.player.dub.HindiDubVoice
+import com.kestrel.feature.player.dub.HindiLanguageStyle
 import com.kestrel.domain.model.StreamFormat
 import com.kestrel.domain.model.StreamSource
 import com.kestrel.domain.model.SubtitleTrack
@@ -187,6 +198,7 @@ private enum class PlayerSheetMode(val tabTitle: String) {
     SOURCES("Sources"),
     QUALITY("Quality"),
     AUDIO("Audio"),
+    AI_DUB("AI Dub"),
     SUBTITLES("Subtitles"),
     SPEED("Speed"),
     MORE("More")
@@ -202,6 +214,7 @@ private val DrawerTabs = listOf(
     PlayerSheetMode.SOURCES,
     PlayerSheetMode.QUALITY,
     PlayerSheetMode.AUDIO,
+    PlayerSheetMode.AI_DUB,
     PlayerSheetMode.SUBTITLES,
     PlayerSheetMode.SPEED,
     PlayerSheetMode.MORE
@@ -293,6 +306,33 @@ fun PlayerScreen(
     var plugInMyList by remember(session.details.id) { mutableStateOf(false) }
     var interactionNonce by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(true) }
+    val dubAudioProcessor = remember { HindiDubAudioProcessor() }
+    val dubEngine = remember(context) { HindiDubEngine(context, dubAudioProcessor) }
+    val dubState by dubEngine.uiState.collectAsStateWithLifecycle()
+    DisposableEffect(dubEngine) {
+        onDispose { dubEngine.release() }
+    }
+    LaunchedEffect(playerCust.hindiDubDefaultStyle) {
+        val mapped = when (playerCust.hindiDubDefaultStyle) {
+            HindiDubStylePreference.SHUDDH -> HindiLanguageStyle.SHUDDH
+            HindiDubStylePreference.CONVERSATIONAL -> HindiLanguageStyle.CONVERSATIONAL
+        }
+        if (!dubState.config.enabled && dubState.config.hindiStyle != mapped) {
+            dubEngine.updateConfig { it.copy(hindiStyle = mapped) }
+        }
+    }
+    LaunchedEffect(
+        session.details.id,
+        session.selectedEpisode?.id,
+        session.selectedSource.url
+    ) {
+        dubEngine.bindEpisode(
+            seriesKey = session.details.id.ifBlank { session.details.title },
+            episodeKey = "${session.details.id}|${session.selectedEpisode?.id ?: session.selectedSource.id}",
+            streamUrl = session.selectedSource.url,
+            headers = session.selectedSource.headers
+        )
+    }
     var isBuffering by remember { mutableStateOf(true) }
     var playerError by remember { mutableStateOf<String?>(null) }
     var retryCounter by remember { mutableIntStateOf(0) }
@@ -515,7 +555,8 @@ fun PlayerScreen(
             val renderersFactory = KestrelDecoderCompat.buildRenderersFactory(
                 context = context,
                 mode = decoderCompatMode,
-                forceAsyncQueueing = false
+                forceAsyncQueueing = false,
+                audioProcessors = arrayOf(dubAudioProcessor)
             )
             val phoneTrackSelector = DefaultTrackSelector(context).apply {
                 parameters = buildUponParameters()
@@ -1051,13 +1092,19 @@ fun PlayerScreen(
         } else {
             var phoneSaveTick = 0
             while (true) {
-                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val livePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                positionMs = livePos
                 durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                dubEngine.onPlaybackClockTick(
+                    positionMs = livePos,
+                    isPlaying = exoPlayer.isPlaying,
+                    playbackSpeed = state.playbackSpeed
+                )
                 phoneSaveTick++
-                if (phoneSaveTick % 2 == 0 && exoPlayer.isPlaying && positionMs > 2_000L) {
-                    viewModel.saveProgress(positionMs, durationMs)
+                if (phoneSaveTick % 4 == 0 && exoPlayer.isPlaying && livePos > 2_000L) {
+                    viewModel.saveProgress(livePos, durationMs)
                 }
-                delay(500L)
+                delay(250L)
             }
         }
     }
@@ -2438,6 +2485,14 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                        item(key = "act_hindi_ai_dub") {
+                            val dubOn = dubState.config.enabled && dubState.config.audioMode == DubAudioMode.HINDI_AI_DUB
+                            PlayerBottomAction(
+                                icon = Icons.Outlined.RecordVoiceOver,
+                                label = if (dubOn) "Hindi Dub · ON" else "AI Dub",
+                                onClick = { sheetMode = PlayerSheetMode.AI_DUB }
+                            )
+                        }
                         if (session.details.episodes.size > 1) {
                             item(key = "act_episodes") {
                                 PlayerBottomAction(
@@ -3004,6 +3059,13 @@ fun PlayerScreen(
                             playbackSpeed = state.playbackSpeed,
                             hasCustomAudioOverride = hasCustomAudioOverride,
                             resizeLabel = resizeLabels[resizeModeIndex],
+                            dubState = dubState,
+                            onUpdateDubConfig = dubEngine::updateConfig,
+                            onReassignDubSpeaker = dubEngine::reassignSpeakerVoice,
+                            onPreviewDubVoice = dubEngine::previewVoice,
+                            onDownloadAllDubPacks = dubEngine::downloadAllRequiredPacks,
+                            onDownloadDubPack = dubEngine::downloadPack,
+                            onDeleteDubPack = dubEngine::deletePack,
                             onSelectSource = { src ->
                                 viewModel.selectStreamSource(src, exoPlayer.currentPosition)
                                 sheetMode = PlayerSheetMode.NONE
@@ -3117,6 +3179,13 @@ fun PlayerScreen(
                             playbackSpeed = state.playbackSpeed,
                             hasCustomAudioOverride = hasCustomAudioOverride,
                             resizeLabel = resizeLabels[resizeModeIndex],
+                            dubState = dubState,
+                            onUpdateDubConfig = dubEngine::updateConfig,
+                            onReassignDubSpeaker = dubEngine::reassignSpeakerVoice,
+                            onPreviewDubVoice = dubEngine::previewVoice,
+                            onDownloadAllDubPacks = dubEngine::downloadAllRequiredPacks,
+                            onDownloadDubPack = dubEngine::downloadPack,
+                            onDeleteDubPack = dubEngine::deletePack,
                             onSelectSource = { src ->
                                 viewModel.selectStreamSource(src, exoPlayer.currentPosition)
                                 sheetMode = PlayerSheetMode.NONE
@@ -3273,6 +3342,13 @@ private fun PlayerDrawerContent(
     playbackSpeed: Float,
     hasCustomAudioOverride: Boolean,
     resizeLabel: String,
+    dubState: DubEngineUiState,
+    onUpdateDubConfig: ((HindiDubConfig) -> HindiDubConfig) -> Unit,
+    onReassignDubSpeaker: (String, HindiDubVoice) -> Unit,
+    onPreviewDubVoice: (HindiDubVoice) -> Unit,
+    onDownloadAllDubPacks: () -> Unit,
+    onDownloadDubPack: (DubModelPackId) -> Unit,
+    onDeleteDubPack: (DubModelPackId) -> Unit,
     onSelectSource: (StreamSource) -> Unit,
     onResetAudioDefault: () -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
@@ -3770,6 +3846,18 @@ private fun PlayerDrawerContent(
                     }
                 }
             }
+        }
+
+        PlayerSheetMode.AI_DUB -> {
+            HindiDubControlPanel(
+                state = dubState,
+                onUpdateConfig = onUpdateDubConfig,
+                onReassignSpeaker = onReassignDubSpeaker,
+                onPreviewVoice = onPreviewDubVoice,
+                onDownloadAllRequired = onDownloadAllDubPacks,
+                onDownloadPack = onDownloadDubPack,
+                onDeletePack = onDeleteDubPack
+            )
         }
 
         PlayerSheetMode.NONE -> Unit

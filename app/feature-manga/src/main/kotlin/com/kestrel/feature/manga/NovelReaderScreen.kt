@@ -46,6 +46,13 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
+import com.kestrel.feature.manga.translate.NovelTranslateRuntime
+import com.kestrel.feature.manga.translate.MangaTranslateSheet
+import com.kestrel.feature.manga.translate.MangaTranslateRuntime
+import com.kestrel.feature.manga.translate.MangaTranslatePrefs
+import com.kestrel.feature.manga.translate.LocalGgufRuntime
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -97,9 +104,14 @@ fun NovelReaderScreen(
     val settings = state.readerSettings
     val theme = settings.theme
 
+    val kestrelMangaColors = rememberMangaThemeColors()
     val bgColor = Color(theme.bgHex)
     val textColor = Color(theme.textHex)
-    val accentColor = Color(theme.accentHex)
+    val accentColor = if (theme == NovelReaderTheme.MIDNIGHT_PURPLE) {
+        kestrelMangaColors.accent
+    } else {
+        Color(theme.accentHex)
+    }
     val panelColor = Color(theme.panelHex)
     val secondaryText = textColor.copy(alpha = 0.68f)
 
@@ -109,8 +121,43 @@ fun NovelReaderScreen(
     var showOverlay by remember { mutableStateOf(true) }
     var showTocSheet by remember { mutableStateOf(false) }
     var showTypographySheet by remember { mutableStateOf(false) }
+    var showTranslateSheet by remember { mutableStateOf(false) }
+    var translateNonce by remember { mutableIntStateOf(0) }
+    var showOriginalNovelText by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val novelSeriesKey = remember(state.novelTitle, state.currentChapter?.id) {
+        "novel_" + state.novelTitle.ifBlank { state.currentChapter?.id ?: "global" }
+    }
+    var translateSettings by remember(novelSeriesKey) {
+        mutableStateOf(MangaTranslatePrefs.loadForSeries(context, novelSeriesKey))
+    }
+    var translatedParagraphs by remember { mutableStateOf<List<String>?>(null) }
+    var isTranslatingChapter by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        MangaTranslatePrefs.configure(context)
+        MangaTranslateRuntime.configure(context)
+        NovelTranslateRuntime.configure(context)
+        LocalGgufRuntime.configure(context)
+    }
+
+    LaunchedEffect(state.currentChapter?.id, state.chapterContent, translateSettings, translateNonce) {
+        val rawParas = state.chapterContent?.paragraphs.orEmpty()
+        if (!translateSettings.enabled || rawParas.isEmpty()) {
+            translatedParagraphs = null
+            isTranslatingChapter = false
+            return@LaunchedEffect
+        }
+        isTranslatingChapter = true
+        val chapterKey = "${state.novelTitle}|${state.currentChapter?.id ?: state.currentChapterIndex}"
+        translatedParagraphs = NovelTranslateRuntime.translateChapter(
+            pageKey = chapterKey,
+            paras = rawParas,
+            st = translateSettings
+        )
+        isTranslatingChapter = false
+    }
     DisposableEffect(settings.keepScreenOn) {
         val window = (context as? Activity)?.window
         if (settings.keepScreenOn) {
@@ -207,7 +254,12 @@ fun NovelReaderScreen(
                 val chapterTitle = content?.chapterTitle?.takeIf { it.isNotBlank() }
                     ?: state.currentChapter?.name
                     ?: state.novelTitle
-                val paragraphs = content?.paragraphs.orEmpty()
+                val originalParagraphs = content?.paragraphs.orEmpty()
+                val paragraphs = if (translateSettings.enabled && !showOriginalNovelText && !translatedParagraphs.isNullOrEmpty()) {
+                    translatedParagraphs!!
+                } else {
+                    originalParagraphs
+                }
 
                 Column(
                     modifier = Modifier
@@ -223,7 +275,7 @@ fun NovelReaderScreen(
                     verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp)
                 ) {
                     // Chapter header matching Screenshot_2026_1204_230607_d143f1a9.jpg:
-                    // delicate horizontal hairlines flanking purple "Chapter 12"
+                    // delicate horizontal hairlines flanking chapter number
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -290,6 +342,60 @@ fun NovelReaderScreen(
                                     .weight(1f)
                                     .height(1.dp)
                                     .background(textColor.copy(alpha = 0.14f))
+                            )
+                        }
+                    }
+
+                    if (translateSettings.enabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(panelColor)
+                                .border(1.dp, textColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (isTranslatingChapter) {
+                                    CircularProgressIndicator(
+                                        color = accentColor,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Translate,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        isTranslatingChapter -> "Translating to ${translateSettings.target.label}..."
+                                        showOriginalNovelText -> "Showing original text"
+                                        else -> "Translated to ${translateSettings.target.label} (${translateSettings.engine.title})"
+                                    },
+                                    color = secondaryText,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (showOriginalNovelText) "Translated" else "Original",
+                                color = accentColor,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clickable { showOriginalNovelText = !showOriginalNovelText }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -421,6 +527,13 @@ fun NovelReaderScreen(
                         )
                     }
                 }
+                IconButton(onClick = { showTranslateSheet = true }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Translate,
+                        contentDescription = "Translate novel",
+                        tint = if (translateSettings.enabled) accentColor else textColor
+                    )
+                }
                 if (state.currentChapterIndex > 0) {
                     IconButton(onClick = { viewModel.previousChapter() }) {
                         Icon(
@@ -505,7 +618,7 @@ fun NovelReaderScreen(
                             .background(textColor.copy(alpha = 0.16f))
                     )
 
-                    // Row 1: ToC icon + Purple Reading Progress Slider + %
+                    // Row 1: ToC icon + Reading Progress Slider + %
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -768,6 +881,24 @@ fun NovelReaderScreen(
     }
 
     // Typography & Spacing Settings Modal Sheet
+    if (showTranslateSheet) {
+        MangaTranslateSheet(
+            settings = translateSettings,
+            isNovel = true,
+            onUpdateSettings = { updated ->
+                translateSettings = updated
+                MangaTranslatePrefs.saveForSeries(context, novelSeriesKey, updated)
+                showOriginalNovelText = false
+                translateNonce++
+            },
+            onClearCache = {
+                MangaTranslateRuntime.clearCache()
+                translateNonce++
+            },
+            onDismiss = { showTranslateSheet = false }
+        )
+    }
+
     if (showTypographySheet) {
         ModalBottomSheet(
             onDismissRequest = { showTypographySheet = false },

@@ -305,8 +305,27 @@ data class PlayerCustomizationSettings(
     val subtitlesOnByDefault: Boolean = false,
     val defaultPlaybackQuality: DefaultPlaybackQuality = DefaultPlaybackQuality.AUTO,
     val defaultAudioLanguage: PreferredAudioLanguage = PreferredAudioLanguage.STREAM_DEFAULT,
-    val fallbackAudioLanguage: PreferredAudioLanguage = PreferredAudioLanguage.STREAM_DEFAULT
+    val fallbackAudioLanguage: PreferredAudioLanguage = PreferredAudioLanguage.STREAM_DEFAULT,
+    val hindiDubDefaultStyle: HindiDubStylePreference = HindiDubStylePreference.CONVERSATIONAL
 )
+
+@Serializable
+enum class HindiDubStylePreference(
+    val displayName: String,
+    val nativeLabel: String,
+    val description: String
+) {
+    CONVERSATIONAL(
+        displayName = "Normal Conversational Hindi",
+        nativeLabel = "सामान्य बोलचाल की हिंदी",
+        description = "Simple everyday spoken Hindi with natural anime expressions (Default)"
+    ),
+    SHUDDH(
+        displayName = "Shuddh Hindi",
+        nativeLabel = "शुद्ध हिंदी",
+        description = "Proper grammatically rich Hindi without unnecessary English words"
+    )
+}
 
 // ---------------------------------------------------------------------------------------------
 // Watch Party Domain Models

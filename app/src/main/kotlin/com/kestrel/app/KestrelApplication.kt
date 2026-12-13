@@ -13,6 +13,10 @@ import com.kestrel.core.perf.BackgroundThreadPriority
 import com.kestrel.domain.repository.ExtensionRepository
 import com.kestrel.domain.repository.MangaRepository
 import com.kestrel.domain.repository.SmartNotificationRepository
+import com.kestrel.feature.manga.translate.NovelTranslateRuntime
+import com.kestrel.feature.manga.translate.MangaTranslateRuntime
+import com.kestrel.feature.manga.translate.MangaTranslatePrefs
+import com.kestrel.feature.manga.translate.LocalGgufRuntime
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +52,10 @@ class KestrelApplication : HikariApp() {
 
         KestrelImageLoading.install(this) { okHttpClient.get() }
         BackgroundThreadPriority.install(this)
+        MangaTranslatePrefs.configure(this)
+        MangaTranslateRuntime.configure(this)
+        NovelTranslateRuntime.configure(this)
+        LocalGgufRuntime.configure(this)
 
         // PERF (Hikari pattern): Let the Activity draw its first interactive frames at 120–160Hz
         // BEFORE running heavy DEX plugin loading, Room seeding, and notification scheduling.

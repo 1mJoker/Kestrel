@@ -53,7 +53,7 @@ fun TvMangaScreen(
     modifier: Modifier = Modifier
 ) {
     val scale = posterScale.coerceIn(0.75f, 1.45f)
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val sources = remember(state.installedExtensions) {
         state.installedExtensions
             .flatMap { ext ->

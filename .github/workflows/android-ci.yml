@@ -74,6 +74,14 @@ jobs:
 
       # Signing key from GitHub Secrets (Settings -> Secrets and variables -> Actions).
       # Missing secrets = build still works (falls back to app/debug.keystore).
+      - name: Fetch sherpa-onnx AAR (Offline Hindi AI Dubbing Engine)
+        run: |
+          mkdir -p app/libs
+          if [ ! -f app/libs/sherpa-onnx.aar ] || [ ! -s app/libs/sherpa-onnx.aar ]; then
+            curl -L --fail --retry 5 --retry-delay 10 --connect-timeout 30 --max-time 600               -o app/libs/sherpa-onnx.aar               https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+          fi
+          ls -lh app/libs/sherpa-onnx.aar
+
       - name: Prepare signing key
         shell: bash
         env:

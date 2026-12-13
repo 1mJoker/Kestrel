@@ -43,6 +43,11 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.kestrel.domain.model.AppThemeMode
+import com.kestrel.domain.model.AnisuColorSwatch
+import com.kestrel.core.designsystem.LocalKestrelColors
+import com.kestrel.core.designsystem.KestrelTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -158,6 +163,8 @@ fun KestrelAnisuShellHost(
     onRemoveRecentSearch: (String) -> Unit,
     onOpenManga: (MangaSummary) -> Unit,
     onOpenNovel: (MangaSummary) -> Unit,
+    onOpenMangaProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
+    onOpenNovelProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
     onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit,
     onToggleScheduleNotify: (String) -> Unit,
     onOpenDownloads: () -> Unit,
@@ -292,6 +299,8 @@ fun KestrelAnisuShellHost(
                     },
                     onOpenManga = onOpenManga,
                     onOpenNovel = onOpenNovel,
+                    onOpenMangaProvider = onOpenMangaProvider,
+                    onOpenNovelProvider = onOpenNovelProvider,
                     onContinueNovelChapter = onContinueNovelChapter
                 )
                 3 -> AnisuScheduleScreen(
@@ -722,51 +731,121 @@ private fun AuraReaderHubScreen(
     onOpenSources: () -> Unit,
     onOpenManga: (MangaSummary) -> Unit,
     onOpenNovel: (MangaSummary) -> Unit,
+    onOpenMangaProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
+    onOpenNovelProvider: (sourceId: String, sourceName: String) -> Unit = { _, _ -> },
     onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit
 ) {
     var readerMode by rememberSaveable { mutableStateOf(0) } // 0 = Manga, 1 = Novel
     var mangaProviderPickerNonce by remember { mutableIntStateOf(0) }
     var novelProviderPickerNonce by remember { mutableIntStateOf(0) }
-    val accent = settings.colorSwatch.primaryColor()
-    val onAccent = settings.colorSwatch.onPrimaryColor()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(settings = settings)
+    // Ensure ZERO purple/violet effects in Manga & Novel interfaces while respecting Kestrel's theme
+    val readerSettings = remember(settings) {
+        when (settings.colorSwatch) {
+            AnisuColorSwatch.VIOLET,
+            AnisuColorSwatch.INDIGO,
+            AnisuColorSwatch.CYBER_INDIGO,
+            AnisuColorSwatch.SAKURA_BLOOM -> settings.copy(colorSwatch = AnisuColorSwatch.WHITE)
+            else -> settings
+        }
+    }
+    val accent = readerSettings.colorSwatch.primaryColor()
+    val onAccent = readerSettings.colorSwatch.onPrimaryColor()
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
-            Row(
+    val baseColors = KestrelTheme.colors
+    val syncedReaderColors = remember(baseColors, accent, onAccent) {
+        val isPurpleMode = baseColors.themeMode == AppThemeMode.PURPLE
+        baseColors.copy(
+            canvas = if (isPurpleMode) Color(0xFF000000) else baseColors.canvas,
+            surfaceLow = if (isPurpleMode) Color(0xFF111216) else baseColors.surfaceLow,
+            surface = if (isPurpleMode) Color(0xFF181920) else baseColors.surface,
+            surfaceHigh = if (isPurpleMode) Color(0xFF22242E) else baseColors.surfaceHigh,
+            borderSubtle = if (isPurpleMode) Color(0xFF262834) else baseColors.borderSubtle,
+            borderStrong = if (isPurpleMode) Color(0xFF3A3E50) else baseColors.borderStrong,
+            accent = accent,
+            onAccent = onAccent,
+            accentDim = accent.copy(alpha = 0.16f),
+            accentBorder = accent.copy(alpha = 0.45f),
+            accentAmber = accent,
+            accentAmberDim = accent.copy(alpha = 0.20f),
+            themeMode = if (isPurpleMode) AppThemeMode.BLACK else baseColors.themeMode
+        )
+    }
+
+    CompositionLocalProvider(LocalKestrelColors provides syncedReaderColors) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnisuAmbientCirclesBackground(settings = readerSettings)
+
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxSize()
+                    .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    listOf("Manga", "Novel").forEachIndexed { idx, label ->
-                        val active = readerMode == idx
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (active) accent else Color.Transparent)
-                                .clickable { readerMode = idx }
-                                .padding(horizontal = 16.dp, vertical = 7.dp)
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("Manga", "Novel").forEachIndexed { idx, label ->
+                            val active = readerMode == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) accent else Color.Transparent)
+                                    .clickable { readerMode = idx }
+                                    .padding(horizontal = 16.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) onAccent else Color.White.copy(alpha = 0.78f),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .clickable {
+                                if (readerMode == 0) {
+                                    mangaProviderPickerNonce++
+                                } else {
+                                    novelProviderPickerNonce++
+                                }
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Extension,
+                                contentDescription = "Select Provider",
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
-                                text = label,
-                                color = if (active) onAccent else Color.White.copy(alpha = 0.78f),
-                                fontSize = 13.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
+                                text = "Sources",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -774,63 +853,30 @@ private fun AuraReaderHubScreen(
 
                 Box(
                     modifier = Modifier
-                        .height(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                        .clickable {
-                            if (readerMode == 0) {
-                                mangaProviderPickerNonce++
-                            } else {
-                                novelProviderPickerNonce++
-                            }
-                        }
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Extension,
-                            contentDescription = "Select Provider",
-                            tint = accent,
-                            modifier = Modifier.size(16.dp)
+                    if (readerMode == 0) {
+                        MangaScreen(
+                            onOpenMangaSourceSettings = onOpenSources,
+                            onOpenManga = onOpenManga,
+                            onOpenProvider = onOpenMangaProvider,
+                            appDeviceMode = AppDeviceMode.PHONE,
+                            includeStatusBarPadding = false,
+                            showTopHeader = false,
+                            providerPickerNonce = mangaProviderPickerNonce
                         )
-                        Text(
-                            text = "Sources",
-                            color = Color.White,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
+                    } else {
+                        NovelCatalogScreen(
+                            onOpenNovelSources = onOpenSources,
+                            onOpenNovel = onOpenNovel,
+                            onContinueChapter = onContinueNovelChapter,
+                            onOpenProvider = onOpenNovelProvider,
+                            includeStatusBarPadding = false,
+                            showTopHeader = false,
+                            providerPickerNonce = novelProviderPickerNonce
                         )
                     }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                if (readerMode == 0) {
-                    MangaScreen(
-                        onOpenMangaSourceSettings = onOpenSources,
-                        onOpenManga = onOpenManga,
-                        appDeviceMode = AppDeviceMode.PHONE,
-                        includeStatusBarPadding = false,
-                        showTopHeader = false,
-                        providerPickerNonce = mangaProviderPickerNonce
-                    )
-                } else {
-                    NovelCatalogScreen(
-                        onOpenNovelSources = onOpenSources,
-                        onOpenNovel = onOpenNovel,
-                        onContinueChapter = onContinueNovelChapter,
-                        includeStatusBarPadding = false,
-                        showTopHeader = false,
-                        providerPickerNonce = novelProviderPickerNonce
-                    )
                 }
             }
         }

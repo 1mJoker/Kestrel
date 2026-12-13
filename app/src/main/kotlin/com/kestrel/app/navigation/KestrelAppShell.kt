@@ -91,6 +91,7 @@ import com.kestrel.feature.home.ProviderSelectorSheet
 import com.kestrel.feature.library.LibraryScreen
 import com.kestrel.feature.library.LibraryViewModel
 import com.kestrel.feature.manga.MangaDetailsScreen
+import com.kestrel.feature.manga.MangaProviderBrowseScreen
 import com.kestrel.feature.manga.MangaReaderScreen
 import com.kestrel.feature.manga.MangaScreen
 import com.kestrel.feature.manga.NovelCatalogScreen
@@ -271,6 +272,9 @@ private fun detailsRoute(providerId: String, url: String, resume: Boolean = fals
 
 private fun mangaDetailsRoute(extensionId: String, sourceId: String, mangaUrl: String): String =
     "manga_details?extensionId=${URLEncoder.encode(extensionId, "UTF-8")}&sourceId=${URLEncoder.encode(sourceId, "UTF-8")}&mangaUrl=${URLEncoder.encode(mangaUrl, "UTF-8")}"
+
+private fun mangaProviderRoute(sourceId: String, sourceName: String, isNovel: Boolean = false): String =
+    "manga_provider?sourceId=${URLEncoder.encode(sourceId, "UTF-8")}&sourceName=${URLEncoder.encode(sourceName, "UTF-8")}&isNovel=$isNovel"
 
 private fun mangaReaderRoute(extensionId: String, sourceId: String, mangaUrl: String, chapterUrl: String): String =
     "manga_reader?extensionId=${URLEncoder.encode(extensionId, "UTF-8")}&sourceId=${URLEncoder.encode(sourceId, "UTF-8")}&mangaUrl=${URLEncoder.encode(mangaUrl, "UTF-8")}&chapterUrl=${URLEncoder.encode(chapterUrl, "UTF-8")}"
@@ -504,6 +508,12 @@ fun KestrelAppShell(
                             onOpenNovel = { novel ->
                                 navController.navigate(novelDetailsRoute(novel.extensionId, novel.sourceId, novel.url))
                             },
+                            onOpenMangaProvider = { sourceId, sourceName ->
+                                navController.navigate(mangaProviderRoute(sourceId, sourceName, isNovel = false))
+                            },
+                            onOpenNovelProvider = { sourceId, sourceName ->
+                                navController.navigate(mangaProviderRoute(sourceId, sourceName, isNovel = true))
+                            },
                             onContinueNovelChapter = { extId, srcId, nUrl, chUrl ->
                                 navController.navigate(novelReaderRoute(extId, srcId, nUrl, chUrl))
                             },
@@ -571,6 +581,9 @@ fun KestrelAppShell(
                         onOpenManga = { manga ->
                             navController.navigate(mangaDetailsRoute(manga.extensionId, manga.sourceId, manga.url))
                         },
+                        onOpenProvider = { sourceId, sourceName ->
+                            navController.navigate(mangaProviderRoute(sourceId, sourceName, isNovel = false))
+                        },
                         appDeviceMode = customize.appDeviceMode,
                         tvPosterScale = customize.tvPosterScale
                     )
@@ -585,6 +598,9 @@ fun KestrelAppShell(
                         },
                         onContinueChapter = { extId, srcId, nUrl, chUrl ->
                             navController.navigate(novelReaderRoute(extId, srcId, nUrl, chUrl))
+                        },
+                        onOpenProvider = { sourceId, sourceName ->
+                            navController.navigate(mangaProviderRoute(sourceId, sourceName, isNovel = true))
                         }
                     )
                 }
@@ -661,6 +677,25 @@ fun KestrelAppShell(
                         onBack = { navController.popBackStack() },
                         onPlayStarted = { navController.navigate("player") },
                         onOpenMedia = { media -> navController.navigate(detailsRoute(media.providerId, media.url)) }
+                    )
+                }
+
+                composable(
+                    route = "manga_provider?sourceId={sourceId}&sourceName={sourceName}&isNovel={isNovel}",
+                    arguments = listOf(
+                        navArgument("sourceId") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("sourceName") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("isNovel") { type = NavType.BoolType; defaultValue = false }
+                    )
+                ) {
+                    MangaProviderBrowseScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenManga = { manga ->
+                            navController.navigate(mangaDetailsRoute(manga.extensionId, manga.sourceId, manga.url))
+                        },
+                        onOpenNovel = { novel ->
+                            navController.navigate(novelDetailsRoute(novel.extensionId, novel.sourceId, novel.url))
+                        }
                     )
                 }
 

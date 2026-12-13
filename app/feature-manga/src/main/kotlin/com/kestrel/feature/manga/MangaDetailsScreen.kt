@@ -113,15 +113,15 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val DetailsBg: Color @Composable get() = KestrelTheme.colors.canvas
-private val DetailsCard: Color @Composable get() = KestrelTheme.colors.surfaceLow
-private val DetailsCardElevated: Color @Composable get() = KestrelTheme.colors.surface
-private val DetailsAccent: Color @Composable get() = KestrelTheme.colors.accent
-private val DetailsOnAccent: Color @Composable get() = KestrelTheme.colors.onAccent
-private val DetailsTextPrimary: Color @Composable get() = KestrelTheme.colors.textPrimary
-private val DetailsTextMuted: Color @Composable get() = KestrelTheme.colors.textSecondary
-private val DetailsBorder: Color @Composable get() = KestrelTheme.colors.borderSubtle
-internal val EditorialBlueAccent: Color = Color(0xFF0A84FF)
+private val DetailsBg: Color @Composable get() = rememberMangaThemeColors().canvas
+private val DetailsCard: Color @Composable get() = rememberMangaThemeColors().surfaceLow
+private val DetailsCardElevated: Color @Composable get() = rememberMangaThemeColors().surface
+private val DetailsAccent: Color @Composable get() = rememberMangaThemeColors().accent
+private val DetailsOnAccent: Color @Composable get() = rememberMangaThemeColors().onAccent
+private val DetailsTextPrimary: Color @Composable get() = rememberMangaThemeColors().textPrimary
+private val DetailsTextMuted: Color @Composable get() = rememberMangaThemeColors().textSecondary
+private val DetailsBorder: Color @Composable get() = rememberMangaThemeColors().borderSubtle
+internal val EditorialBlueAccent: Color @Composable get() = rememberMangaThemeColors().accent
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -661,7 +661,7 @@ internal fun EditorialDetailBackdrop(
     coverUrl: String?,
     headers: Map<String, String> = emptyMap()
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val bg = colors.canvas
     val isLight = colors.isLightTheme
     Box(
@@ -712,10 +712,10 @@ internal fun EditorialDetailTopBar(
     onOverflowExpandedChange: (Boolean) -> Unit,
     overflowContent: @Composable () -> Unit
 ) {
-    val isLight = KestrelTheme.colors.isLightTheme
+    val isLight = rememberMangaThemeColors().isLightTheme
     val pillBg = if (isLight) Color.White.copy(alpha = 0.74f) else Color.Black.copy(alpha = 0.36f)
     val pillBorder = Color.White.copy(alpha = if (isLight) 0.62f else 0.24f)
-    val iconTint = if (isLight) KestrelTheme.colors.textPrimary else Color.White
+    val iconTint = if (isLight) rememberMangaThemeColors().textPrimary else Color.White
 
     Row(
         modifier = Modifier
@@ -806,7 +806,7 @@ internal fun EditorialDetailHero(
     onJumpToChapters: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val isLight = colors.isLightTheme
     val pillBg = if (isLight) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.14f)
     val pillBorder = Color.White.copy(alpha = if (isLight) 0.56f else 0.24f)
@@ -1055,7 +1055,7 @@ internal fun EditorialContinueCtaRow(
     onDropdownExpandedChange: (Boolean) -> Unit,
     dropdownContent: @Composable () -> Unit
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val ctaBg = EditorialBlueAccent
     val ctaFg = Color.White
 
@@ -1141,7 +1141,7 @@ internal fun EditorialMetadataProgressCard(
     progressPercent: Int,
     onChaptersRatioClick: () -> Unit
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val progressColor = EditorialBlueAccent
 
     Column(
@@ -1260,7 +1260,7 @@ private fun EditorialMetaCell(
     primary: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -1291,7 +1291,7 @@ internal fun EditorialDescriptionCard(
     expanded: Boolean,
     onToggleExpand: () -> Unit
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val cleanDesc = description?.trim().orEmpty()
     if (cleanDesc.isEmpty() && genres.isEmpty()) return
 
@@ -1369,7 +1369,7 @@ internal fun EditorialFloatingBottomDock(
     onContinueMenuClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val dockBg = colors.surfaceLow.copy(alpha = if (colors.isLightTheme) 0.94f else 0.92f)
     val dockBorder = Color.White.copy(alpha = if (colors.isLightTheme) 0.65f else 0.16f)
     val ctaBg = EditorialBlueAccent
@@ -1479,7 +1479,7 @@ private fun DockIconTab(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val activeTint = EditorialBlueAccent
     Box(
         modifier = Modifier
@@ -1510,8 +1510,8 @@ private fun EditorialMangaChapterRow(
     onDownloadClick: () -> Unit,
     onDeleteDownloadClick: () -> Unit
 ) {
-    val colors = KestrelTheme.colors
-    val accentBlue = if (colors.isLightTheme) Color(0xFF007AFF) else colors.accent
+    val colors = rememberMangaThemeColors()
+    val accentBlue = colors.accent
     val dateLabel = remember(chapter.dateUploadEpochMs) {
         if (chapter.dateUploadEpochMs > 0L) {
             SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(chapter.dateUploadEpochMs))
@@ -1648,7 +1648,7 @@ private fun DetailsFilterPill(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val colors = KestrelTheme.colors
+    val colors = rememberMangaThemeColors()
     val activeBg = EditorialBlueAccent
     val activeFg = Color.White
     Box(

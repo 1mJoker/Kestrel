@@ -144,6 +144,8 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     implementation(libs.okhttp)
+    // Sherpa-ONNX AAR (offline Whisper ASR, Silero VAD, 3D-Speaker diarizer, Piper Hindi VITS TTS)
+    implementation(files("libs/sherpa-onnx.aar"))
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     // Hilt 2.58 bundles a kotlin-metadata-jvm that only reads Kotlin metadata <= 2.3.
