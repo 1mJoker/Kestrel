@@ -427,7 +427,7 @@ private fun AuraNotificationsOverlay(
                 ) {
                     AnisuFrostedCard(
                         blurSettings = settings.frostedBlur,
-                        cornerRadius = 26.dp,
+                        shape = RoundedCornerShape(26.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -553,7 +553,7 @@ private fun AuraNotificationsOverlay(
                     items(notifications, key = { it.id }) { item ->
                         AnisuFrostedCard(
                             blurSettings = settings.frostedBlur,
-                            cornerRadius = 18.dp,
+                            shape = RoundedCornerShape(18.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = item.targetRoute.isNotBlank()) {
