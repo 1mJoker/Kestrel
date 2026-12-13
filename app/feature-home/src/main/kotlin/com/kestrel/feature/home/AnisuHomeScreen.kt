@@ -362,7 +362,7 @@ private fun AnisuHeroCarouselBanner(
     val resolvedRating = enriched?.rating?.takeIf { it > 0.0 } ?: currentItem.rating?.takeIf { it > 0.0 }
     val resolvedOverview = enriched?.plot?.takeIf { it.isNotBlank() }
     val typeLabel = when (enriched?.type ?: currentItem.type) {
-        MediaType.SERIES -> "Series"
+        MediaType.TV_SERIES -> "Series"
         MediaType.ANIME -> "Anime"
         MediaType.MOVIE -> "Movie"
         else -> currentItem.type.name.lowercase(Locale.US).replaceFirstChar { it.uppercase() }
