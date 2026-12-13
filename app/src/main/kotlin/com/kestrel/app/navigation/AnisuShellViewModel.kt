@@ -5,13 +5,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kestrel.data.repository.TmdbExtendedDetailsClient
 import com.kestrel.domain.model.AnisuUiRedesignSettings
+import com.kestrel.domain.model.AppUpdatesOverview
+import com.kestrel.domain.model.NotificationHistoryItem
+import com.kestrel.domain.model.NotificationPreferences
 import com.kestrel.domain.model.ScheduleAiringItem
 import com.kestrel.domain.model.UiLayoutMode
+import com.kestrel.domain.repository.AppUpdateRepository
 import com.kestrel.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -19,13 +25,15 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Backs the Anisu Glass shell: weekly airing schedule (TMDB), schedule "notify me" toggles and
- * persistence of [AnisuUiRedesignSettings] inside AppCustomizeSettings.
+ * Backs the Aura Glass shell: lazy weekly airing schedule, clean notification inbox state,
+ * live GitHub commits/changelog/download stats for App Updates, and persistence of
+ * [AnisuUiRedesignSettings] inside AppCustomizeSettings.
  */
 @HiltViewModel
 class AnisuShellViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
-    private val tmdbClient: TmdbExtendedDetailsClient
+    private val tmdbClient: TmdbExtendedDetailsClient,
+    private val appUpdateRepository: AppUpdateRepository
 ) : ViewModel() {
 
     private val rawSchedule = MutableStateFlow<List<ScheduleAiringItem>>(emptyList())
@@ -40,14 +48,33 @@ class AnisuShellViewModel @Inject constructor(
         initialValue = emptyList()
     )
 
-    /** Loads the weekly schedule once (called when the Anisu shell appears). */
+    val notificationPreferences: StateFlow<NotificationPreferences> =
+        settingsRepository.notificationPreferences.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = NotificationPreferences()
+        )
+
+    val notificationHistory: StateFlow<List<NotificationHistoryItem>> =
+        settingsRepository.notificationHistory.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    private val _updatesOverview = MutableStateFlow<AppUpdatesOverview?>(null)
+    val updatesOverview: StateFlow<AppUpdatesOverview?> = _updatesOverview.asStateFlow()
+
+    private val _isLoadingUpdatesOverview = MutableStateFlow(false)
+    val isLoadingUpdatesOverview: StateFlow<Boolean> = _isLoadingUpdatesOverview.asStateFlow()
+
+    /** Lazily loads the weekly schedule only when the user visits the Schedule tab. */
     fun ensureScheduleLoaded() {
         if (scheduleRequested) return
         scheduleRequested = true
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val items = runCatching { tmdbClient.fetchWeeklySchedule() }.getOrDefault(emptyList())
             if (items.isEmpty()) {
-                // Allow a retry next time the shell is opened.
                 scheduleRequested = false
             } else {
                 rawSchedule.value = items
@@ -57,6 +84,29 @@ class AnisuShellViewModel @Inject constructor(
 
     fun toggleScheduleNotify(id: String) {
         notifiedIds.update { if (id in it) it - id else it + id }
+    }
+
+    fun enableNotifications() {
+        viewModelScope.launch {
+            settingsRepository.updateNotificationPreferences { it.copy(enabled = true) }
+        }
+    }
+
+    fun clearNotifications() {
+        viewModelScope.launch {
+            settingsRepository.clearNotificationHistory()
+        }
+    }
+
+    fun refreshRepoUpdatesOverview(force: Boolean = false) {
+        if (_isLoadingUpdatesOverview.value) return
+        if (!force && _updatesOverview.value != null) return
+        _isLoadingUpdatesOverview.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            appUpdateRepository.fetchRepoUpdatesOverview()
+                .onSuccess { overview -> _updatesOverview.value = overview }
+            _isLoadingUpdatesOverview.value = false
+        }
     }
 
     fun updateSettings(transform: (AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) {

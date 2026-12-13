@@ -300,7 +300,7 @@ class SettingsViewModel @Inject constructor(
             UiLayoutMode.SPOTLIGHT_SIMPLE -> "Spotlight Simple"
             UiLayoutMode.MODERN_HUB -> "Modern Hub"
             UiLayoutMode.CLASSIC_KESTREL -> "Classic Kizaku"
-            UiLayoutMode.ANISU_GLASS -> "Anisu Glass"
+            UiLayoutMode.ANISU_GLASS -> "Aura Glass"
         }
         val customizeSummary = "$modeLabel • Header ${s.appCustomize.heroHeightDp}dp"
         val addonCount = s.stremioAddons.size

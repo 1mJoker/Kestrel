@@ -17,7 +17,8 @@ data class MediaSummary(
     val rating: Double? = null,
     val qualityLabel: String? = null,
     val genres: List<String> = emptyList(),
-    val backdropUrl: String? = null
+    val backdropUrl: String? = null,
+    val logoUrl: String? = null
 )
 
 @Serializable

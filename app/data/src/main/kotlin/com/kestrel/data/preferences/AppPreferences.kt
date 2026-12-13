@@ -21,6 +21,7 @@ import com.kestrel.domain.model.PlayerCustomizationSettings
 import com.kestrel.domain.model.PlayerOrientationMode
 import com.kestrel.domain.model.ProfilesState
 import com.kestrel.domain.model.ServerSearchSettings
+import com.kestrel.domain.model.WatchedTitleNotification
 import com.kestrel.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -61,7 +62,7 @@ class AppPreferences @Inject constructor(
         }.getOrDefault(AppAppearanceSettings())
     }
 
-    fun getCachedCustomizeSettings(): AppCustomizeSettings {
+    override fun getCachedCustomizeSettings(): AppCustomizeSettings {
         val raw = runCatching { startupMirror.getString(MIRROR_CUSTOMIZE_JSON, null) }.getOrNull()
         if (raw.isNullOrBlank()) return AppCustomizeSettings()
         return runCatching {
@@ -103,6 +104,7 @@ class AppPreferences @Inject constructor(
         val NOTIFICATION_PERMISSION_REQUESTED = booleanPreferencesKey("notification_permission_requested")
         val PLAYER_CUSTOMIZATION_SETTINGS = stringPreferencesKey("player_customization_settings_json")
         val WATCH_PARTY_RELAY_URL = stringPreferencesKey("watch_party_relay_url")
+        val WATCHED_TITLE_NOTIFICATIONS_JSON = stringPreferencesKey("watched_title_notifications_json")
     }
 
     val disclaimerAccepted: Flow<Boolean> = context.kestrelDataStore.data
@@ -629,5 +631,50 @@ class AppPreferences @Inject constructor(
             }
         }
     }
-}
 
+    override val watchedTitleNotifications: Flow<List<WatchedTitleNotification>> = context.kestrelDataStore.data
+        .map { prefs -> prefs[Keys.WATCHED_TITLE_NOTIFICATIONS_JSON] }
+        .distinctUntilChanged()
+        .map { raw ->
+            if (raw.isNullOrBlank()) emptyList()
+            else runCatching { json.decodeFromString<List<WatchedTitleNotification>>(raw) }.getOrDefault(emptyList())
+        }
+        .distinctUntilChanged()
+
+    override suspend fun toggleWatchedTitleNotification(entry: WatchedTitleNotification): Boolean {
+        var nowEnabled = false
+        context.kestrelDataStore.edit { prefs ->
+            val current = prefs[Keys.WATCHED_TITLE_NOTIFICATIONS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { json.decodeFromString<List<WatchedTitleNotification>>(raw) }.getOrNull() }
+                .orEmpty()
+            val exists = current.any { it.mediaId == entry.mediaId && it.providerId == entry.providerId }
+            val updated = if (exists) {
+                nowEnabled = false
+                current.filterNot { it.mediaId == entry.mediaId && it.providerId == entry.providerId }
+            } else {
+                nowEnabled = true
+                listOf(entry.copy(subscribedAtEpochMs = System.currentTimeMillis())) + current
+            }
+            prefs[Keys.WATCHED_TITLE_NOTIFICATIONS_JSON] = json.encodeToString(updated)
+        }
+        return nowEnabled
+    }
+
+    override suspend fun updateWatchedTitleEpisodeCount(mediaId: String, providerId: String, episodeCount: Int) {
+        context.kestrelDataStore.edit { prefs ->
+            val current = prefs[Keys.WATCHED_TITLE_NOTIFICATIONS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { json.decodeFromString<List<WatchedTitleNotification>>(raw) }.getOrNull() }
+                .orEmpty()
+            val updated = current.map { item ->
+                if (item.mediaId == mediaId && item.providerId == providerId) {
+                    item.copy(lastKnownEpisodeCount = episodeCount)
+                } else {
+                    item
+                }
+            }
+            prefs[Keys.WATCHED_TITLE_NOTIFICATIONS_JSON] = json.encodeToString(updated)
+        }
+    }
+}

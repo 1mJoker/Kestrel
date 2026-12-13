@@ -15,30 +15,31 @@ import com.kestrel.domain.model.AppCustomizeSettings
 import com.kestrel.domain.model.LibraryEntry
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.UiLayoutMode
+import com.kestrel.domain.model.UserProfile
 import com.kestrel.feature.home.HomeViewModel
 import com.kestrel.feature.library.LibraryViewModel
 import com.kestrel.feature.search.SearchViewModel
 import java.util.Locale
 
 /**
- * Home route used when `uiLayoutMode == UiLayoutMode.ANISU_GLASS` on phones.
- * It collects the data the Anisu shell needs from the existing Home / Library / Search view models
- * and hosts [KestrelAnisuShellHost]. Opening a title still goes through the normal NavHost
- * "details" route so playback, servers & downloads keep working exactly as before.
+ * Default phone Home route for Aura Glass (`uiLayoutMode == UiLayoutMode.ANISU_GLASS`).
+ * Connects Home / Library / Search / AuraShell view models with lazy Schedule loading
+ * so cold start remains instant and lag-free.
  */
 @Composable
 fun AnisuGlassHomeRoute(
     customize: AppCustomizeSettings,
-    profileName: String,
+    activeProfile: UserProfile,
+    activeProviderName: String?,
     appVersionName: String,
     homeViewModel: HomeViewModel,
     libraryViewModel: LibraryViewModel,
     onOpenDetails: (MediaSummary) -> Unit,
-    onOpenNotifications: () -> Unit,
-    onOpenIntegrations: () -> Unit,
-    onOpenExtensions: () -> Unit,
+    onOpenProviderPicker: () -> Unit,
+    onOpenNotificationTarget: (String) -> Unit,
     onOpenDownloads: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onOpenSearchForPick: (String) -> Unit,
     modifier: Modifier = Modifier,
     anisuViewModel: AnisuShellViewModel = hiltViewModel(),
     searchViewModel: SearchViewModel = hiltViewModel()
@@ -48,9 +49,12 @@ fun AnisuGlassHomeRoute(
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val scheduleItems by anisuViewModel.scheduleItems.collectAsStateWithLifecycle()
+    val notificationPreferences by anisuViewModel.notificationPreferences.collectAsStateWithLifecycle()
+    val notificationHistory by anisuViewModel.notificationHistory.collectAsStateWithLifecycle()
+    val updatesOverview by anisuViewModel.updatesOverview.collectAsStateWithLifecycle()
+    val isLoadingUpdatesOverview by anisuViewModel.isLoadingUpdatesOverview.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        anisuViewModel.ensureScheduleLoaded()
         searchViewModel.configureScope(false, null)
     }
 
@@ -78,30 +82,42 @@ fun AnisuGlassHomeRoute(
         settings = customize.anisuRedesign,
         currentUiLayoutMode = UiLayoutMode.ANISU_GLASS,
         heroItems = heroItems,
+        heroDetails = homeState.heroDetails,
         catalogRows = homeState.rows,
         searchUiState = searchState,
         scheduleItems = scheduleItems,
-        profileName = profileName,
+        profileName = activeProfile.name,
+        activeProfile = activeProfile,
         connectedProviderLabel = null,
+        activeProviderName = activeProviderName,
         favorites = libraryState.favorites,
         watching = libraryState.continueWatching,
         planning = planning,
         completed = completed,
         dropped = emptyList(),
+        notificationPreferences = notificationPreferences,
+        notificationHistory = notificationHistory,
+        updatesOverview = updatesOverview,
+        isLoadingUpdatesOverview = isLoadingUpdatesOverview,
         appVersionName = appVersionName,
         onUpdateSettings = anisuViewModel::updateSettings,
         onSelectUiLayoutMode = anisuViewModel::selectUiLayoutMode,
         onOpenDetails = onOpenDetails,
+        onRequestHeroDetails = homeViewModel::requestHeroDetails,
         onToggleFavorite = { item -> homeViewModel.toggleWatchlist(item) },
-        onOpenNotifications = onOpenNotifications,
+        onOpenProviderPicker = onOpenProviderPicker,
+        onEnableNotifications = anisuViewModel::enableNotifications,
+        onClearNotifications = anisuViewModel::clearNotifications,
+        onOpenNotificationTarget = onOpenNotificationTarget,
+        onEnsureScheduleLoaded = anisuViewModel::ensureScheduleLoaded,
         onSearchQueryChange = searchViewModel::onPhoneQueryChanged,
         onSelectSearchCategory = searchViewModel::selectCategory,
         onSearchSubmit = { searchViewModel.submitPhoneSearch() },
         onToggleScheduleNotify = anisuViewModel::toggleScheduleNotify,
-        onOpenIntegrations = onOpenIntegrations,
-        onOpenExtensions = onOpenExtensions,
         onOpenDownloads = onOpenDownloads,
         onCheckForUpdates = onCheckForUpdates,
+        onRefreshUpdatesOverview = { anisuViewModel.refreshRepoUpdatesOverview(force = true) },
+        onOpenSearchForPick = onOpenSearchForPick,
         onCreateBackup = {
             Toast.makeText(context, "Backup isn't available in this build yet", Toast.LENGTH_SHORT).show()
         },

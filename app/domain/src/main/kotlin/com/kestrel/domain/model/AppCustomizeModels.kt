@@ -11,7 +11,7 @@ enum class UiLayoutMode(
     MODERN_HUB("Modern Hub", "Default redesigned hub with tall backdrop & provider dock"),
     SPOTLIGHT_SIMPLE("Spotlight Simple", "Clean top bar, side-scrollable pills & 160Hz Spotlight carousel"),
     CLASSIC_KESTREL("Classic Kizaku", "Original Kizaku Home & Details layout"),
-    ANISU_GLASS("Anisu Glass", "Floating glass nav bar, Schedule tab, Profile hub & streaming-style Details")
+    ANISU_GLASS("Aura Glass", "Default frosted glass UI with physics nav bar, Schedule, Profile & streaming Details")
 }
 
 @Serializable
@@ -319,7 +319,7 @@ data class AppAppearanceSettings(
 
 @Serializable
 data class AppCustomizeSettings(
-    val uiLayoutMode: UiLayoutMode = UiLayoutMode.SPOTLIGHT_SIMPLE,
+    val uiLayoutMode: UiLayoutMode = UiLayoutMode.ANISU_GLASS,
     val detailPageStyle: DetailPageStyle = DetailPageStyle.MODERN_HUB,
     val tallHeroHeader: Boolean = true,
     val heroHeightDp: Int = 580,

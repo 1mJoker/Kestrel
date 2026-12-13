@@ -327,6 +327,56 @@ class SmartNotificationManagerImpl @Inject constructor(
                     }
                 }
 
+                // 5. User-subscribed episode release alerts (Details page Notify button)
+                val watchedTitles = runCatching { appPreferences.watchedTitleNotifications.first() }
+                    .getOrDefault(emptyList())
+                if (watchedTitles.isNotEmpty()) {
+                    val watchSemaphore = Semaphore(3)
+                    coroutineScope {
+                        watchedTitles.take(25).map { watched ->
+                            async {
+                                watchSemaphore.withPermit {
+                                    val freshDetails = try {
+                                        withTimeoutOrNull(12_000L) {
+                                            catalogRepository.loadDetails(watched.providerId, watched.mediaUrl).getOrNull()
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    watched to freshDetails
+                                }
+                            }
+                        }.awaitAll()
+                    }.forEach { (watched, freshDetails) ->
+                        val currentCount = freshDetails?.episodes?.size ?: return@forEach
+                        if (currentCount > watched.lastKnownEpisodeCount) {
+                            val latestEp = freshDetails.episodes.lastOrNull()
+                            val epLabel = latestEp?.episodeNumber?.let { "Episode $it" }
+                                ?: latestEp?.name?.takeIf { it.isNotBlank() }
+                                ?: "Episode $currentCount"
+                            appPreferences.updateWatchedTitleEpisodeCount(
+                                mediaId = watched.mediaId,
+                                providerId = watched.providerId,
+                                episodeCount = currentCount
+                            )
+                            newContentCount++
+                            emittedItems.add(
+                                NotificationHistoryItem(
+                                    id = "ep_rel_${watched.providerId}_${watched.mediaId}_$currentCount",
+                                    category = NotificationCategory.NEW_CONTENT,
+                                    title = "New Episode: ${watched.title}",
+                                    message = "$epLabel is now available on ${watched.providerName}",
+                                    timestampEpochMs = now,
+                                    targetRoute = "media_details|${Uri.encode(watched.providerId)}|${Uri.encode(watched.mediaUrl)}",
+                                    imageUrl = freshDetails.backdropUrl ?: freshDetails.posterUrl ?: watched.posterUrl
+                                )
+                            )
+                        }
+                    }
+                }
+
                 if (emittedItems.isNotEmpty()) {
                     appPreferences.appendNotificationHistory(emittedItems)
                     for (item in emittedItems) {

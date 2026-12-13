@@ -262,11 +262,19 @@ fun DetailsScreen(
                     anisuSettings.detailsLayoutMode == AnisuDetailsLayoutMode.STREAMING
 
                 if (useAnisuDetails) {
-                    // ==================== ANISU GLASS STREAMING DETAILS SCREEN ====================
+                    // ==================== AURA GLASS STREAMING DETAILS SCREEN ====================
                     val anisuContext = LocalContext.current
-                    var anisuNotifyMe by remember { mutableStateOf(false) }
+                    var selectedBucket by remember(isFavorite) {
+                        mutableStateOf(if (isFavorite) WatchlistBucket.FAVOURITES else null)
+                    }
                     val anisuDetails = remember(details, state.tmdbDetails) {
                         mergeTmdbFallback(details, state.tmdbDetails)
+                    }
+                    val combinedComments = remember(state.localComments, state.extended.comments) {
+                        state.localComments + state.extended.comments
+                    }
+                    val resolvedWebUrl = remember(anisuDetails, state.extended) {
+                        viewModel.resolveProviderWebUrl(anisuDetails, state.extended)
                     }
                     val openExternal: (String?) -> Unit = { url ->
                         if (!url.isNullOrBlank() && url.startsWith("http")) {
@@ -275,26 +283,58 @@ fun DetailsScreen(
                                     Intent(Intent.ACTION_VIEW, Uri.parse(url))
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
+                            }.onFailure {
+                                android.widget.Toast.makeText(
+                                    anisuContext,
+                                    "Could not open browser",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
+                        } else {
+                            android.widget.Toast.makeText(
+                                anisuContext,
+                                "No web page link available for this title",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                     AnisuStreamingDetailsScreen(
                         details = anisuDetails,
                         extended = state.extended,
                         isFavorite = isFavorite,
-                        savedBucket = if (isFavorite) WatchlistBucket.FAVOURITES else null,
-                        isNotified = anisuNotifyMe,
-                        comments = emptyList(),
+                        savedBucket = selectedBucket,
+                        isNotified = state.isTitleNotified,
+                        comments = combinedComments,
                         settings = anisuSettings,
                         onBack = onBack,
                         onPlayEpisode = { ep -> viewModel.resolveForPlay(ep ?: primaryEpisode) },
                         onDownload = { viewModel.openDownloadPicker(primaryEpisode) },
                         onToggleFavorite = viewModel::toggleFavorite,
-                        onSelectListBucket = { _ -> if (!isFavorite) viewModel.toggleFavorite() },
-                        onToggleNotify = { anisuNotifyMe = !anisuNotifyMe },
+                        onSelectListBucket = { bucket ->
+                            selectedBucket = bucket
+                            if (!isFavorite) viewModel.toggleFavorite()
+                            android.widget.Toast.makeText(
+                                anisuContext,
+                                "Saved to ${bucket.displayName}",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onToggleNotify = {
+                            viewModel.toggleTitleEpisodeNotify { enabled, title ->
+                                val msg = if (enabled) {
+                                    "When a new episode of $title is released, we will notify you."
+                                } else {
+                                    "Episode release notifications turned off for $title."
+                                }
+                                android.widget.Toast.makeText(
+                                    anisuContext,
+                                    msg,
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
                         onShare = {
-                            val link = state.extended.homepageUrl?.takeIf { it.startsWith("http") }
-                                ?: details.url.takeIf { it.startsWith("http") }
+                            val link = resolvedWebUrl
                             val text = if (link != null) "${details.title}\n$link" else details.title
                             runCatching {
                                 anisuContext.startActivity(
@@ -307,14 +347,16 @@ fun DetailsScreen(
                                 )
                             }
                         },
-                        onOpenWeb = {
-                            openExternal(
-                                state.extended.homepageUrl?.takeIf { it.startsWith("http") }
-                                    ?: details.url.takeIf { it.startsWith("http") }
-                            )
-                        },
+                        onOpenWeb = { openExternal(resolvedWebUrl) },
                         onOpenTrailer = { trailer -> openExternal(trailer.url) },
-                        onSubmitUserRating = { _ -> },
+                        onSubmitUserRating = { stars ->
+                            android.widget.Toast.makeText(
+                                anisuContext,
+                                "Rated ${details.title} $stars/5 ★",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onPostComment = { body -> viewModel.postComment("You", body) },
                         onOpenRelated = { relatedProviderId, relatedUrl ->
                             onOpenMedia(
                                 MediaSummary(

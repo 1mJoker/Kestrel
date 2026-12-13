@@ -40,10 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.onPrimaryColor
@@ -53,11 +55,12 @@ import com.kestrel.domain.model.LibraryEntry
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.WatchlistBucket
 import com.kestrel.feature.home.AnisuPosterCard
+import java.io.File
 
 /**
- * Anisu Profile Hub matching the video's first screen:
- * - User avatar + "Guest / Saved on this device" + "Connect" button opening IntegrationsAndAuthPage
- * - Grouped card with "Settings >" and "Your downloads >"
+ * Aura Glass Profile Hub:
+ * - User avatar + "Guest / Saved on this device" + "Connect" pill opening Integrations inside Aura Settings
+ * - Grouped frosted card with "Settings >" and "Your downloads >"
  * - "My List" with Favourites | Watching | Planning | Completed | Dropped filter pills
  *   displaying saved & watching items directly inside Profile.
  */
@@ -89,6 +92,10 @@ fun AnisuProfileScreen(
         WatchlistBucket.DROPPED -> dropped
     }
 
+    val customLogoFile = remember(settings.customAppLogoPath) {
+        settings.customAppLogoPath?.let { path -> File(path).takeIf { it.exists() } }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         AnisuAmbientCirclesBackground(settings = settings)
 
@@ -100,9 +107,11 @@ fun AnisuProfileScreen(
         ) {
             Spacer(Modifier.height(16.dp))
 
-            // Profile Header + Connect Pill (opens Kestrel's real API Integrations page)
+            // Profile Header + Connect Pill (opens Integrations inside Aura Settings)
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -222,7 +231,7 @@ fun AnisuProfileScreen(
 
             Spacer(Modifier.height(24.dp))
 
-            // "My K List" Title
+            // "My [Logo] List" Title
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -240,12 +249,21 @@ fun AnisuProfileScreen(
                         .background(Color(0xFF2563EB)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "K",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    if (customLogoFile != null) {
+                        AsyncImage(
+                            model = customLogoFile,
+                            contentDescription = "App logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = "K",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
                 Text(
                     text = "List",
@@ -289,7 +307,7 @@ fun AnisuProfileScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Nothing in ${selectedBucket.displayName} yet. Open any title and use the heart or bookmark button to save it on this device.",
+                        text = "Nothing in ${selectedBucket.displayName} yet. Open any title and use Save or Add to List to keep it on this device.",
                         color = Color.White.copy(alpha = 0.56f),
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,

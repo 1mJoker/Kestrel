@@ -47,6 +47,8 @@ enum class BackgroundAnimationStyle(val displayName: String) {
     CIRCLES("Circles"),
     AURORA("Aurora"),
     MESH("Soft Mesh"),
+    ICE_CRYSTALS("Ice Crystals"),
+    EMOJI_EFFECT("Emoji Effect"),
     NONE("Off")
 }
 
@@ -211,15 +213,15 @@ data class AnisuSystemAndBackupSettings(
 )
 
 /**
- * Master Anisu Redesign configuration stored alongside AppCustomizeSettings.
- * Keeps Kestrel's default theme intact while letting users select Anisu Glass UI Style
- * inside Settings -> App Layout -> UI Style.
+ * Master Aura Glass configuration stored alongside AppCustomizeSettings.
  */
 @Serializable
 data class AnisuUiRedesignSettings(
-    val colorSwatch: AnisuColorSwatch = AnisuColorSwatch.WHITE,
+    val colorSwatch: AnisuColorSwatch = AnisuColorSwatch.CORAL,
     val amoledBlack: Boolean = false,
     val backgroundAnimation: BackgroundAnimationStyle = BackgroundAnimationStyle.CIRCLES,
+    val customEffectEmoji: String = "❄️",
+    val customAppLogoPath: String? = null,
     val customFontPath: String? = null,
     val customFontName: String? = null,
     val navBar: AnisuNavBarSettings = AnisuNavBarSettings(),
@@ -238,9 +240,7 @@ data class AnisuUiRedesignSettings(
 )
 
 /**
- * Extended metadata populated from TMDB v3 (/movie/{id} & /tv/{id} with credits,
- * aggregate_credits, keywords, videos, recommendations, similar, content_ratings)
- * and AniList enrichment for the rich Details screen.
+ * Extended metadata populated from TMDB v3 & AniList GraphQL enrichment.
  */
 @Serializable
 data class MediaTagPercent(
@@ -314,6 +314,7 @@ data class TmdbExtendedMediaDetails(
     val productionCrew: List<StaffCredit> = emptyList(),
     val relatedFranchise: List<RelatedMediaItem> = emptyList(),
     val studios: List<StudioCredit> = emptyList(),
+    val comments: List<MediaCommentItem> = emptyList(),
     val originalLanguage: String? = null,
     val homepageUrl: String? = null
 )
@@ -337,4 +338,58 @@ data class ScheduleAiringItem(
     val rating: Double? = null,
     val genres: List<String> = emptyList(),
     val isNotified: Boolean = false
+)
+
+/**
+ * Persisted title subscription for new-episode provider notifications.
+ */
+@Serializable
+data class WatchedTitleNotification(
+    val mediaId: String,
+    val providerId: String,
+    val providerName: String,
+    val title: String,
+    val mediaUrl: String,
+    val posterUrl: String? = null,
+    val lastKnownEpisodeCount: Int = 0,
+    val subscribedAtEpochMs: Long = 0L
+)
+
+/**
+ * GitHub commit metadata displayed in Aura Glass -> Settings -> Updates.
+ */
+@Serializable
+data class RepoCommitItem(
+    val sha: String,
+    val message: String,
+    val author: String,
+    val dateLabel: String
+)
+
+/**
+ * GitHub release changelog & download count summary.
+ */
+@Serializable
+data class RepoReleaseSummary(
+    val tagName: String,
+    val title: String,
+    val publishedAt: String,
+    val downloadCount: Long,
+    val addedNotes: List<String> = emptyList(),
+    val fixedNotes: List<String> = emptyList(),
+    val changedNotes: List<String> = emptyList(),
+    val rawBody: String = ""
+)
+
+/**
+ * Aggregated GitHub repository insights for the Updates screen (commits, changelog, downloads).
+ */
+@Serializable
+data class AppUpdatesOverview(
+    val latestVersion: String = "",
+    val totalDownloads: Long = 0L,
+    val repoStars: Int = 0,
+    val repoForks: Int = 0,
+    val commits: List<RepoCommitItem> = emptyList(),
+    val releases: List<RepoReleaseSummary> = emptyList()
 )

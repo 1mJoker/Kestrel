@@ -17,7 +17,10 @@ import com.kestrel.domain.model.ServerQueryOptions
 import com.kestrel.domain.model.ServerSearchSettings
 import com.kestrel.domain.model.ServerSearchTarget
 import com.kestrel.domain.model.StreamSource
+import com.kestrel.domain.model.MediaCommentItem
+import com.kestrel.domain.model.MediaType
 import com.kestrel.domain.model.TmdbExtendedMediaDetails
+import com.kestrel.domain.model.WatchedTitleNotification
 import com.kestrel.domain.model.UiLayoutMode
 import com.kestrel.domain.playback.PlaybackSession
 import com.kestrel.domain.playback.PlaybackSessionManager
@@ -76,8 +79,10 @@ data class DetailsUiState(
     val serverToastMessage: String? = null,
     /** TMDB cast / staff / tags / ratings used by the Anisu Glass streaming details page. */
     val extended: TmdbExtendedMediaDetails = TmdbExtendedMediaDetails(),
-    /** TMDB-enriched copy of [details]; only used to fill gaps on the Anisu Glass details page. */
-    val tmdbDetails: MediaDetails? = null
+    /** TMDB-enriched copy of [details]; used to fill gaps on the Aura Glass details page. */
+    val tmdbDetails: MediaDetails? = null,
+    val isTitleNotified: Boolean = false,
+    val localComments: List<MediaCommentItem> = emptyList()
 )
 
 @HiltViewModel
@@ -105,7 +110,7 @@ class DetailsViewModel @Inject constructor(
     private val serverSettings: StateFlow<ServerSearchSettings> = settingsRepository.serverSearchSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, ServerSearchSettings())
 
-    private val _uiState = MutableStateFlow(DetailsUiState())
+    private val _uiState = MutableStateFlow(DetailsUiState(appCustomize = settingsRepository.getCachedCustomizeSettings()))
     val uiState: StateFlow<DetailsUiState> = _uiState.asStateFlow()
 
     private var resolutionJob: Job? = null
@@ -146,6 +151,7 @@ class DetailsViewModel @Inject constructor(
                         )
                     }
                     observeLibrary(details.id)
+                    observeWatchedNotification(details.id, details.providerId)
                     enrichInBackground(details)
                     loadAnisuExtended(details)
                     if (autoResume && !autoResumeTriggered) {
@@ -227,6 +233,73 @@ class DetailsViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRepository.toggleFavorite(details)
         }
+    }
+
+    private var notifyObserveJob: Job? = null
+
+    private fun observeWatchedNotification(mediaId: String, pId: String) {
+        notifyObserveJob?.cancel()
+        notifyObserveJob = viewModelScope.launch {
+            settingsRepository.watchedTitleNotifications.collectLatest { list ->
+                val subscribed = list.any { it.mediaId == mediaId && it.providerId == pId }
+                _uiState.update { it.copy(isTitleNotified = subscribed) }
+            }
+        }
+    }
+
+    fun toggleTitleEpisodeNotify(onResult: (enabled: Boolean, title: String) -> Unit) {
+        val details = _uiState.value.details ?: return
+        viewModelScope.launch {
+            val enabled = settingsRepository.toggleWatchedTitleNotification(
+                WatchedTitleNotification(
+                    mediaId = details.id,
+                    providerId = details.providerId,
+                    providerName = details.providerName.ifBlank { details.providerId },
+                    title = details.title,
+                    mediaUrl = details.url,
+                    posterUrl = details.posterUrl ?: details.backdropUrl,
+                    lastKnownEpisodeCount = details.episodes.size,
+                    subscribedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+            _uiState.update { it.copy(isTitleNotified = enabled) }
+            onResult(enabled, details.title)
+        }
+    }
+
+    fun postComment(author: String, body: String) {
+        val clean = body.trim()
+        if (clean.isBlank()) return
+        val comment = MediaCommentItem(
+            id = "local_${System.currentTimeMillis()}",
+            author = author.ifBlank { "You" },
+            avatarColorHex = 0xFFF97316L,
+            timeAgo = "Just now",
+            body = clean,
+            likes = 1
+        )
+        _uiState.update { it.copy(localComments = listOf(comment) + it.localComments) }
+    }
+
+    fun resolveProviderWebUrl(details: MediaDetails, extended: TmdbExtendedMediaDetails): String? {
+        val directUrl = details.url.trim()
+        if (directUrl.startsWith("http://", ignoreCase = true) || directUrl.startsWith("https://", ignoreCase = true)) {
+            return directUrl
+        }
+        val playUrl = details.playDataUrl?.trim().orEmpty()
+        if (playUrl.startsWith("http://", ignoreCase = true) || playUrl.startsWith("https://", ignoreCase = true)) {
+            return playUrl
+        }
+        val home = extended.homepageUrl?.trim().orEmpty()
+        if (home.startsWith("http://", ignoreCase = true) || home.startsWith("https://", ignoreCase = true)) {
+            return home
+        }
+        val tmdbId = extended.tmdbId
+        if (tmdbId != null) {
+            val kind = if (details.type == MediaType.MOVIE) "movie" else "tv"
+            return "https://www.themoviedb.org/$kind/$tmdbId"
+        }
+        return null
     }
 
     fun markWatched() {

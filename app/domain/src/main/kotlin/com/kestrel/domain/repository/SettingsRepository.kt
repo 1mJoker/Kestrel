@@ -10,6 +10,7 @@ import com.kestrel.domain.model.PlayerCustomizationSettings
 import com.kestrel.domain.model.PlayerOrientationMode
 import com.kestrel.domain.model.ProfilesState
 import com.kestrel.domain.model.ServerSearchSettings
+import com.kestrel.domain.model.WatchedTitleNotification
 import kotlinx.coroutines.flow.Flow
 
 interface SettingsRepository {
@@ -44,4 +45,12 @@ interface SettingsRepository {
     suspend fun appendNotificationHistory(items: List<NotificationHistoryItem>)
     suspend fun clearNotificationHistory()
     suspend fun resetDisclaimer()
+
+    fun getCachedCustomizeSettings(): AppCustomizeSettings = AppCustomizeSettings()
+
+    val watchedTitleNotifications: Flow<List<WatchedTitleNotification>>
+
+    suspend fun toggleWatchedTitleNotification(entry: WatchedTitleNotification): Boolean
+
+    suspend fun updateWatchedTitleEpisodeCount(mediaId: String, providerId: String, episodeCount: Int)
 }

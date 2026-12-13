@@ -283,6 +283,7 @@ private fun novelReaderRoute(extensionId: String, sourceId: String, novelUrl: St
 
 @Composable
 fun KestrelAppShell(
+    initialCustomize: AppCustomizeSettings = AppCustomizeSettings(),
     pendingNavTarget: String? = null,
     onConsumeNavTarget: () -> Unit = {},
     shellViewModel: AppShellPreferencesViewModel = hiltViewModel(),
@@ -300,7 +301,7 @@ fun KestrelAppShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val currentRoute = currentDestination?.route
-    val customize by shellViewModel.customize.collectAsStateWithLifecycle(initialValue = AppCustomizeSettings())
+    val customize by shellViewModel.customize.collectAsStateWithLifecycle(initialValue = initialCustomize)
     val profilesState by shellViewModel.profiles.collectAsStateWithLifecycle(initialValue = ProfilesState())
     val appUpdateState by shellViewModel.appUpdateState.collectAsStateWithLifecycle()
     val isTvLayout = rememberIsTvLayout(customize.appDeviceMode)
@@ -355,8 +356,8 @@ fun KestrelAppShell(
     val isLiquidGlassDockStyle = customize.navBarStyle.isLiquidGlassStyle
     val anisuShellActive = isAnisuGlass && currentRoute == KestrelRoute.Home.route
     val liquidDockVisible = !isTvLayout &&
-        (isTopLevelModern || isSettingsRoute) &&
-        !anisuShellActive
+        !isAnisuGlass &&
+        (isTopLevelModern || isSettingsRoute)
     val enableScrollShrink = liquidDockVisible && !isSettingsRoute && customize.navBarStyle == NavBarStyleMode.ADAPTIVE
     val enableBackdropCapture = liquidDockVisible && !isSettingsRoute && isLiquidGlassDockStyle
     val liquidGlassConfig = remember(customize.liquidGlassBlurPercent) {
@@ -414,8 +415,7 @@ fun KestrelAppShell(
         navigateToTopTab(KestrelRoute.Settings.route)
     }
 
-    LaunchedEffect(pendingNavTarget) {
-        val target = pendingNavTarget ?: return@LaunchedEffect
+    val handleNotificationTarget: (String) -> Unit = { target ->
         when {
             target.startsWith("repo_detail:") -> {
                 pendingRepoDetailId = target.removePrefix("repo_detail:")
@@ -434,7 +434,25 @@ fun KestrelAppShell(
                 }
             }
         }
+    }
+
+    LaunchedEffect(pendingNavTarget) {
+        val target = pendingNavTarget ?: return@LaunchedEffect
+        handleNotificationTarget(target)
         onConsumeNavTarget()
+    }
+
+    val providerSelection by remember(homeViewModel) {
+        homeViewModel.uiState
+            .map { it.providers to it.selectedProviderId }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = homeViewModel.uiState.value.let { it.providers to it.selectedProviderId }
+    )
+    val shellProviders = providerSelection.first
+    val shellSelectedProviderId = providerSelection.second
+    val activeProvider = shellProviders.firstOrNull {
+        it.providerId == shellSelectedProviderId
     }
 
     Box(
@@ -469,20 +487,23 @@ fun KestrelAppShell(
                     if (isAnisuGlass) {
                         AnisuGlassHomeRoute(
                             customize = customize,
-                            profileName = activeProfile.name,
+                            activeProfile = activeProfile,
+                            activeProviderName = activeProvider?.name,
                             appVersionName = shellViewModel.currentVersionName,
                             homeViewModel = homeViewModel,
                             libraryViewModel = libraryViewModel,
                             onOpenDetails = { media ->
                                 navController.navigate(detailsRoute(media.providerId, media.url))
                             },
-                            onOpenNotifications = { openSettingsAt(SettingsDestination.NOTIFICATIONS) },
-                            onOpenIntegrations = { openSettingsAt(SettingsDestination.INTEGRATIONS_AUTH) },
-                            onOpenExtensions = { openSettingsAt(SettingsDestination.REPO_INSTALLS) },
+                            onOpenProviderPicker = { showProviderSheet = true },
+                            onOpenNotificationTarget = handleNotificationTarget,
                             onOpenDownloads = { navigateToTopTab(KestrelRoute.Library.route) },
                             onCheckForUpdates = {
                                 showUpdateDialogManually = true
                                 shellViewModel.checkForUpdates(manual = true)
+                            },
+                            onOpenSearchForPick = { query ->
+                                navigateToTopTab(searchRoute(query = query))
                             }
                         )
                         return@composable
@@ -761,18 +782,6 @@ fun KestrelAppShell(
             }
         }
 
-        val providerSelection by remember(homeViewModel) {
-            homeViewModel.uiState
-                .map { it.providers to it.selectedProviderId }
-                .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(
-            initialValue = homeViewModel.uiState.value.let { it.providers to it.selectedProviderId }
-        )
-        val shellProviders = providerSelection.first
-        val shellSelectedProviderId = providerSelection.second
-        val activeProvider = shellProviders.firstOrNull {
-            it.providerId == shellSelectedProviderId
-        }
 
         if (showModernTopBar) {
             val targetSingleProviderId = shellSelectedProviderId

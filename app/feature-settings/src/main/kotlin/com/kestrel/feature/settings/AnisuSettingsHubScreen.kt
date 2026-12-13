@@ -1,6 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.settings
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,88 +37,151 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.DashboardCustomize
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.SettingsApplications
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LinearScale
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
+import com.kestrel.core.designsystem.AuraToggleSwitch
 import com.kestrel.core.designsystem.accentBrush
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
-import com.kestrel.domain.model.AnisuAppIconOption
 import com.kestrel.domain.model.AnisuColorSwatch
-import com.kestrel.domain.model.AnisuDetailsLayoutMode
 import com.kestrel.domain.model.AnisuNavBarSettings
 import com.kestrel.domain.model.AnisuSubtitleAppearance
 import com.kestrel.domain.model.AnisuUiRedesignSettings
+import com.kestrel.domain.model.AppDeviceMode
+import com.kestrel.domain.model.AppThemeMode
+import com.kestrel.domain.model.AppUpdatesOverview
 import com.kestrel.domain.model.BackgroundAnimationStyle
-import com.kestrel.domain.model.DefaultAnisuHomeRows
+import com.kestrel.domain.model.DefaultPlaybackQuality
+import com.kestrel.domain.model.DetailPageStyle
 import com.kestrel.domain.model.FrostedBlurSettings
 import com.kestrel.domain.model.NavBarShapePreset
+import com.kestrel.domain.model.NavBarStyleMode
+import com.kestrel.domain.model.PlaybackStartMode
+import com.kestrel.domain.model.PlayerIconSlot
 import com.kestrel.domain.model.PlayerOrientationMode
 import com.kestrel.domain.model.PlayerSeekBarStyle
+import com.kestrel.domain.model.PreferredAudioLanguage
 import com.kestrel.domain.model.TitleLanguagePreference
+import com.kestrel.domain.model.TvAppFont
+import com.kestrel.domain.model.TvAppLanguage
+import com.kestrel.domain.model.TvDecoderPriority
 import com.kestrel.domain.model.UiLayoutMode
+import com.kestrel.domain.model.UserProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.min
+import kotlin.math.roundToInt
 
-enum class AnisuSettingsPage {
+enum class AuraSettingsRoute {
     ROOT,
+    INTEGRATIONS_AUTH,
+    AI_CURATOR,
     APPEARANCE,
     THEME,
     NAV_BAR,
     FROSTED_BLUR,
     LAYOUT,
-    APP_ICON,
+    UI_EDITOR_STUDIO,
+    APP_LOGO,
     SUBTITLES,
     PLAYER_LOOK,
     LANGUAGE,
     HOME_LAYOUT,
     PLAYBACK,
+    PLAYER_CUSTOMIZER,
+    ICON_CREATOR,
+    SERVER_SEARCH,
+    WATCH_PARTY,
+    EXTENSIONS_HUB,
+    REPO_INSTALLS,
+    REPO_DETAIL,
+    PLUGIN_DOWNLOAD,
+    BROWSE_REPOSITORY,
+    MANGA_NOVEL_HUB,
+    MANGA_NOVEL_DOWNLOAD,
+    UNIVERSAL_SCRAPER,
+    HOME_SERVERS,
+    KESTREL_PLUG,
     UPDATES,
     SYSTEM,
     BACKUP,
@@ -109,8 +190,10 @@ enum class AnisuSettingsPage {
 }
 
 /**
- * Complete Anisu Settings Hub implementing every single screen and control shown in the
- * reference video while keeping Kestrel's existing UI styles selectable inside Layout -> UI Style.
+ * Unified Aura Glass Settings Hub hosting EVERY Kestrel setting, extension manager, player customizer,
+ * gallery custom app logo picker, emoji background effect, and live GitHub commits/changelog/downloads
+ * dashboard — completely inside Aura Glass with proper BackHandler navigation (never falls back to
+ * the legacy Settings screen or legacy bottom navigation bar).
  */
 @Composable
 fun AnisuSettingsHubScreen(
@@ -127,161 +210,475 @@ fun AnisuSettingsHubScreen(
     onRestoreBackup: () -> Unit,
     onClearDetailsCache: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialRoute: AuraSettingsRoute = AuraSettingsRoute.ROOT,
+    updatesOverview: AppUpdatesOverview? = null,
+    isLoadingUpdatesOverview: Boolean = false,
+    onRefreshUpdatesOverview: () -> Unit = {},
+    activeProfile: UserProfile = UserProfile(id = "guest", name = "Guest", subtitle = "Local account"),
+    onOpenSearchForPick: (String) -> Unit = {},
+    settingsViewModel: SettingsViewModel = hiltViewModel(),
+    mangaViewModel: MangaSourceViewModel = hiltViewModel()
 ) {
-    var page by remember { mutableStateOf(AnisuSettingsPage.ROOT) }
+    var page by remember(initialRoute) { mutableStateOf(initialRoute) }
+    var studioTargetSlot by remember { mutableStateOf(PlayerIconSlot.PLAY_PAUSE) }
+
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val playerCustomization by settingsViewModel.playerCustomization.collectAsStateWithLifecycle()
+    val watchPartyState by settingsViewModel.watchPartyState.collectAsStateWithLifecycle()
+    val watchPartyRelayUrl by settingsViewModel.watchPartyRelayUrl.collectAsStateWithLifecycle()
+    val mangaState by mangaViewModel.uiState.collectAsStateWithLifecycle()
+
     val accent = settings.colorSwatch.primaryColor()
     val onAccent = settings.colorSwatch.onPrimaryColor()
 
     fun navigateUp() {
         page = when (page) {
-            AnisuSettingsPage.ROOT -> {
+            AuraSettingsRoute.ROOT -> {
                 onBack()
-                AnisuSettingsPage.ROOT
+                AuraSettingsRoute.ROOT
             }
-            AnisuSettingsPage.THEME,
-            AnisuSettingsPage.NAV_BAR,
-            AnisuSettingsPage.FROSTED_BLUR,
-            AnisuSettingsPage.LAYOUT,
-            AnisuSettingsPage.APP_ICON,
-            AnisuSettingsPage.SUBTITLES,
-            AnisuSettingsPage.PLAYER_LOOK,
-            AnisuSettingsPage.LANGUAGE -> AnisuSettingsPage.APPEARANCE
-            else -> AnisuSettingsPage.ROOT
+            // Appearance children -> APPEARANCE
+            AuraSettingsRoute.THEME,
+            AuraSettingsRoute.NAV_BAR,
+            AuraSettingsRoute.FROSTED_BLUR,
+            AuraSettingsRoute.LAYOUT,
+            AuraSettingsRoute.APP_LOGO,
+            AuraSettingsRoute.SUBTITLES,
+            AuraSettingsRoute.PLAYER_LOOK,
+            AuraSettingsRoute.LANGUAGE -> AuraSettingsRoute.APPEARANCE
+            AuraSettingsRoute.UI_EDITOR_STUDIO -> AuraSettingsRoute.LAYOUT
+
+            // Playback children -> PLAYBACK
+            AuraSettingsRoute.PLAYER_CUSTOMIZER,
+            AuraSettingsRoute.SERVER_SEARCH,
+            AuraSettingsRoute.WATCH_PARTY -> AuraSettingsRoute.PLAYBACK
+            AuraSettingsRoute.ICON_CREATOR -> AuraSettingsRoute.PLAYER_CUSTOMIZER
+
+            // Extensions children -> EXTENSIONS_HUB
+            AuraSettingsRoute.REPO_INSTALLS,
+            AuraSettingsRoute.BROWSE_REPOSITORY,
+            AuraSettingsRoute.MANGA_NOVEL_HUB,
+            AuraSettingsRoute.UNIVERSAL_SCRAPER,
+            AuraSettingsRoute.HOME_SERVERS,
+            AuraSettingsRoute.KESTREL_PLUG -> AuraSettingsRoute.EXTENSIONS_HUB
+            AuraSettingsRoute.REPO_DETAIL,
+            AuraSettingsRoute.PLUGIN_DOWNLOAD -> AuraSettingsRoute.REPO_INSTALLS
+            AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD -> AuraSettingsRoute.MANGA_NOVEL_HUB
+
+            // Direct Root children -> ROOT
+            else -> AuraSettingsRoute.ROOT
         }
+    }
+
+    // System hardware / gesture back ALWAYS stays inside Settings hierarchy!
+    BackHandler(enabled = true) {
+        navigateUp()
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         AnisuAmbientCirclesBackground(settings = settings)
 
-        when (page) {
-            AnisuSettingsPage.ROOT -> SettingsRootContent(
-                settings = settings,
-                connectedAccountSummary = connectedAccountSummary,
-                accent = accent,
-                onAccent = onAccent,
-                onBack = onBack,
-                onOpenIntegrations = onOpenIntegrations,
-                onOpenExtensions = onOpenExtensions,
-                onNavigate = { page = it }
-            )
-            AnisuSettingsPage.APPEARANCE -> AppearanceMenuContent(
-                settings = settings,
-                accent = accent,
-                onBack = ::navigateUp,
-                onNavigate = { page = it },
-                onResetAll = {
-                    onUpdateSettings {
-                        it.copy(
-                            colorSwatch = AnisuColorSwatch.WHITE,
-                            amoledBlack = false,
-                            backgroundAnimation = BackgroundAnimationStyle.CIRCLES,
-                            navBar = AnisuNavBarSettings(),
-                            frostedBlur = FrostedBlurSettings.PixelOsDefault,
-                            subtitles = AnisuSubtitleAppearance()
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                (fadeIn() + slideInHorizontally { it / 12 }) togetherWith
+                    (fadeOut() + slideOutHorizontally { -it / 14 })
+            },
+            label = "aura_settings_page"
+        ) { activePage ->
+            when (activePage) {
+                AuraSettingsRoute.ROOT -> SettingsRootContent(
+                    settings = settings,
+                    connectedAccountSummary = connectedAccountSummary,
+                    repoCount = settingsState.pluginRepos.size,
+                    mangaRepoCount = mangaState.repos.size,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = onBack,
+                    onNavigate = { page = it }
+                )
+
+                AuraSettingsRoute.INTEGRATIONS_AUTH -> KestrelNextSettingsHost(
+                    folder = KestrelNextSettingsFolder.INTEGRATIONS_AUTH,
+                    isTv = false,
+                    onBack = ::navigateUp,
+                    onOpenSearchForPick = onOpenSearchForPick
+                )
+
+                AuraSettingsRoute.AI_CURATOR -> KestrelNextSettingsHost(
+                    folder = KestrelNextSettingsFolder.AI_CURATOR,
+                    isTv = false,
+                    onBack = ::navigateUp,
+                    onOpenSearchForPick = onOpenSearchForPick
+                )
+
+                AuraSettingsRoute.APPEARANCE -> AppearanceMenuContent(
+                    settings = settings,
+                    accent = accent,
+                    onBack = ::navigateUp,
+                    onNavigate = { page = it },
+                    onResetAll = {
+                        onUpdateSettings {
+                            it.copy(
+                                colorSwatch = AnisuColorSwatch.CORAL,
+                                amoledBlack = false,
+                                backgroundAnimation = BackgroundAnimationStyle.CIRCLES,
+                                customEffectEmoji = "❄️",
+                                navBar = AnisuNavBarSettings(),
+                                frostedBlur = FrostedBlurSettings.PixelOsDefault,
+                                subtitles = AnisuSubtitleAppearance()
+                            )
+                        }
+                    }
+                )
+
+                AuraSettingsRoute.THEME -> ThemeSettingsContent(
+                    settings = settings,
+                    appAppearance = settingsState.appAppearance,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings,
+                    onSelectAppThemeMode = settingsViewModel::setAppThemeMode,
+                    onSelectAppFont = settingsViewModel::setTvAppFont
+                )
+
+                AuraSettingsRoute.NAV_BAR -> NavBarSettingsContent(
+                    settings = settings,
+                    customize = settingsState.appCustomize,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings,
+                    onSelectNavBarStyle = settingsViewModel::setNavBarStyle,
+                    onToggleNavBarGlow = settingsViewModel::setNavBarGlassGlow
+                )
+
+                AuraSettingsRoute.FROSTED_BLUR -> FrostedBlurSettingsContent(
+                    settings = settings,
+                    accent = accent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings
+                )
+
+                AuraSettingsRoute.LAYOUT -> LayoutSettingsContent(
+                    settings = settings,
+                    customize = settingsState.appCustomize,
+                    currentUiLayoutMode = currentUiLayoutMode,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onSelectUiLayoutMode = onSelectUiLayoutMode,
+                    onUpdate = onUpdateSettings,
+                    onSelectDetailStyle = settingsViewModel::setDetailPageStyle,
+                    onSelectDeviceMode = settingsViewModel::setAppDeviceMode,
+                    onSetHeroHeight = settingsViewModel::setHeroHeightDp,
+                    onToggleDynamicBg = settingsViewModel::setDynamicBackground,
+                    onToggleVerticalEpisodes = settingsViewModel::setVerticalEpisodeList,
+                    onOpenUiEditorStudio = { page = AuraSettingsRoute.UI_EDITOR_STUDIO }
+                )
+
+                AuraSettingsRoute.UI_EDITOR_STUDIO -> AppUiEditorStudioPage(
+                    initialStudio = settingsState.appCustomize.studio,
+                    onBack = ::navigateUp,
+                    onApplyStudio = { studio ->
+                        settingsViewModel.saveAppUiStudioSettings(studio)
+                        navigateUp()
+                    },
+                    onResetStudio = settingsViewModel::resetAppUiStudioSettings
+                )
+
+                AuraSettingsRoute.APP_LOGO -> CustomAppLogoSettingsContent(
+                    settings = settings,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings
+                )
+
+                AuraSettingsRoute.SUBTITLES -> SubtitlesSettingsContent(
+                    settings = settings,
+                    subtitlesOnByDefault = playerCustomization.subtitlesOnByDefault,
+                    accent = accent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings,
+                    onToggleSubtitlesByDefault = settingsViewModel::setSubtitlesOnByDefault
+                )
+
+                AuraSettingsRoute.PLAYER_LOOK -> PlayerAppearanceContent(
+                    settings = settings,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings,
+                    onOpenPlayerCustomizer = { page = AuraSettingsRoute.PLAYER_CUSTOMIZER }
+                )
+
+                AuraSettingsRoute.LANGUAGE -> LanguageSettingsContent(
+                    settings = settings,
+                    appLanguage = settingsState.appAppearance.tvAppLanguage,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings,
+                    onSelectAppLanguage = settingsViewModel::setTvAppLanguage
+                )
+
+                AuraSettingsRoute.HOME_LAYOUT -> HomeLayoutSettingsContent(
+                    settings = settings,
+                    customize = settingsState.appCustomize,
+                    accent = accent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings,
+                    onToggleStreamingServices = settingsViewModel::setShowStreamingServices,
+                    onToggleProviderButton = settingsViewModel::setShowProviderButton
+                )
+
+                AuraSettingsRoute.PLAYBACK -> PlaybackSettingsContent(
+                    settings = settings,
+                    settingsState = settingsState,
+                    playerCustomization = playerCustomization,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings,
+                    settingsViewModel = settingsViewModel,
+                    onOpenPlayerCustomizer = { page = AuraSettingsRoute.PLAYER_CUSTOMIZER },
+                    onOpenServerSearch = { page = AuraSettingsRoute.SERVER_SEARCH },
+                    onOpenWatchParty = { page = AuraSettingsRoute.WATCH_PARTY }
+                )
+
+                AuraSettingsRoute.PLAYER_CUSTOMIZER -> PlayerCustomizationPage(
+                    initialSettings = playerCustomization,
+                    onBack = ::navigateUp,
+                    onApplyChanges = { updated ->
+                        settingsViewModel.savePlayerCustomization(updated)
+                        navigateUp()
+                    },
+                    onResetToDefault = settingsViewModel::resetPlayerCustomizationToDefault,
+                    onOpenIconCreator = { slot, draft ->
+                        settingsViewModel.savePlayerCustomization(draft)
+                        studioTargetSlot = slot
+                        page = AuraSettingsRoute.ICON_CREATOR
+                    }
+                )
+
+                AuraSettingsRoute.ICON_CREATOR -> IconCreatorStudioPage(
+                    initialSlot = studioTargetSlot,
+                    currentCustomization = playerCustomization,
+                    onBack = ::navigateUp,
+                    onSaveIconToSlot = { slot, icon ->
+                        settingsViewModel.saveCustomIconToSlot(slot, icon)
+                        navigateUp()
+                    },
+                    onResetSlotIcon = settingsViewModel::resetCustomIconSlot,
+                    onResetAllIcons = settingsViewModel::resetAllCustomIcons
+                )
+
+                AuraSettingsRoute.SERVER_SEARCH -> ServerSearchSettingsContent(
+                    settings = settings,
+                    settingsState = settingsState,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    settingsViewModel = settingsViewModel
+                )
+
+                AuraSettingsRoute.WATCH_PARTY -> WatchPartySettingsPage(
+                    partyState = watchPartyState,
+                    savedRelayUrl = watchPartyRelayUrl,
+                    onBack = ::navigateUp,
+                    onJoinParty = { code -> settingsViewModel.joinWatchPartyFromSettings(code, activeProfile) },
+                    onCreateParty = { roomName, isPublic ->
+                        settingsViewModel.createWatchPartyFromSettings(
+                            profile = activeProfile,
+                            roomName = roomName,
+                            isPublic = isPublic
+                        )
+                    },
+                    onLeaveParty = settingsViewModel::leaveWatchPartyFromSettings,
+                    onRefreshPublicRooms = settingsViewModel::refreshPublicWatchParties,
+                    onSendChat = settingsViewModel::sendWatchPartyChatFromSettings,
+                    onSaveRelayUrl = settingsViewModel::saveWatchPartyRelayUrl
+                )
+
+                AuraSettingsRoute.EXTENSIONS_HUB -> ExtensionsHubContent(
+                    settings = settings,
+                    pluginRepoCount = settingsState.pluginRepos.size,
+                    mangaRepoCount = mangaState.repos.size,
+                    accent = accent,
+                    onBack = ::navigateUp,
+                    onNavigate = { page = it }
+                )
+
+                AuraSettingsRoute.REPO_INSTALLS -> RepoInstallsPage(
+                    state = settingsState,
+                    onBack = ::navigateUp,
+                    onOpenPluginDownload = { page = AuraSettingsRoute.PLUGIN_DOWNLOAD },
+                    onOpenRepoDetail = { repoId ->
+                        settingsViewModel.selectRepoDetail(repoId)
+                        page = AuraSettingsRoute.REPO_DETAIL
+                    },
+                    onRepoInputChanged = settingsViewModel::onPluginRepoInputChanged,
+                    onAddRepo = settingsViewModel::addPluginRepository,
+                    onRefreshAll = settingsViewModel::refreshAllPluginRepositories,
+                    onUpdateAll = settingsViewModel::updateAllInstalledPlugins,
+                    onUninstallAll = settingsViewModel::uninstallAllInstalledPlugins,
+                    onRefreshRepo = settingsViewModel::refreshRepository,
+                    onInstallAllInRepo = settingsViewModel::installAllInRepo,
+                    onDeleteRepo = settingsViewModel::removeRepository,
+                    onInstallOrUpdatePlugin = settingsViewModel::installOrUpdatePlugin,
+                    onUninstallPlugin = settingsViewModel::uninstallPlugin,
+                    onTogglePluginEnabled = settingsViewModel::togglePluginEnabled,
+                    onOpenPluginSettings = settingsViewModel::openPluginSettings,
+                    onDismissBanner = settingsViewModel::dismissBanner
+                )
+
+                AuraSettingsRoute.REPO_DETAIL -> {
+                    val selectedRepo = settingsState.pluginRepos.firstOrNull {
+                        it.id == settingsState.actions.selectedRepoDetailId
+                    }
+                    if (selectedRepo == null) {
+                        LaunchedEffect(Unit) { navigateUp() }
+                        Box(Modifier.fillMaxSize())
+                    } else {
+                        RepoDetailPage(
+                            state = settingsState,
+                            repo = selectedRepo,
+                            onBack = ::navigateUp,
+                            onRefreshRepo = { settingsViewModel.refreshRepository(selectedRepo.id) },
+                            onInstallAll = { settingsViewModel.installAllInRepo(selectedRepo.id) },
+                            onInstallOrUpdatePlugin = settingsViewModel::installOrUpdatePlugin,
+                            onUninstallPlugin = settingsViewModel::uninstallPlugin,
+                            onOpenPluginSettings = settingsViewModel::openPluginSettings,
+                            onDismissBanner = settingsViewModel::dismissBanner,
+                            onTestPlugin = settingsViewModel::testPlugin
                         )
                     }
                 }
-            )
-            AnisuSettingsPage.THEME -> ThemeSettingsContent(
-                settings = settings,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.NAV_BAR -> NavBarSettingsContent(
-                settings = settings,
-                accent = accent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.FROSTED_BLUR -> FrostedBlurSettingsContent(
-                settings = settings,
-                accent = accent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.LAYOUT -> LayoutSettingsContent(
-                settings = settings,
-                currentUiLayoutMode = currentUiLayoutMode,
-                accent = accent,
-                onAccent = onAccent,
-                onBack = ::navigateUp,
-                onSelectUiLayoutMode = onSelectUiLayoutMode,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.APP_ICON -> AppIconSettingsContent(
-                settings = settings,
-                accent = accent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.SUBTITLES -> SubtitlesSettingsContent(
-                settings = settings,
-                accent = accent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.PLAYER_LOOK -> PlayerAppearanceContent(
-                settings = settings,
-                accent = accent,
-                onAccent = onAccent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.LANGUAGE -> LanguageSettingsContent(
-                settings = settings,
-                accent = accent,
-                onAccent = onAccent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.HOME_LAYOUT -> HomeLayoutSettingsContent(
-                settings = settings,
-                accent = accent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.PLAYBACK -> PlaybackSettingsContent(
-                settings = settings,
-                accent = accent,
-                onAccent = onAccent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.UPDATES -> UpdatesSettingsContent(
-                settings = settings,
-                appVersionName = appVersionName,
-                accent = accent,
-                onBack = ::navigateUp,
-                onCheckNow = onCheckForUpdates,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.SYSTEM -> SystemDiagnosticsContent(
-                settings = settings,
-                accent = accent,
-                onBack = ::navigateUp,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.BACKUP -> BackupSettingsContent(
-                settings = settings,
-                accent = accent,
-                onAccent = onAccent,
-                onBack = ::navigateUp,
-                onCreateBackup = onCreateBackup,
-                onRestoreBackup = onRestoreBackup,
-                onClearCache = onClearDetailsCache,
-                onUpdate = onUpdateSettings
-            )
-            AnisuSettingsPage.LICENSE, AnisuSettingsPage.ABOUT -> SimpleInfoPage(
-                title = if (page == AnisuSettingsPage.ABOUT) "About" else "License and attribution",
-                body = if (page == AnisuSettingsPage.ABOUT) {
-                    "Kestrel $appVersionName\nOpen-source streaming hub with TMDB, AniList, Trakt & modular provider support."
-                } else {
-                    "Metadata provided by TMDB & AniList APIs. UI architecture inspired by modern frosted-glass design principles."
-                },
-                settings = settings,
-                onBack = ::navigateUp
-            )
+
+                AuraSettingsRoute.PLUGIN_DOWNLOAD -> PluginDownloadPage(
+                    state = settingsState,
+                    onBack = ::navigateUp,
+                    onSearchChanged = settingsViewModel::onPluginSearchChanged,
+                    onSelectRepoFilter = settingsViewModel::selectPluginRepoFilter,
+                    onInstallOrUpdatePlugin = settingsViewModel::installOrUpdatePlugin,
+                    onUninstallPlugin = settingsViewModel::uninstallPlugin,
+                    onOpenPluginSettings = settingsViewModel::openPluginSettings,
+                    onDismissBanner = settingsViewModel::dismissBanner,
+                    onTestPlugin = settingsViewModel::testPlugin
+                )
+
+                AuraSettingsRoute.BROWSE_REPOSITORY -> KestrelNextSettingsHost(
+                    folder = KestrelNextSettingsFolder.BROWSE_REPOSITORY,
+                    isTv = false,
+                    onBack = ::navigateUp,
+                    onOpenSearchForPick = onOpenSearchForPick
+                )
+
+                AuraSettingsRoute.MANGA_NOVEL_HUB -> NovelsAndMangaInstallsPage(
+                    state = mangaState,
+                    scope = SourceCatalogScope.ALL,
+                    onBack = ::navigateUp,
+                    onOpenPluginDownload = { repoId ->
+                        mangaViewModel.selectMangaRepo(repoId.orEmpty())
+                        page = AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD
+                    },
+                    onRepoInputChanged = mangaViewModel::onMangaRepoInputChanged,
+                    onAddRepo = mangaViewModel::addMangaRepository,
+                    onRefreshAll = mangaViewModel::refreshAllMangaRepositories,
+                    onUpdateAll = mangaViewModel::updateAllMangaExtensions,
+                    onUninstallAll = mangaViewModel::uninstallAllMangaExtensions,
+                    onRefreshRepo = mangaViewModel::refreshMangaRepository,
+                    onInstallAllInRepo = mangaViewModel::installAllMangaExtensions,
+                    onDeleteRepo = mangaViewModel::removeMangaRepository,
+                    onRestoreDefaults = mangaViewModel::restoreDefaultMangaRepositories,
+                    onInstallExtension = mangaViewModel::installMangaExtension,
+                    onUninstallExtension = mangaViewModel::uninstallMangaExtension,
+                    onDismissBanner = mangaViewModel::dismissBanner
+                )
+
+                AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD -> NovelsAndMangaDownloadPage(
+                    state = mangaState,
+                    initialRepoId = mangaState.selectedRepoId,
+                    scope = SourceCatalogScope.ALL,
+                    onBack = ::navigateUp,
+                    onSearchChanged = mangaViewModel::onMangaExtensionSearchChanged,
+                    onInstall = mangaViewModel::installMangaExtension,
+                    onUninstall = mangaViewModel::uninstallMangaExtension,
+                    onTest = mangaViewModel::testMangaExtension,
+                    onInstallAll = mangaViewModel::installAllMangaExtensions,
+                    onDismissBanner = mangaViewModel::dismissBanner
+                )
+
+                AuraSettingsRoute.UNIVERSAL_SCRAPER -> UniversalScraperPage(
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.HOME_SERVERS -> KestrelNextSettingsHost(
+                    folder = KestrelNextSettingsFolder.HOME_SERVERS,
+                    isTv = false,
+                    onBack = ::navigateUp,
+                    onOpenSearchForPick = onOpenSearchForPick
+                )
+
+                AuraSettingsRoute.KESTREL_PLUG -> KestrelPlugPage(
+                    plugState = settingsState.kestrelPlug,
+                    downloadingPackIds = settingsState.actions.downloadingPlugIds,
+                    onBack = ::navigateUp,
+                    onOpenStreamSources = { page = AuraSettingsRoute.REPO_INSTALLS },
+                    onRefreshCatalog = settingsViewModel::refreshPlugCatalog,
+                    onDownloadPack = settingsViewModel::downloadPlugPack,
+                    onApplyPack = settingsViewModel::applyPlugPack,
+                    onDisableGlass = settingsViewModel::disableLiquidGlass,
+                    onUninstallPack = settingsViewModel::uninstallPlugPack,
+                    onFrostIntensityChange = settingsViewModel::setLiquidGlassFrostIntensity,
+                    onResetAllPacks = settingsViewModel::resetAllPlugPacks
+                )
+
+                AuraSettingsRoute.UPDATES -> UpdatesSettingsContent(
+                    settings = settings,
+                    appVersionName = appVersionName,
+                    overview = updatesOverview,
+                    isLoadingOverview = isLoadingUpdatesOverview,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onCheckNow = onCheckForUpdates,
+                    onRefreshOverview = onRefreshUpdatesOverview,
+                    onUpdate = onUpdateSettings
+                )
+
+                AuraSettingsRoute.SYSTEM -> SystemDiagnosticsContent(
+                    settings = settings,
+                    accent = accent,
+                    onBack = ::navigateUp,
+                    onUpdate = onUpdateSettings
+                )
+
+                AuraSettingsRoute.BACKUP -> BackupSettingsContent(
+                    settings = settings,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onBack = ::navigateUp,
+                    onCreateBackup = onCreateBackup,
+                    onRestoreBackup = onRestoreBackup,
+                    onClearCache = onClearDetailsCache,
+                    onUpdate = onUpdateSettings
+                )
+
+                AuraSettingsRoute.LICENSE, AuraSettingsRoute.ABOUT -> SimpleInfoPage(
+                    title = if (activePage == AuraSettingsRoute.ABOUT) "About" else "License and attribution",
+                    body = if (activePage == AuraSettingsRoute.ABOUT) {
+                        "Kizaku $appVersionName — Aura Glass UI\nOpen-source streaming hub with TMDB, AniList, Trakt, Manga, Novels & modular provider support."
+                    } else {
+                        "Metadata provided by TMDB & AniList APIs. Built with Aura Glass translucent design architecture."
+                    },
+                    settings = settings,
+                    onBack = ::navigateUp
+                )
+            }
         }
     }
 }
@@ -290,59 +687,69 @@ fun AnisuSettingsHubScreen(
 private fun SettingsRootContent(
     settings: AnisuUiRedesignSettings,
     connectedAccountSummary: String?,
+    repoCount: Int,
+    mangaRepoCount: Int,
     accent: Color,
     onAccent: Color,
     onBack: () -> Unit,
-    onOpenIntegrations: () -> Unit,
-    onOpenExtensions: () -> Unit,
-    onNavigate: (AnisuSettingsPage) -> Unit
+    onNavigate: (AuraSettingsRoute) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            SettingsSectionLabel("ACCOUNT")
+            SettingsSectionLabel("ACCOUNT & INTEGRATIONS")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                Column {
+                    Row(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = connectedAccountSummary ?: "Not connected",
-                            color = Color.White,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Connect to sync progress & API keys",
-                            color = Color.White.copy(alpha = 0.56f),
-                            fontSize = 12.5.sp
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(accent)
-                            .clickable(onClick = onOpenIntegrations)
-                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                            .fillMaxWidth()
+                            .clickable { onNavigate(AuraSettingsRoute.INTEGRATIONS_AUTH) }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Connect",
-                            color = onAccent,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Person, null, tint = Color.White.copy(alpha = 0.65f))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = connectedAccountSummary ?: "Not connected",
+                                color = Color.White,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "AniList, MAL, TMDB, Trakt, Simkl & OMDb",
+                                color = Color.White.copy(alpha = 0.56f),
+                                fontSize = 12.5.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accent)
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
+                        ) {
+                            Text("Connect", color = onAccent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.AutoAwesome,
+                        title = "AI Curator",
+                        subtitle = "Smart picks & personalized discovery assistant",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.AI_CURATOR) }
+                    )
                 }
             }
         }
@@ -352,19 +759,19 @@ private fun SettingsRootContent(
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsNavRow(
-                        icon = Icons.Rounded.Palette,
+                        icon = Icons.Outlined.Palette,
                         title = "Appearance",
-                        subtitle = "Theme, navigation bar, layout, app icon, subtitles, player and language",
+                        subtitle = "Theme, emoji effects, nav bar, layout, custom logo, subtitles & language",
                         accent = accent,
-                        onClick = { onNavigate(AnisuSettingsPage.APPEARANCE) }
+                        onClick = { onNavigate(AuraSettingsRoute.APPEARANCE) }
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsNavRow(
-                        icon = Icons.Rounded.Home,
+                        icon = Icons.Outlined.ViewAgenda,
                         title = "Home layout",
-                        subtitle = "Order and visibility of home rows",
+                        subtitle = "Order, streaming bars & visibility of home rows",
                         accent = accent,
-                        onClick = { onNavigate(AnisuSettingsPage.HOME_LAYOUT) }
+                        onClick = { onNavigate(AuraSettingsRoute.HOME_LAYOUT) }
                     )
                 }
             }
@@ -374,11 +781,11 @@ private fun SettingsRootContent(
             SettingsSectionLabel("PLAYER")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 SettingsNavRow(
-                    icon = Icons.Rounded.PlayCircle,
-                    title = "Playback",
-                    subtitle = "Starting playback, sources, gestures, PiP, downloads and privacy",
+                    icon = Icons.Outlined.PlayCircleOutline,
+                    title = "Playback & Player",
+                    subtitle = "Sources, quality, audio, gestures, customizer, servers & Watch Party",
                     accent = accent,
-                    onClick = { onNavigate(AnisuSettingsPage.PLAYBACK) }
+                    onClick = { onNavigate(AuraSettingsRoute.PLAYBACK) }
                 )
             }
         }
@@ -387,11 +794,11 @@ private fun SettingsRootContent(
             SettingsSectionLabel("CONTENT & SOURCES")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 SettingsNavRow(
-                    icon = Icons.Rounded.Extension,
-                    title = "Extensions",
-                    subtitle = "Manage streaming & metadata sources",
+                    icon = Icons.Outlined.Extension,
+                    title = "Extensions & Repositories",
+                    subtitle = "$repoCount stream repos · $mangaRepoCount manga/novel repos · Browse & Scrapers",
                     accent = accent,
-                    onClick = onOpenExtensions
+                    onClick = { onNavigate(AuraSettingsRoute.EXTENSIONS_HUB) }
                 )
             }
         }
@@ -401,27 +808,27 @@ private fun SettingsRootContent(
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsNavRow(
-                        icon = Icons.Rounded.SystemUpdate,
-                        title = "Updates",
-                        subtitle = "Channel and automatic checks",
+                        icon = Icons.Outlined.SystemUpdate,
+                        title = "Updates & Commits",
+                        subtitle = "GitHub commits, changelog & download counter",
                         accent = accent,
-                        onClick = { onNavigate(AnisuSettingsPage.UPDATES) }
+                        onClick = { onNavigate(AuraSettingsRoute.UPDATES) }
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsNavRow(
-                        icon = Icons.Rounded.BugReport,
+                        icon = Icons.Outlined.SettingsApplications,
                         title = "System",
                         subtitle = "Logs and diagnostics",
                         accent = accent,
-                        onClick = { onNavigate(AnisuSettingsPage.SYSTEM) }
+                        onClick = { onNavigate(AuraSettingsRoute.SYSTEM) }
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsNavRow(
-                        icon = Icons.Rounded.CloudUpload,
+                        icon = Icons.Outlined.Backup,
                         title = "Backup",
-                        subtitle = "Save or restore your data",
+                        subtitle = "Save or restore your data & cache",
                         accent = accent,
-                        onClick = { onNavigate(AnisuSettingsPage.BACKUP) }
+                        onClick = { onNavigate(AuraSettingsRoute.BACKUP) }
                     )
                 }
             }
@@ -432,19 +839,19 @@ private fun SettingsRootContent(
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsNavRow(
-                        icon = Icons.Rounded.Description,
+                        icon = Icons.Outlined.Info,
                         title = "License and attribution",
-                        subtitle = "Services and projects Kestrel uses",
+                        subtitle = "Credits and open-source licenses",
                         accent = accent,
-                        onClick = { onNavigate(AnisuSettingsPage.LICENSE) }
+                        onClick = { onNavigate(AuraSettingsRoute.LICENSE) }
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsNavRow(
-                        icon = Icons.Rounded.Info,
+                        icon = Icons.Outlined.Info,
                         title = "About",
-                        subtitle = "Version and links",
+                        subtitle = "Kizaku Aura Glass version & links",
                         accent = accent,
-                        onClick = { onNavigate(AnisuSettingsPage.ABOUT) }
+                        onClick = { onNavigate(AuraSettingsRoute.ABOUT) }
                     )
                 }
             }
@@ -455,11 +862,91 @@ private fun SettingsRootContent(
 }
 
 @Composable
+private fun ExtensionsHubContent(
+    settings: AnisuUiRedesignSettings,
+    pluginRepoCount: Int,
+    mangaRepoCount: Int,
+    accent: Color,
+    onBack: () -> Unit,
+    onNavigate: (AuraSettingsRoute) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            SettingsSectionLabel("REPOSITORIES & EXTENSIONS")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Extension,
+                        title = "Stream Repositories & Plugins",
+                        subtitle = "$pluginRepoCount repositories · Install, update & manage streaming plugins",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.REPO_INSTALLS) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Explore,
+                        title = "Browse Repository",
+                        subtitle = "Auto-discover CS3, Nuvio, Stremio, Sora, AnymeX & community repos",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.BROWSE_REPOSITORY) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.MenuBook,
+                        title = "Manga & Novel Repositories",
+                        subtitle = "$mangaRepoCount repos · Komikku, Mihon, Suwatte, Aidoku & Legado",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.MANGA_NOVEL_HUB) }
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("ADVANCED SOURCES & SERVERS")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.AutoStories,
+                        title = "Universal Scraper",
+                        subtitle = "Add any website URL as a live custom streaming source",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.UNIVERSAL_SCRAPER) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Dns,
+                        title = "Home Servers",
+                        subtitle = "Jellyfin, Emby, Plex, Komga/Kavita & WebDAV",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.HOME_SERVERS) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.ColorLens,
+                        title = "KestrelPlug Visual Packs",
+                        subtitle = "Download & manage Liquid Glass and visual style packs",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.KESTREL_PLUG) }
+                    )
+                }
+            }
+        }
+    }
+
+    AnisuFrostedTopBar(title = "Extensions & Sources", onBack = onBack, blurSettings = settings.frostedBlur)
+}
+
+@Composable
 private fun AppearanceMenuContent(
     settings: AnisuUiRedesignSettings,
     accent: Color,
     onBack: () -> Unit,
-    onNavigate: (AnisuSettingsPage) -> Unit,
+    onNavigate: (AuraSettingsRoute) -> Unit,
     onResetAll: () -> Unit
 ) {
     LazyColumn(
@@ -468,48 +955,98 @@ private fun AppearanceMenuContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            SettingsSectionLabel("LOOK")
+            SettingsSectionLabel("LOOK & EFFECTS")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    SettingsNavRow(Icons.Rounded.Palette, "Theme", "Colours, AMOLED black, background animation and fonts", accent) { onNavigate(AnisuSettingsPage.THEME) }
+                    SettingsNavRow(
+                        icon = Icons.Outlined.ColorLens,
+                        title = "Theme & Background Effects",
+                        subtitle = "${settings.colorSwatch.displayName} · ${settings.backgroundAnimation.displayName}",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.THEME) }
+                    )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    SettingsNavRow(Icons.Rounded.LinearScale, "Navigation bar", "Roundness, opacity and blur of the bottom bar", accent) { onNavigate(AnisuSettingsPage.NAV_BAR) }
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Navigation bar",
+                        subtitle = "Glass physics bar shape, opacity, blur & auto-hide",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.NAV_BAR) }
+                    )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    SettingsNavRow(Icons.Rounded.BlurOn, "Frosted blur", "Fine tune the glass used across the app", accent) { onNavigate(AnisuSettingsPage.FROSTED_BLUR) }
+                    SettingsNavRow(
+                        icon = Icons.Outlined.BlurOn,
+                        title = "Frosted blur",
+                        subtitle = "Fine-tune glass intensity, specular sheen & rim",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.FROSTED_BLUR) }
+                    )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    SettingsNavRow(Icons.Rounded.Dashboard, "Layout", "UI style, tablet mode and the details page", accent) { onNavigate(AnisuSettingsPage.LAYOUT) }
+                    SettingsNavRow(
+                        icon = Icons.Outlined.ViewCarousel,
+                        title = "Layout & Interface Mode",
+                        subtitle = "Aura Glass (Default), device mode, hero height & UI Studio",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.LAYOUT) }
+                    )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    SettingsNavRow(Icons.Rounded.Apps, "App icon", "Pick the icon on your home screen", accent) { onNavigate(AnisuSettingsPage.APP_ICON) }
+                    SettingsNavRow(
+                        icon = Icons.Outlined.PhotoLibrary,
+                        title = "Custom App Logo",
+                        subtitle = if (settings.customAppLogoPath != null) "Custom gallery logo active" else "Pick any image from your gallery as launcher logo",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.APP_LOGO) }
+                    )
                 }
             }
         }
 
         item {
-            SettingsSectionLabel("WATCHING")
+            SettingsSectionLabel("MEDIA")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    SettingsNavRow(Icons.Rounded.Subtitles, "Subtitles", "Font, colours, size and position", accent) { onNavigate(AnisuSettingsPage.SUBTITLES) }
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Subtitles,
+                        title = "Subtitles",
+                        subtitle = "Text size, colours, background and default toggle",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.SUBTITLES) }
+                    )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    SettingsNavRow(Icons.Rounded.PlayCircle, "Player", "Seek bar, controls and how the player opens", accent) { onNavigate(AnisuSettingsPage.PLAYER_LOOK) }
+                    SettingsNavRow(
+                        icon = Icons.Outlined.SmartDisplay,
+                        title = "Player Look",
+                        subtitle = "Seekbar style, skip duration, orientation & Player Studio",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.PLAYER_LOOK) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Language,
+                        title = "Language",
+                        subtitle = "App locale & title language (${settings.titleLanguage.displayName})",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.LANGUAGE) }
+                    )
                 }
             }
         }
 
         item {
-            SettingsSectionLabel("TEXT")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                SettingsNavRow(Icons.Rounded.Language, "Language", "App language and title language", accent) { onNavigate(AnisuSettingsPage.LANGUAGE) }
-            }
-        }
-
-        item {
-            SettingsSectionLabel("RESET")
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onResetAll).padding(18.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onResetAll)
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Reset appearance", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                    Text("Theme, navigation bar, frosted blur and subtitle look back to default", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    Icon(Icons.Outlined.RestartAlt, null, tint = Color(0xFFF43F5E), modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Reset all appearance", color = Color(0xFFF43F5E), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Return theme, effects, blur and navigation bar to defaults", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    }
                 }
             }
         }
@@ -518,80 +1055,32 @@ private fun AppearanceMenuContent(
     AnisuFrostedTopBar(title = "Appearance", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeSettingsContent(
     settings: AnisuUiRedesignSettings,
+    appAppearance: com.kestrel.domain.model.AppAppearanceSettings,
+    accent: Color,
+    onAccent: Color,
     onBack: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onSelectAppThemeMode: (AppThemeMode) -> Unit,
+    onSelectAppFont: (TvAppFont) -> Unit
 ) {
-    val accent = settings.colorSwatch.primaryColor()
-    val onAccent = settings.colorSwatch.onPrimaryColor()
+    val presetEmojis = listOf("❄️", "🌸", "✨", "🔥", "💫", "🦋", "🍁", "⭐", "💜", "🌙", "🫧", "💎")
+    var customEmojiText by remember(settings.customEffectEmoji) { mutableStateOf(settings.customEffectEmoji) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            SettingsSectionLabel("LIVE PREVIEW")
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Preview", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Shows the colour, background and animation as you change them", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
-                    Spacer(Modifier.height(14.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (settings.amoledBlack) Color.Black else Color(0xFF0E1318))
-                            .padding(14.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(settings.colorSwatch.accentBrush())
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(bottom = 18.dp)
-                                .clip(CircleShape)
-                                .background(settings.colorSwatch.accentBrush())
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
-                            Text("Play Ep. 1", color = onAccent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.55f)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(settings.colorSwatch.accentBrush())
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            SettingsSectionLabel("UI COLOUR")
+            SettingsSectionLabel("ACCENT PALETTE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Solid", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("One colour for buttons, chips, switches and the progress bar. White is default", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Solid", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AnisuColorSwatch.entries.filter { !it.isMultiColour }.forEach { swatch ->
                             SwatchCircle(
                                 swatch = swatch,
@@ -601,10 +1090,8 @@ private fun ThemeSettingsContent(
                         }
                     }
 
-                    Spacer(Modifier.height(4.dp))
-                    Text("Multi-colour", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Two colours blended. Progress bars, the player seek bar and selected pills fade from one to the other", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Multi-colour", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AnisuColorSwatch.entries.filter { it.isMultiColour }.forEach { swatch ->
                             SwatchCircle(
                                 swatch = swatch,
@@ -618,178 +1105,251 @@ private fun ThemeSettingsContent(
         }
 
         item {
-            SettingsSectionLabel("BACKGROUND")
+            SettingsSectionLabel("SCREEN EFFECTS (ICE & CUSTOM EMOJI)")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     SettingsToggleRow(
                         title = "AMOLED black",
-                        subtitle = "Pure black background instead of the default near-black",
+                        subtitle = "Pure black background instead of dark slate",
                         checked = settings.amoledBlack,
                         accent = accent,
-                        onCheckedChange = { v -> onUpdate { it.copy(amoledBlack = v) } }
+                        onCheckedChange = { v -> onUpdate { it.copy(amoledBlack = v) } },
+                        innerPadding = false
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val nextIdx = (settings.backgroundAnimation.ordinal + 1) % BackgroundAnimationStyle.entries.size
-                                onUpdate { it.copy(backgroundAnimation = BackgroundAnimationStyle.entries[nextIdx]) }
-                            }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Background animation", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                            Text("Shapes that float behind the screens. Posters and cards stay solid", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    Text("Floating screen effect", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackgroundAnimationStyle.entries.forEach { style ->
+                            val selected = settings.backgroundAnimation == style
+                            AuraChoicePill(
+                                label = style.displayName,
+                                selected = selected,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onUpdate { it.copy(backgroundAnimation = style) } }
+                            )
                         }
-                        Text(settings.backgroundAnimation.displayName, color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    if (settings.backgroundAnimation == BackgroundAnimationStyle.EMOJI_EFFECT) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                        Text(
+                            text = "Choose floating emoji",
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            presetEmojis.forEach { emoji ->
+                                val selected = settings.customEffectEmoji == emoji
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.07f))
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) accent else Color.White.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            customEmojiText = emoji
+                                            onUpdate { it.copy(customEffectEmoji = emoji) }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 20.sp)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = customEmojiText,
+                                onValueChange = { raw ->
+                                    val trimmed = raw.take(4)
+                                    customEmojiText = trimmed
+                                    if (trimmed.isNotBlank()) {
+                                        onUpdate { it.copy(customEffectEmoji = trimmed.trim()) }
+                                    }
+                                },
+                                label = { Text("Custom emoji", color = Color.White.copy(alpha = 0.6f)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = accent,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accent)
+                                    .clickable {
+                                        val clean = customEmojiText.trim().ifBlank { "❄️" }
+                                        onUpdate { it.copy(customEffectEmoji = clean) }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 15.dp)
+                            ) {
+                                Text("Apply", color = onAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("SYSTEM THEME & TYPOGRAPHY")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Base theme mode", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppThemeMode.entries.forEach { mode ->
+                            AuraChoicePill(
+                                label = mode.displayName,
+                                selected = appAppearance.themeMode == mode,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onSelectAppThemeMode(mode) }
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    Text("App typeface", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvAppFont.entries.forEach { font ->
+                            AuraChoicePill(
+                                label = font.displayName,
+                                selected = appAppearance.tvAppFont == font,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onSelectAppFont(font) }
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    AnisuFrostedTopBar(title = "Theme", onBack = onBack, blurSettings = settings.frostedBlur)
+    AnisuFrostedTopBar(title = "Theme & Effects", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NavBarSettingsContent(
     settings: AnisuUiRedesignSettings,
+    customize: com.kestrel.domain.model.AppCustomizeSettings,
     accent: Color,
+    onAccent: Color,
     onBack: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onSelectNavBarStyle: (NavBarStyleMode) -> Unit,
+    onToggleNavBarGlow: (Boolean) -> Unit
 ) {
+    val nav = settings.navBar
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            SettingsSectionLabel("LIVE PREVIEW")
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Preview", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Shows each change as you make it", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(92.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFFEF4444),
-                                        Color(0xFFF59E0B),
-                                        Color(0xFF10B981),
-                                        Color(0xFF3B82F6),
-                                        Color(0xFF8B5CF6)
-                                    )
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val radiusDp = (settings.navBar.roundnessPercent / 100f * 28f).dp
-                        val bgAlpha = settings.navBar.opacityPercent / 100f
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.86f)
-                                .height(54.dp)
-                                .clip(RoundedCornerShape(radiusDp))
-                                .background(Color(0xFF12151C).copy(alpha = bgAlpha))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(radiusDp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("Glass Dock · ${settings.navBar.roundnessPercent}%", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            SettingsSectionLabel("SHAPE")
+            SettingsSectionLabel("AURA GLASS BAR SHAPE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Style presets", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NavBarShapePreset.entries.forEach { preset ->
-                            val active = settings.navBar.preset == preset
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(RoundedCornerShape((preset.roundnessPercent / 100f * 17f).dp))
-                                    .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
-                                    .clickable {
-                                        onUpdate {
-                                            it.copy(
-                                                navBar = it.navBar.copy(
-                                                    preset = preset,
-                                                    roundnessPercent = preset.roundnessPercent
-                                                )
+                            AuraChoicePill(
+                                label = preset.displayName,
+                                selected = nav.preset == preset,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = {
+                                    onUpdate {
+                                        it.copy(
+                                            navBar = it.navBar.copy(
+                                                preset = preset,
+                                                roundnessPercent = preset.roundnessPercent
                                             )
-                                        }
+                                        )
                                     }
+                                }
                             )
                         }
                     }
+
                     LabeledSliderRow(
                         title = "Roundness",
-                        subtitle = "Square corners to a full pill",
-                        valueLabel = "${settings.navBar.roundnessPercent}%",
-                        value = settings.navBar.roundnessPercent.toFloat(),
+                        subtitle = null,
+                        valueLabel = "${nav.roundnessPercent}%",
+                        value = nav.roundnessPercent.toFloat(),
                         valueRange = 0f..100f,
                         accent = accent,
-                        onValueChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(roundnessPercent = v.toInt())) } }
+                        onValueChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(roundnessPercent = v.roundToInt())) } }
                     )
-                }
-            }
-        }
 
-        item {
-            SettingsSectionLabel("GLASS")
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LabeledSliderRow(
-                        title = "Opacity",
-                        subtitle = "0% is clear, 100% is solid",
-                        valueLabel = "${settings.navBar.opacityPercent}%",
-                        value = settings.navBar.opacityPercent.toFloat(),
-                        valueRange = 10f..100f,
+                        title = "Glass Opacity",
+                        subtitle = null,
+                        valueLabel = "${nav.opacityPercent}%",
+                        value = nav.opacityPercent.toFloat(),
+                        valueRange = 20f..95f,
                         accent = accent,
-                        onValueChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(opacityPercent = v.toInt())) } }
+                        onValueChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(opacityPercent = v.roundToInt())) } }
                     )
+
                     SettingsToggleRow(
-                        title = "Blur",
-                        subtitle = "Blurs content behind the bar",
-                        checked = settings.navBar.blurEnabled,
+                        title = "Frosted blur sheen",
+                        subtitle = "Translucent glass reflection behind the floating bar",
+                        checked = nav.blurEnabled,
                         accent = accent,
-                        onCheckedChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(blurEnabled = v)) } }
+                        onCheckedChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(blurEnabled = v)) } },
+                        innerPadding = false
                     )
                     SettingsToggleRow(
                         title = "Hide on scroll down",
-                        subtitle = "Smoothly slide the glass bar away while scrolling down",
-                        checked = settings.navBar.hideOnScrollDown,
+                        subtitle = "Slide the floating nav bar away while scrolling feeds",
+                        checked = nav.hideOnScrollDown,
                         accent = accent,
-                        onCheckedChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(hideOnScrollDown = v)) } }
+                        onCheckedChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(hideOnScrollDown = v)) } },
+                        innerPadding = false
+                    )
+                    SettingsToggleRow(
+                        title = "Luminous glass edge glow",
+                        subtitle = "Subtle accent highlight along the glass navigation pill",
+                        checked = customize.navBarGlassGlow,
+                        accent = accent,
+                        onCheckedChange = onToggleNavBarGlow,
+                        innerPadding = false
                     )
                 }
             }
         }
 
         item {
-            SettingsSectionLabel("RESET")
+            SettingsSectionLabel("ALTERNATE DOCK STYLE (FOR OTHER UI MODES)")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(navBar = AnisuNavBarSettings()) } }
-                        .padding(16.dp)
+                FlowRow(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Reset navigation bar", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                    Text("Shape, opacity and blur back to default", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    NavBarStyleMode.entries.forEach { mode ->
+                        AuraChoicePill(
+                            label = mode.displayName,
+                            selected = customize.navBarStyle == mode,
+                            accent = accent,
+                            onAccent = onAccent,
+                            onClick = { onSelectNavBarStyle(mode) }
+                        )
+                    }
                 }
             }
         }
@@ -812,90 +1372,79 @@ private fun FrostedBlurSettingsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            SettingsSectionLabel("FROSTED GLASS")
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(152.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF0A0C12)),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-28).dp)) {
-                    Box(Modifier.size(110.dp).clip(CircleShape).background(Color(0xFFEC4899)))
-                    Box(Modifier.size(110.dp).clip(CircleShape).background(Color(0xFF22D3EE)))
-                    Box(Modifier.size(110.dp).clip(CircleShape).background(Color(0xFF3B82F6)))
-                }
-                AnisuFrostedCard(
-                    blurSettings = blur,
-                    modifier = Modifier.fillMaxWidth(0.88f)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Pixel OS Frosted Glass Live Preview", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Blur: ${blur.backdropBlurRadiusDp}dp · Card: ${blur.cardFrostedOpacityPercent}% · Menu: ${blur.menuSheetOpacityPercent}%",
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 12.5.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
+            SettingsSectionLabel("FROSTED GLASS PARAMETERS")
             AnisuFrostedCard(blurSettings = blur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Fine-Tune Frosted Blur", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "Reset to Pixel OS",
-                            color = accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable { onUpdate { it.copy(frostedBlur = FrostedBlurSettings.PixelOsDefault) } }
-                        )
-                    }
-                    LabeledSliderRow("Backdrop Blur Radius", null, "${blur.backdropBlurRadiusDp} dp", blur.backdropBlurRadiusDp.toFloat(), 0f..64f, accent) { v ->
-                        onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(backdropBlurRadiusDp = v.toInt())) }
-                    }
-                    LabeledSliderRow("Card Frosted Opacity", null, "${blur.cardFrostedOpacityPercent}%", blur.cardFrostedOpacityPercent.toFloat(), 20f..100f, accent) { v ->
-                        onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(cardFrostedOpacityPercent = v.toInt())) }
-                    }
-                    LabeledSliderRow("Menu & Sheet Opacity", null, "${blur.menuSheetOpacityPercent}%", blur.menuSheetOpacityPercent.toFloat(), 20f..100f, accent) { v ->
-                        onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(menuSheetOpacityPercent = v.toInt())) }
-                    }
-                    LabeledSliderRow("Window Blur Behind Popups", null, "${blur.windowBlurBehindPopupsDp} dp", blur.windowBlurBehindPopupsDp.toFloat(), 0f..80f, accent) { v ->
-                        onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(windowBlurBehindPopupsDp = v.toInt())) }
-                    }
-                    LabeledSliderRow("Top Specular Sheen", null, "${blur.topSpecularSheenPercent}%", blur.topSpecularSheenPercent.toFloat(), 0f..30f, accent) { v ->
-                        onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(topSpecularSheenPercent = v.toInt())) }
-                    }
-                    LabeledSliderRow("Border Rim Opacity", null, "${blur.borderRimOpacityPercent}%", blur.borderRimOpacityPercent.toFloat(), 0f..45f, accent) { v ->
-                        onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(borderRimOpacityPercent = v.toInt())) }
-                    }
+                    LabeledSliderRow(
+                        title = "Backdrop blur radius",
+                        subtitle = "Blur strength on frosted glass panels",
+                        valueLabel = "${blur.backdropBlurRadiusDp} dp",
+                        value = blur.backdropBlurRadiusDp.toFloat(),
+                        valueRange = 8f..64f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(backdropBlurRadiusDp = v.roundToInt())) } }
+                    )
+                    LabeledSliderRow(
+                        title = "Card frosted opacity",
+                        subtitle = "Opacity of settings and content cards",
+                        valueLabel = "${blur.cardFrostedOpacityPercent}%",
+                        value = blur.cardFrostedOpacityPercent.toFloat(),
+                        valueRange = 40f..100f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(cardFrostedOpacityPercent = v.roundToInt())) } }
+                    )
+                    LabeledSliderRow(
+                        title = "Top bar & sheet opacity",
+                        subtitle = "Opacity of frosted headers and overlays",
+                        valueLabel = "${blur.menuSheetOpacityPercent}%",
+                        value = blur.menuSheetOpacityPercent.toFloat(),
+                        valueRange = 40f..100f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(menuSheetOpacityPercent = v.roundToInt())) } }
+                    )
+                    LabeledSliderRow(
+                        title = "Top specular sheen",
+                        subtitle = "Subtle light reflection across top edges",
+                        valueLabel = "${blur.topSpecularSheenPercent}%",
+                        value = blur.topSpecularSheenPercent.toFloat(),
+                        valueRange = 0f..30f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(topSpecularSheenPercent = v.roundToInt())) } }
+                    )
+                    LabeledSliderRow(
+                        title = "Border rim opacity",
+                        subtitle = "Crispness of frosted glass outlines",
+                        valueLabel = "${blur.borderRimOpacityPercent}%",
+                        value = blur.borderRimOpacityPercent.toFloat(),
+                        valueRange = 4f..40f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(frostedBlur = it.frostedBlur.copy(borderRimOpacityPercent = v.roundToInt())) } }
+                    )
                 }
             }
         }
     }
 
-    AnisuFrostedTopBar(title = "Frosted blur", onBack = onBack, blurSettings = blur)
+    AnisuFrostedTopBar(title = "Frosted blur", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LayoutSettingsContent(
     settings: AnisuUiRedesignSettings,
+    customize: com.kestrel.domain.model.AppCustomizeSettings,
     currentUiLayoutMode: UiLayoutMode,
     accent: Color,
     onAccent: Color,
     onBack: () -> Unit,
     onSelectUiLayoutMode: (UiLayoutMode) -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onSelectDetailStyle: (DetailPageStyle) -> Unit,
+    onSelectDeviceMode: (AppDeviceMode) -> Unit,
+    onSetHeroHeight: (Int) -> Unit,
+    onToggleDynamicBg: (Boolean) -> Unit,
+    onToggleVerticalEpisodes: (Boolean) -> Unit,
+    onOpenUiEditorStudio: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -903,26 +1452,84 @@ private fun LayoutSettingsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            SettingsSectionLabel("APP UI STYLE (PRESERVES EXISTING UIS)")
+            SettingsSectionLabel("INTERFACE STYLE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("UI Style", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Switch freely between the new Anisu Glass UI and Kestrel's existing UI styles", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         UiLayoutMode.entries.forEach { mode ->
-                            val active = mode == currentUiLayoutMode
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (active) accent else Color.White.copy(alpha = 0.08f))
-                                    .clickable { onSelectUiLayoutMode(mode) }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp)
-                            ) {
-                                Text(
-                                    text = mode.displayName,
-                                    color = if (active) onAccent else Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
+                            AuraChoicePill(
+                                label = if (mode == UiLayoutMode.ANISU_GLASS) "Aura Glass (Default)" else mode.displayName,
+                                selected = currentUiLayoutMode == mode,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onSelectUiLayoutMode(mode) }
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    Text("Device layout mode", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppDeviceMode.entries.forEach { dm ->
+                            AuraChoicePill(
+                                label = dm.displayName,
+                                selected = customize.appDeviceMode == dm,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onSelectDeviceMode(dm) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("DETAILS & HERO CUSTOMIZATION")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsToggleRow(
+                        title = "Light streaming details theme",
+                        subtitle = "Crisp light overview with yellow play pill (turn off for dark details)",
+                        checked = settings.whiteYellowDetailsTheme,
+                        accent = accent,
+                        onCheckedChange = { v -> onUpdate { it.copy(whiteYellowDetailsTheme = v) } }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow(
+                        title = "Dynamic backdrop coloring",
+                        subtitle = "Tint detail & home surfaces from active artwork",
+                        checked = customize.dynamicBackground,
+                        accent = accent,
+                        onCheckedChange = onToggleDynamicBg
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow(
+                        title = "Vertical episode list",
+                        subtitle = "Show episodes in a vertical list instead of horizontal carousel",
+                        checked = customize.verticalEpisodeList,
+                        accent = accent,
+                        onCheckedChange = onToggleVerticalEpisodes
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LabeledSliderRow(
+                            title = "Hero banner height",
+                            subtitle = "Adjust header height across phone home screens",
+                            valueLabel = "${customize.heroHeightDp} dp",
+                            value = customize.heroHeightDp.toFloat(),
+                            valueRange = 420f..680f,
+                            accent = accent,
+                            onValueChange = { v -> onSetHeroHeight(v.roundToInt()) }
+                        )
+                        Text("Detail layout style", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DetailPageStyle.entries.forEach { style ->
+                                AuraChoicePill(
+                                    label = style.displayName,
+                                    selected = customize.detailPageStyle == style,
+                                    accent = accent,
+                                    onAccent = onAccent,
+                                    onClick = { onSelectDetailStyle(style) }
                                 )
                             }
                         }
@@ -932,104 +1539,175 @@ private fun LayoutSettingsContent(
         }
 
         item {
-            SettingsSectionLabel("DETAILS PAGE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Details layout", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Classic is the original page. Streaming has a logo hero, quick actions and tabs", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AnisuDetailsLayoutMode.entries.forEach { mode ->
-                            val active = settings.detailsLayoutMode == mode
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (active) accent else Color.White.copy(alpha = 0.08f))
-                                    .clickable { onUpdate { it.copy(detailsLayoutMode = mode) } }
-                                    .padding(horizontal = 18.dp, vertical = 10.dp)
-                            ) {
-                                Text(mode.displayName, color = if (active) onAccent else Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    SettingsToggleRow(
-                        title = "White & Yellow Streaming Details Theme",
-                        subtitle = "Crisp white details surface with yellow Play CTA button",
-                        checked = settings.whiteYellowDetailsTheme,
-                        accent = accent,
-                        onCheckedChange = { v -> onUpdate { it.copy(whiteYellowDetailsTheme = v) } }
-                    )
-                    SettingsToggleRow(
-                        title = "Vertical hero banner",
-                        subtitle = "Open the details page with the tall cover instead of the wide banner",
-                        checked = settings.verticalHeroBanner,
-                        accent = accent,
-                        onCheckedChange = { v -> onUpdate { it.copy(verticalHeroBanner = v) } }
-                    )
-                    SettingsToggleRow(
-                        title = "Comments under the player",
-                        subtitle = "Show the episode's community discussion below its description in portrait",
-                        checked = settings.commentsUnderPlayer,
-                        accent = accent,
-                        onCheckedChange = { v -> onUpdate { it.copy(commentsUnderPlayer = v) } }
-                    )
-                }
+                SettingsNavRow(
+                    icon = Icons.Outlined.DashboardCustomize,
+                    title = "App UI Editor Studio",
+                    subtitle = "Live resizable header, custom typography & angled posters",
+                    accent = accent,
+                    onClick = onOpenUiEditorStudio
+                )
             }
         }
     }
 
-    AnisuFrostedTopBar(title = "Layout", onBack = onBack, blurSettings = settings.frostedBlur)
+    AnisuFrostedTopBar(title = "Layout & UI Style", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Custom App Logo screen (Extra #3):
+ * Removes all old preset app icons and provides a Gallery photo picker that crops/saves
+ * the custom app logo, pins a real custom-logo launcher icon via ShortcutManagerCompat,
+ * and restarts the app cleanly.
+ */
 @Composable
-private fun AppIconSettingsContent(
+private fun CustomAppLogoSettingsContent(
     settings: AnisuUiRedesignSettings,
     accent: Color,
+    onAccent: Color,
     onBack: () -> Unit,
     onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isApplying by remember { mutableStateOf(false) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isApplying = true
+        scope.launch {
+            val savedResult = withContext(Dispatchers.IO) {
+                saveAndCropCustomLogo(context, uri)
+            }
+            if (savedResult != null) {
+                val (filePath, bitmap) = savedResult
+                onUpdate { it.copy(customAppLogoPath = filePath) }
+                pinCustomLauncherShortcut(context, bitmap)
+                Toast.makeText(
+                    context,
+                    "Custom app logo applied! Restarting Kizaku…",
+                    Toast.LENGTH_LONG
+                ).show()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    restartApplication(context)
+                }, 900L)
+            } else {
+                isApplying = false
+                Toast.makeText(context, "Could not load selected image", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            SettingsSectionLabel("CHOOSE AN ICON")
+            SettingsSectionLabel("CUSTOM LAUNCHER & APP LOGO")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Home screen icon", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Changes the icon on your launcher.", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
-                    Spacer(Modifier.height(14.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF1D222D))
+                            .border(1.5.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(24.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        AnisuAppIconOption.entries.forEach { option ->
-                            val selected = option == settings.selectedAppIcon
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.clickable { onUpdate { it.copy(selectedAppIcon = option) } }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(Color(option.bgStartHex), Color(option.bgEndHex))
-                                            )
-                                        )
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) accent else Color.White.copy(alpha = 0.14f),
-                                            shape = RoundedCornerShape(18.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
+                        val logoPath = settings.customAppLogoPath
+                        if (!logoPath.isNullOrBlank() && File(logoPath).exists()) {
+                            AsyncImage(
+                                model = File(logoPath),
+                                contentDescription = "Custom App Logo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = "K",
+                                color = accent,
+                                fontSize = 42.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (settings.customAppLogoPath != null) "Custom App Logo Active" else "Default Kizaku Logo",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Pick any photo from your gallery. Kizaku will update your app logo, add your custom icon to your launcher, and restart the app.",
+                        color = Color.White.copy(alpha = 0.62f),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(accent)
+                                .clickable(enabled = !isApplying) {
+                                    galleryLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isApplying) {
+                                CircularProgressIndicator(
+                                    color = onAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("K", color = Color(option.fgHex), fontSize = 28.sp, fontWeight = FontWeight.Black)
+                                    Icon(Icons.Rounded.Add, null, tint = onAccent, modifier = Modifier.size(20.dp))
+                                    Text(
+                                        text = "Add Custom App Logo",
+                                        color = onAccent,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                                Spacer(Modifier.height(6.dp))
-                                Text(option.displayName, color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+
+                        if (!settings.customAppLogoPath.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFFF43F5E).copy(alpha = 0.16f))
+                                    .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        runCatching { File(settings.customAppLogoPath).delete() }
+                                        onUpdate { it.copy(customAppLogoPath = null) }
+                                        Toast.makeText(context, "Restored default Kizaku logo", Toast.LENGTH_SHORT).show()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, "Remove custom logo", tint = Color(0xFFF43F5E))
                             }
                         }
                     }
@@ -1038,15 +1716,61 @@ private fun AppIconSettingsContent(
         }
     }
 
-    AnisuFrostedTopBar(title = "App icon", onBack = onBack, blurSettings = settings.frostedBlur)
+    AnisuFrostedTopBar(title = "Custom App Logo", onBack = onBack, blurSettings = settings.frostedBlur)
+}
+
+private fun saveAndCropCustomLogo(context: Context, uri: Uri): Pair<String, Bitmap>? = runCatching {
+    val input = context.contentResolver.openInputStream(uri) ?: return null
+    val raw = input.use { BitmapFactory.decodeStream(it) } ?: return null
+    val side = min(raw.width, raw.height)
+    val xOff = (raw.width - side) / 2
+    val yOff = (raw.height - side) / 2
+    val square = Bitmap.createBitmap(raw, xOff, yOff, side, side)
+    val scaled = Bitmap.createScaledBitmap(square, 256, 256, true)
+    if (square !== raw) square.recycle()
+    if (scaled !== raw) raw.recycle()
+    val outFile = File(context.filesDir, "custom_app_logo.png")
+    FileOutputStream(outFile).use { fos ->
+        scaled.compress(Bitmap.CompressFormat.PNG, 100, fos)
+    }
+    outFile.absolutePath to scaled
+}.getOrNull()
+
+private fun pinCustomLauncherShortcut(context: Context, bitmap: Bitmap) {
+    runCatching {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        } ?: return
+        val shortcut = ShortcutInfoCompat.Builder(context, "kizaku_custom_logo_${System.currentTimeMillis()}")
+            .setShortLabel("Kizaku")
+            .setLongLabel("Kizaku")
+            .setIcon(IconCompat.createWithAdaptiveBitmap(bitmap))
+            .setIntent(launchIntent)
+            .build()
+        ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+    }
+}
+
+private fun restartApplication(context: Context) {
+    runCatching {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        context.startActivity(launchIntent)
+        Runtime.getRuntime().exit(0)
+    }
 }
 
 @Composable
 private fun SubtitlesSettingsContent(
     settings: AnisuUiRedesignSettings,
+    subtitlesOnByDefault: Boolean,
     accent: Color,
     onBack: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onToggleSubtitlesByDefault: (Boolean) -> Unit
 ) {
     val sub = settings.subtitles
     val textSwatches = listOf(0xFFFFFFFFL, 0xFFFEF08AL, 0xFF7DD3FCL, 0xFF4ADE80L, 0xFFF9A8D4L, 0xFFFB923CL)
@@ -1058,79 +1782,87 @@ private fun SubtitlesSettingsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            SettingsSectionLabel("LIVE PREVIEW")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Preview", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(10.dp))
+                SettingsToggleRow(
+                    title = "Enable subtitles by default",
+                    subtitle = "Automatically select matching subtitles when playback starts",
+                    checked = subtitlesOnByDefault,
+                    accent = accent,
+                    onCheckedChange = onToggleSubtitlesByDefault
+                )
+            }
+        }
+        item {
+            SettingsSectionLabel("SUBTITLE STYLING")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(144.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.verticalGradient(listOf(Color(0xFF1E293B), Color(0xFF0F172A)))),
-                        contentAlignment = Alignment.BottomCenter
+                            .background(Color(0xFF0E1117))
+                            .padding(vertical = 22.dp, horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .padding(bottom = (sub.verticalPositionPercent * 1.4f).dp)
-                                .clip(RoundedCornerShape(if (sub.roundedBackground) 8.dp else 0.dp))
+                                .clip(RoundedCornerShape(if (sub.roundedBackground) 10.dp else 0.dp))
                                 .background(Color(sub.backgroundColorHex).copy(alpha = sub.backgroundOpacityPercent / 100f))
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "This is how your subtitles will look",
+                                text = "Preview subtitle line",
                                 color = Color(sub.textColorHex),
-                                fontSize = sub.textSizeSp.coerceIn(12, 24).sp
+                                fontSize = sub.textSizeSp.coerceIn(12, 28).sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
-                }
-            }
-        }
 
-        item {
-            SettingsSectionLabel("TEXT & BACKGROUND")
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Text colour", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Text colour", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         textSwatches.forEach { hex ->
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(hex))
-                                    .border(if (sub.textColorHex == hex) 2.5.dp else 1.dp, Color.White, CircleShape)
-                                    .clickable { onUpdate { it.copy(subtitles = it.subtitles.copy(textColorHex = hex)) } }
-                            )
+                            ColorDot(hex = hex, selected = sub.textColorHex == hex) {
+                                onUpdate { it.copy(subtitles = it.subtitles.copy(textColorHex = hex)) }
+                            }
                         }
                     }
-                    LabeledSliderRow("Text size", "Subtitle text size", "${sub.textSizeSp} sp", sub.textSizeSp.toFloat(), 12f..28f, accent) { v ->
-                        onUpdate { it.copy(subtitles = it.subtitles.copy(textSizeSp = v.toInt())) }
-                    }
-                    LabeledSliderRow("Vertical position", "Distance from bottom of video", "${sub.verticalPositionPercent}%", sub.verticalPositionPercent.toFloat(), 2f..30f, accent) { v ->
-                        onUpdate { it.copy(subtitles = it.subtitles.copy(verticalPositionPercent = v.toInt())) }
-                    }
-                    Text("Background colour", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+
+                    Text("Background colour", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         bgSwatches.forEach { hex ->
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(hex))
-                                    .border(if (sub.backgroundColorHex == hex) 2.5.dp else 1.dp, Color.White, CircleShape)
-                                    .clickable { onUpdate { it.copy(subtitles = it.subtitles.copy(backgroundColorHex = hex)) } }
-                            )
+                            ColorDot(hex = hex, selected = sub.backgroundColorHex == hex) {
+                                onUpdate { it.copy(subtitles = it.subtitles.copy(backgroundColorHex = hex)) }
+                            }
                         }
                     }
-                    LabeledSliderRow("Background opacity", "0% is clear, 100% is solid", "${sub.backgroundOpacityPercent}%", sub.backgroundOpacityPercent.toFloat(), 0f..100f, accent) { v ->
-                        onUpdate { it.copy(subtitles = it.subtitles.copy(backgroundOpacityPercent = v.toInt())) }
-                    }
-                    SettingsToggleRow("Rounded background", "Soft bars behind each line", sub.roundedBackground, accent) { v ->
-                        onUpdate { it.copy(subtitles = it.subtitles.copy(roundedBackground = v)) }
-                    }
+
+                    LabeledSliderRow(
+                        title = "Text size",
+                        subtitle = null,
+                        valueLabel = "${sub.textSizeSp} sp",
+                        value = sub.textSizeSp.toFloat(),
+                        valueRange = 12f..28f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(subtitles = it.subtitles.copy(textSizeSp = v.roundToInt())) } }
+                    )
+                    LabeledSliderRow(
+                        title = "Background opacity",
+                        subtitle = null,
+                        valueLabel = "${sub.backgroundOpacityPercent}%",
+                        value = sub.backgroundOpacityPercent.toFloat(),
+                        valueRange = 0f..100f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(subtitles = it.subtitles.copy(backgroundOpacityPercent = v.roundToInt())) } }
+                    )
+                    SettingsToggleRow(
+                        title = "Rounded subtitle background",
+                        subtitle = "Use soft pill corners behind subtitle captions",
+                        checked = sub.roundedBackground,
+                        accent = accent,
+                        onCheckedChange = { v -> onUpdate { it.copy(subtitles = it.subtitles.copy(roundedBackground = v)) } },
+                        innerPadding = false
+                    )
                 }
             }
         }
@@ -1139,125 +1871,128 @@ private fun SubtitlesSettingsContent(
     AnisuFrostedTopBar(title = "Subtitles", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerAppearanceContent(
     settings: AnisuUiRedesignSettings,
     accent: Color,
     onAccent: Color,
     onBack: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onOpenPlayerCustomizer: () -> Unit
 ) {
-    val p = settings.playerAppearance
+    val pa = settings.playerAppearance
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            SettingsSectionLabel("LIVE PREVIEW")
+            SettingsSectionLabel("PLAYER CONTROLS APPEARANCE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp)
-                        .padding(16.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF1D4ED8).copy(alpha = 0.45f), Color(0xFF0F172A)))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!p.hideNextAndPrevious) Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Seekbar style", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlayerSeekBarStyle.entries.forEach { style ->
+                            AuraChoicePill(
+                                label = style.displayName,
+                                selected = pa.seekBarStyle == style,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onUpdate { it.copy(playerAppearance = it.playerAppearance.copy(seekBarStyle = style)) } }
+                            )
                         }
-                        if (!p.hideNextAndPrevious) Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(28.dp))
                     }
-                    Text("${p.skipDurationSeconds}s", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp))
+
+                    LabeledSliderRow(
+                        title = "Double-tap skip duration",
+                        subtitle = null,
+                        valueLabel = "${pa.skipDurationSeconds}s",
+                        value = pa.skipDurationSeconds.toFloat(),
+                        valueRange = 5f..30f,
+                        accent = accent,
+                        onValueChange = { v -> onUpdate { it.copy(playerAppearance = it.playerAppearance.copy(skipDurationSeconds = v.roundToInt())) } }
+                    )
+
+                    SettingsToggleRow(
+                        title = "Hide next & previous buttons",
+                        subtitle = "Keep the player HUD minimal",
+                        checked = pa.hideNextAndPrevious,
+                        accent = accent,
+                        onCheckedChange = { v -> onUpdate { it.copy(playerAppearance = it.playerAppearance.copy(hideNextAndPrevious = v)) } },
+                        innerPadding = false
+                    )
                 }
             }
         }
-
         item {
-            SettingsSectionLabel("SEEK BAR & CONTROLS")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val next = PlayerSeekBarStyle.entries[(p.seekBarStyle.ordinal + 1) % PlayerSeekBarStyle.entries.size]
-                                onUpdate { it.copy(playerAppearance = it.playerAppearance.copy(seekBarStyle = next)) }
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Seek bar style", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(p.seekBarStyle.displayName, color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Text("Skip duration", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(5, 10, 15).forEach { sec ->
-                            val active = p.skipDurationSeconds == sec
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) accent else Color.White.copy(alpha = 0.08f))
-                                    .clickable { onUpdate { it.copy(playerAppearance = it.playerAppearance.copy(skipDurationSeconds = sec)) } }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text("${sec}s", color = if (active) onAccent else Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    SettingsToggleRow("Hide next and previous", "Remove next/previous episode buttons from player controls", p.hideNextAndPrevious, accent) { v ->
-                        onUpdate { it.copy(playerAppearance = it.playerAppearance.copy(hideNextAndPrevious = v)) }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val next = PlayerOrientationMode.entries[(p.orientationLock.ordinal + 1) % PlayerOrientationMode.entries.size]
-                                onUpdate { it.copy(playerAppearance = it.playerAppearance.copy(orientationLock = next)) }
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Orientation lock", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(p.orientationLock.name.lowercase().replaceFirstChar { it.uppercase() }, color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                SettingsNavRow(
+                    icon = Icons.Outlined.DashboardCustomize,
+                    title = "Player UI Customizer & Icon Studio",
+                    subtitle = "Drag buttons, customize icons, colors & layout",
+                    accent = accent,
+                    onClick = onOpenPlayerCustomizer
+                )
             }
         }
     }
 
-    AnisuFrostedTopBar(title = "Player", onBack = onBack, blurSettings = settings.frostedBlur)
+    AnisuFrostedTopBar(title = "Player Look", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LanguageSettingsContent(
     settings: AnisuUiRedesignSettings,
+    appLanguage: TvAppLanguage,
     accent: Color,
     onAccent: Color,
     onBack: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onSelectAppLanguage: (TvAppLanguage) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp)
+        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             SettingsSectionLabel("TITLE LANGUAGE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     TitleLanguagePreference.entries.forEach { pref ->
-                        val active = settings.titleLanguage == pref
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) accent else Color.White.copy(alpha = 0.08f))
-                                .clickable { onUpdate { it.copy(titleLanguage = pref) } }
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Text(pref.displayName, color = if (active) onAccent else Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        AuraChoicePill(
+                            label = pref.displayName,
+                            selected = settings.titleLanguage == pref,
+                            accent = accent,
+                            onAccent = onAccent,
+                            onClick = { onUpdate { it.copy(titleLanguage = pref) } }
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            SettingsSectionLabel("APP DISPLAY LANGUAGE")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                FlowRow(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TvAppLanguage.entries.forEach { lang ->
+                        AuraChoicePill(
+                            label = lang.displayName,
+                            selected = appLanguage == lang,
+                            accent = accent,
+                            onAccent = onAccent,
+                            onClick = { onSelectAppLanguage(lang) }
+                        )
                     }
                 }
             }
@@ -1270,166 +2005,323 @@ private fun LanguageSettingsContent(
 @Composable
 private fun HomeLayoutSettingsContent(
     settings: AnisuUiRedesignSettings,
+    customize: com.kestrel.domain.model.AppCustomizeSettings,
     accent: Color,
     onBack: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    onToggleStreamingServices: (Boolean) -> Unit,
+    onToggleProviderButton: (Boolean) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp)
+        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(
-                text = "Choose which rows appear on Home. Reorder to customize your feed.",
-                color = Color.White.copy(alpha = 0.62f),
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-        }
-        itemsIndexed(settings.homeRows, key = { _, item -> item.id }) { idx, row ->
-            AnisuFrostedCard(
-                blurSettings = settings.frostedBlur,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("${idx + 1}", color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp, modifier = Modifier.width(24.dp))
-                    Text(row.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    IconButton(
-                        enabled = idx > 0,
-                        onClick = {
-                            onUpdate { s ->
-                                val list = s.homeRows.toMutableList()
-                                val tmp = list[idx - 1]
-                                list[idx - 1] = list[idx]
-                                list[idx] = tmp
-                                s.copy(homeRows = list)
-                            }
-                        }
-                    ) { Icon(Icons.Rounded.ArrowUpward, "Move up", tint = Color.White.copy(alpha = if (idx > 0) 0.8f else 0.25f)) }
-                    IconButton(
-                        enabled = idx < settings.homeRows.lastIndex,
-                        onClick = {
-                            onUpdate { s ->
-                                val list = s.homeRows.toMutableList()
-                                val tmp = list[idx + 1]
-                                list[idx + 1] = list[idx]
-                                list[idx] = tmp
-                                s.copy(homeRows = list)
-                            }
-                        }
-                    ) { Icon(Icons.Rounded.ArrowDownward, "Move down", tint = Color.White.copy(alpha = if (idx < settings.homeRows.lastIndex) 0.8f else 0.25f)) }
-                    Switch(
-                        checked = row.enabled,
-                        onCheckedChange = { checked ->
-                            onUpdate { s ->
-                                s.copy(homeRows = s.homeRows.mapIndexed { i, r -> if (i == idx) r.copy(enabled = checked) else r })
-                            }
-                        },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = accent)
+            SettingsSectionLabel("HOME CONTROLS")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsToggleRow(
+                        title = "Show provider switcher",
+                        subtitle = "Quick provider selector next to the notification bell",
+                        checked = customize.showProviderButton,
+                        accent = accent,
+                        onCheckedChange = onToggleProviderButton
                     )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow(
+                        title = "Show streaming service filters",
+                        subtitle = "Include Netflix, Apple TV+, Prime & Anime category rows",
+                        checked = customize.showStreamingServices,
+                        accent = accent,
+                        onCheckedChange = onToggleStreamingServices
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("CATALOG ROWS ORDER & VISIBILITY")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    settings.homeRows.forEachIndexed { idx, row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        onUpdate {
+                                            val list = it.homeRows.toMutableList()
+                                            val item = list.removeAt(idx)
+                                            list.add(idx - 1, item)
+                                            it.copy(homeRows = list)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = Color.White.copy(alpha = if (idx > 0) 0.8f else 0.25f))
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < settings.homeRows.lastIndex) {
+                                        onUpdate {
+                                            val list = it.homeRows.toMutableList()
+                                            val item = list.removeAt(idx)
+                                            list.add(idx + 1, item)
+                                            it.copy(homeRows = list)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = Color.White.copy(alpha = if (idx < settings.homeRows.lastIndex) 0.8f else 0.25f))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = row.title,
+                                color = Color.White,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AuraToggleSwitch(
+                                checked = row.enabled,
+                                accent = accent,
+                                onCheckedChange = { checked ->
+                                    onUpdate {
+                                        it.copy(
+                                            homeRows = it.homeRows.mapIndexed { i, r ->
+                                                if (i == idx) r.copy(enabled = checked) else r
+                                            }
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        if (idx < settings.homeRows.lastIndex) {
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                        }
+                    }
                 }
             }
         }
     }
 
-    AnisuFrostedTopBar(
-        title = "Home layout",
-        onBack = onBack,
-        blurSettings = settings.frostedBlur,
-        trailing = {
-            Text(
-                text = "Reset",
-                color = accent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clickable { onUpdate { it.copy(homeRows = DefaultAnisuHomeRows) } }
-                    .padding(horizontal = 10.dp)
-            )
-        }
-    )
+    AnisuFrostedTopBar(title = "Home layout", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlaybackSettingsContent(
     settings: AnisuUiRedesignSettings,
+    settingsState: SettingsUiState,
+    playerCustomization: com.kestrel.domain.model.PlayerCustomizationSettings,
     accent: Color,
     onAccent: Color,
     onBack: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
+    settingsViewModel: SettingsViewModel,
+    onOpenPlayerCustomizer: () -> Unit,
+    onOpenServerSearch: () -> Unit,
+    onOpenWatchParty: () -> Unit
 ) {
     val pb = settings.playback
+    val custom = settingsState.appCustomize
+    val srv = settingsState.settings
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
+            SettingsSectionLabel("PLAYER STUDIO & ROOMS")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.DashboardCustomize,
+                        title = "Player UI Customizer",
+                        subtitle = "Customize overlay buttons, icons & layout",
+                        accent = accent,
+                        onClick = onOpenPlayerCustomizer
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Storage,
+                        title = "Server Search & Timeouts",
+                        subtitle = if (srv.searchAllInstalled) "Searching all active extensions" else "Origin provider priority",
+                        accent = accent,
+                        onClick = onOpenServerSearch
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Group,
+                        title = "Watch Party",
+                        subtitle = "Watch together in real-time with synced playback & chat",
+                        accent = accent,
+                        onClick = onOpenWatchParty
+                    )
+                }
+            }
+        }
+
+        item {
             SettingsSectionLabel("STARTING PLAYBACK")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    SettingsToggleRow("Auto source", "Skip the source list and start playing using quality & language priority", pb.autoSource, accent) { v ->
+                    SettingsToggleRow("Auto source", "Skip source list and start using quality priority", pb.autoSource, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(autoSource = v)) }
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    SettingsToggleRow("Faster start", "Open best sources in parallel and play whichever answers first", pb.fasterStart, accent) { v ->
+                    SettingsToggleRow("Faster start", "Resolve best sources in parallel and play fastest", pb.fasterStart, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(fasterStart = v)) }
                     }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Always show server list", "Show all resolved mirrors before playback", srv.alwaysShowServerList, accent) { v ->
+                        settingsViewModel.setAlwaysShowServerList(v)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Ask where to play", "Prompt internal player vs external player", srv.askWhereToPlay, accent) { v ->
+                        settingsViewModel.setAskWhereToPlay(v)
+                    }
                 }
             }
         }
+
         item {
-            SettingsSectionLabel("PREFERRED STREAM")
+            SettingsSectionLabel("QUALITY, SPEED & AUDIO")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Preferred quality", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Default quality", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Any", "1080p", "720p", "480p", "360p").forEach { q ->
-                            val active = pb.preferredQuality == q
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) accent else Color.White.copy(alpha = 0.08f))
-                                    .clickable { onUpdate { it.copy(playback = it.playback.copy(preferredQuality = q)) } }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) { Text(q, color = if (active) onAccent else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        DefaultPlaybackQuality.entries.forEach { q ->
+                            AuraChoicePill(
+                                label = q.displayName,
+                                selected = playerCustomization.defaultPlaybackQuality == q,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = {
+                                    settingsViewModel.setDefaultPlaybackQuality(q)
+                                    onUpdate { it.copy(playback = it.playback.copy(preferredQuality = q.displayName)) }
+                                }
+                            )
                         }
                     }
-                    Text("Preferred language", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Sub", "Dub").forEach { lang ->
-                            val active = pb.preferredLanguage == lang
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) accent else Color.White.copy(alpha = 0.08f))
-                                    .clickable { onUpdate { it.copy(playback = it.playback.copy(preferredLanguage = lang)) } }
-                                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                            ) { Text(lang, color = if (active) onAccent else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+
+                    Text("Default playback speed", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+                            AuraChoicePill(
+                                label = "${spd}x",
+                                selected = settingsState.defaultPlaybackSpeed == spd,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { settingsViewModel.setDefaultPlaybackSpeed(spd) }
+                            )
+                        }
+                    }
+
+                    Text("Player orientation", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlayerOrientationMode.entries.forEach { orient ->
+                            AuraChoicePill(
+                                label = orient.displayName,
+                                selected = settingsState.playerOrientationMode == orient,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { settingsViewModel.setPlayerOrientationMode(orient) }
+                            )
+                        }
+                    }
+
+                    Text("Preferred audio language", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PreferredAudioLanguage.entries.take(8).forEach { lang ->
+                            AuraChoicePill(
+                                label = lang.displayName,
+                                selected = playerCustomization.defaultAudioLanguage == lang,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { settingsViewModel.setDefaultAudioLanguage(lang) }
+                            )
                         }
                     }
                 }
             }
         }
+
         item {
-            SettingsSectionLabel("GESTURES, DOWNLOADS & PRIVACY")
+            SettingsSectionLabel("CONTROLS, AUTOMATION & DECODER")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    SettingsToggleRow("Swipe to seek", "Swipe across video to scrub forward or back", pb.swipeToSeek, accent) { v ->
-                        onUpdate { it.copy(playback = it.playback.copy(swipeToSeek = v)) }
+                    SettingsToggleRow("Volume booster", "Allow boosting audio beyond 100%", playerCustomization.volumeBoosterEnabled, accent) { v ->
+                        settingsViewModel.setVolumeBoosterEnabled(v)
                     }
-                    SettingsToggleRow("Swipe controls", "Left half for brightness, right half for volume", pb.swipeControls, accent) { v ->
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Subtitles on by default", "Enable subtitle tracks automatically", playerCustomization.subtitlesOnByDefault, accent) { v ->
+                        settingsViewModel.setSubtitlesOnByDefault(v)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Auto-play next episode", "Automatically start the next episode at credits", custom.tvAutoPlayNextEpisode, accent) { v ->
+                        settingsViewModel.setTvAutoPlayNextEpisode(v)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Skip intro button", "Display quick skip button during intros", custom.tvSkipIntroButton, accent) { v ->
+                        settingsViewModel.setTvSkipIntroButton(v)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Auto-skip intro", "Automatically jump past opening themes", custom.tvAutoSkipIntro, accent) { v ->
+                        settingsViewModel.setTvAutoSkipIntro(v)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Swipe controls", "Left half brightness, right half volume", pb.swipeControls, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(swipeControls = v)) }
                     }
-                    SettingsToggleRow("Wi-Fi only downloads", "Wait for Wi-Fi and never use mobile data", pb.downloadsWifiOnly, accent) { v ->
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Swipe to seek", "Drag horizontally across video to scrub", pb.swipeToSeek, accent) { v ->
+                        onUpdate { it.copy(playback = it.playback.copy(swipeToSeek = v)) }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Picture-in-Picture", "Continue watching in a floating window", pb.pictureInPictureEnabled, accent) { v ->
+                        onUpdate { it.copy(playback = it.playback.copy(pictureInPictureEnabled = v)) }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Tunnelled playback", "Hardware-assisted low-latency audio/video sync", custom.tvTunnelledPlayback, accent) { v ->
+                        settingsViewModel.setTvTunnelledPlayback(v)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Decoder priority", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TvDecoderPriority.entries.forEach { dec ->
+                                AuraChoicePill(
+                                    label = dec.displayName,
+                                    selected = custom.tvDecoderPriority == dec,
+                                    accent = accent,
+                                    onAccent = onAccent,
+                                    onClick = { settingsViewModel.setTvDecoderPriority(dec) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("DOWNLOADS & PRIVACY")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsToggleRow("Wi-Fi only downloads", "Never consume mobile data for episode downloads", pb.downloadsWifiOnly, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(downloadsWifiOnly = v)) }
                     }
-                    SettingsToggleRow("Incognito mode", "What you watch is not saved or synced", pb.incognitoMode, accent) { v ->
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Incognito mode", "Do not record watch history or sync progress", pb.incognitoMode, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(incognitoMode = v)) }
                     }
                 }
@@ -1437,60 +2329,360 @@ private fun PlaybackSettingsContent(
         }
     }
 
-    AnisuFrostedTopBar(title = "Playback", onBack = onBack, blurSettings = settings.frostedBlur)
+    AnisuFrostedTopBar(title = "Playback & Player", onBack = onBack, blurSettings = settings.frostedBlur)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UpdatesSettingsContent(
+private fun ServerSearchSettingsContent(
     settings: AnisuUiRedesignSettings,
-    appVersionName: String,
+    settingsState: SettingsUiState,
     accent: Color,
+    onAccent: Color,
     onBack: () -> Unit,
-    onCheckNow: () -> Unit,
-    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+    settingsViewModel: SettingsViewModel
 ) {
-    val sys = settings.systemAndBackup
+    val srv = settingsState.settings
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
+            SettingsSectionLabel("MULTI-SERVER RESOLUTION")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onCheckNow).padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("System update", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                        Text("Check now", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    SettingsToggleRow(
+                        title = "Search all installed extensions",
+                        subtitle = "Query all active providers in parallel when resolving streams",
+                        checked = srv.searchAllInstalled,
+                        accent = accent,
+                        onCheckedChange = settingsViewModel::setSearchAllInstalled
+                    )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("App version", color = Color.White, fontSize = 15.5.sp)
-                        Text(appVersionName, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
-                    }
-                }
-            }
-        }
-        item {
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SettingsToggleRow("Automatic update check", "Automatically check for updates", sys.automaticUpdateCheck, accent) { v ->
-                        onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(automaticUpdateCheck = v)) }
-                    }
-                    SettingsToggleRow("Nightly updates", "Receive early nightly builds", sys.nightlyUpdates, accent) { v ->
-                        onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(nightlyUpdates = v)) }
+                    SettingsToggleRow(
+                        title = "Use same timeout for all providers",
+                        subtitle = "Apply one global timeout limit across extensions",
+                        checked = srv.sameSearchTimeForAll,
+                        accent = accent,
+                        onCheckedChange = settingsViewModel::setSameSearchTimeForAll
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LabeledSliderRow(
+                            title = "Global search timeout",
+                            subtitle = "Wait limit per provider while resolving streams",
+                            valueLabel = "${srv.globalSearchTimeoutSec}s",
+                            value = srv.globalSearchTimeoutSec.toFloat(),
+                            valueRange = 5f..45f,
+                            accent = accent,
+                            onValueChange = { v -> settingsViewModel.setGlobalSearchTimeoutSec(v.roundToInt()) }
+                        )
+                        Text("Start mode", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlaybackStartMode.entries.forEach { mode ->
+                                AuraChoicePill(
+                                    label = mode.displayName,
+                                    selected = srv.playbackStartMode == mode,
+                                    accent = accent,
+                                    onAccent = onAccent,
+                                    onClick = { settingsViewModel.setPlaybackStartMode(mode) }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    AnisuFrostedTopBar(title = "Updates", onBack = onBack, blurSettings = settings.frostedBlur)
+    AnisuFrostedTopBar(title = "Server Search", onBack = onBack, blurSettings = settings.frostedBlur)
+}
+
+/**
+ * Live GitHub Updates Dashboard (Extra #4):
+ * - Displays Total Download count, Stars, Current vs Latest version & Check Update CTA
+ * - Displays Structured Release Changelog (Added / Fixed / Changed) + per-release downloads
+ * - Displays Full Recent GitHub Commit History from error-898-15/Kestrel
+ */
+@Composable
+private fun UpdatesSettingsContent(
+    settings: AnisuUiRedesignSettings,
+    appVersionName: String,
+    overview: AppUpdatesOverview?,
+    isLoadingOverview: Boolean,
+    accent: Color,
+    onAccent: Color,
+    onBack: () -> Unit,
+    onCheckNow: () -> Unit,
+    onRefreshOverview: () -> Unit,
+    onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
+) {
+    val sys = settings.systemAndBackup
+    val numFmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
+
+    LaunchedEffect(Unit) {
+        if (overview == null && !isLoadingOverview) {
+            onRefreshOverview()
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // 1. Live Release & Download Stats Card
+        item {
+            SettingsSectionLabel("RELEASE & DOWNLOAD STATS")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Kizaku $appVersionName", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = overview?.latestVersion?.takeIf { it.isNotBlank() }?.let { "Latest on GitHub: $it" }
+                                    ?: "error-898-15/Kestrel",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 13.sp
+                            )
+                        }
+                        IconButton(onClick = onRefreshOverview) {
+                            Icon(Icons.Outlined.Refresh, "Refresh GitHub stats", tint = accent)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatBadgeBox(
+                            icon = Icons.Outlined.Download,
+                            value = if (overview != null) numFmt.format(overview.totalDownloads) else "—",
+                            label = "Downloads",
+                            accent = accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatBadgeBox(
+                            icon = Icons.Outlined.History,
+                            value = if (overview != null) "${overview.commits.size}" else "—",
+                            label = "Commits",
+                            accent = accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatBadgeBox(
+                            icon = Icons.Outlined.Star,
+                            value = if (overview != null) numFmt.format(overview.repoStars) else "—",
+                            label = "Stars",
+                            accent = accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(accent)
+                            .clickable(onClick = onCheckNow),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Check for APK Update", color = onAccent, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // 2. Update Preferences
+        item {
+            SettingsSectionLabel("UPDATE CHANNEL")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsToggleRow("Automatic check", "Check GitHub releases automatically on launch", sys.automaticUpdateCheck, accent) { v ->
+                        onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(automaticUpdateCheck = v)) }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Nightly updates", "Include pre-release and beta builds", sys.nightlyUpdates, accent) { v ->
+                        onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(nightlyUpdates = v)) }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsToggleRow("Update notifications", "Notify when a new Kizaku APK is published", sys.updateNotificationsEnabled, accent) { v ->
+                        onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(updateNotificationsEnabled = v)) }
+                    }
+                }
+            }
+        }
+
+        // 3. Loading indicator
+        if (isLoadingOverview && overview == null) {
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
+                }
+            }
+        }
+
+        // 4. Structured Changelog (Added / Fixed / Changed + per-release downloads)
+        if (overview != null && overview.releases.isNotEmpty()) {
+            item { SettingsSectionLabel("CHANGELOG (ADDED & FIXED)") }
+            items(overview.releases.take(6), key = { it.tagName }) { rel ->
+                AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(rel.title, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                Text("${rel.tagName} · ${rel.publishedAt}", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.16f))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "${numFmt.format(rel.downloadCount)} dl",
+                                    color = accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (rel.addedNotes.isNotEmpty()) {
+                            ChangelogGroup(label = "ADDED", badgeColor = Color(0xFF22C55E), lines = rel.addedNotes)
+                        }
+                        if (rel.fixedNotes.isNotEmpty()) {
+                            ChangelogGroup(label = "FIXED", badgeColor = Color(0xFF38BDF8), lines = rel.fixedNotes)
+                        }
+                        if (rel.changedNotes.isNotEmpty()) {
+                            ChangelogGroup(label = "CHANGED", badgeColor = Color(0xFFF59E0B), lines = rel.changedNotes)
+                        }
+                        if (rel.addedNotes.isEmpty() && rel.fixedNotes.isEmpty() && rel.changedNotes.isEmpty() && rel.rawBody.isNotBlank()) {
+                            Text(
+                                text = rel.rawBody.take(360),
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Recent GitHub Commits
+        if (overview != null && overview.commits.isNotEmpty()) {
+            item { SettingsSectionLabel("RECENT COMMITS (error-898-15/Kestrel)") }
+            item {
+                AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        overview.commits.forEachIndexed { idx, commit ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(accent.copy(alpha = 0.16f))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = commit.sha,
+                                        color = accent,
+                                        fontSize = 11.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = commit.message,
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "${commit.author} · ${commit.dateLabel}",
+                                        color = Color.White.copy(alpha = 0.52f),
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                            if (idx < overview.commits.lastIndex) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AnisuFrostedTopBar(title = "Updates & Commits", onBack = onBack, blurSettings = settings.frostedBlur)
+}
+
+@Composable
+private fun StatBadgeBox(
+    icon: ImageVector,
+    value: String,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+        Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        Text(label, color = Color.White.copy(alpha = 0.56f), fontSize = 11.5.sp)
+    }
+}
+
+@Composable
+private fun ChangelogGroup(label: String, badgeColor: Color, lines: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(badgeColor.copy(alpha = 0.16f))
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(label, color = badgeColor, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+        }
+        lines.forEach { note ->
+            Text(
+                text = "• $note",
+                color = Color.White.copy(alpha = 0.84f),
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+        }
+    }
 }
 
 @Composable
@@ -1500,29 +2692,22 @@ private fun SystemDiagnosticsContent(
     onBack: () -> Unit,
     onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
 ) {
+    val sys = settings.systemAndBackup
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
+            SettingsSectionLabel("DIAGNOSTICS")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Private by design", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Kestrel keeps a local diagnostic log on this device only. Nothing is uploaded automatically; logs older than 7 days are pruned.",
-                        color = Color.White.copy(alpha = 0.64f),
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
-                }
-            }
-        }
-        item {
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                SettingsToggleRow("Keep logs", "Entries older than 7 days are deleted", settings.systemAndBackup.keepLocalLogs, accent) { v ->
-                    onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(keepLocalLogs = v)) }
-                }
+                SettingsToggleRow(
+                    title = "Keep local logs",
+                    subtitle = "Save diagnostic logs on this device to help debug stream failures",
+                    checked = sys.keepLocalLogs,
+                    accent = accent,
+                    onCheckedChange = { v -> onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(keepLocalLogs = v)) } }
+                )
             }
         }
     }
@@ -1541,48 +2726,59 @@ private fun BackupSettingsContent(
     onClearCache: () -> Unit,
     onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit
 ) {
+    val sys = settings.systemAndBackup
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
+            SettingsSectionLabel("DATA & CACHE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                SettingsToggleRow("Auto Backup", "Daily copy, last 3 kept locally", settings.systemAndBackup.autoBackupEnabled, accent) { v ->
-                    onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(autoBackupEnabled = v)) }
-                }
-            }
-        }
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                        .clickable(onClick = onCreateBackup),
-                    contentAlignment = Alignment.Center
-                ) { Text("Create backup", color = onAccent, fontWeight = FontWeight.SemiBold) }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                        .clickable(onClick = onRestoreBackup),
-                    contentAlignment = Alignment.Center
-                ) { Text("Restore backup", color = Color.White, fontWeight = FontWeight.SemiBold) }
-            }
-        }
-        item {
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onClearCache).padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Clear metadata & details cache", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsToggleRow(
+                        title = "Auto backup",
+                        subtitle = "Last backup: ${sys.lastBackupLabel}",
+                        checked = sys.autoBackupEnabled,
+                        accent = accent,
+                        onCheckedChange = { v -> onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(autoBackupEnabled = v)) } },
+                        innerPadding = false
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accent)
+                                .clickable(onClick = onCreateBackup),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Create backup", color = onAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.09f))
+                                .clickable(onClick = onRestoreBackup),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Restore", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFF43F5E).copy(alpha = 0.16f))
+                            .clickable(onClick = onClearCache),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Clear image & details cache", color = Color(0xFFF43F5E), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    }
                 }
             }
         }
@@ -1654,10 +2850,14 @@ private fun SettingsToggleRow(
     subtitle: String,
     checked: Boolean,
     accent: Color,
+    innerPadding: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(if (innerPadding) 16.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1665,12 +2865,57 @@ private fun SettingsToggleRow(
             Text(subtitle, color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp, lineHeight = 16.sp)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(
+        AuraToggleSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = accent)
+            accent = accent
         )
     }
+}
+
+@Composable
+private fun AuraChoicePill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onAccent: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accent else Color.White.copy(alpha = 0.08f))
+            .border(
+                width = 1.dp,
+                color = if (selected) accent else Color.White.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) onAccent else Color.White.copy(alpha = 0.88f),
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun ColorDot(hex: Long, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(Color(hex))
+            .border(
+                width = if (selected) 2.5.dp else 1.dp,
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick)
+    )
 }
 
 @Composable

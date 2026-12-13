@@ -178,6 +178,7 @@ class MainActivity : com.hikari.app.MainActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val pendingTarget by deepLinkTargetState
                     KestrelAppShell(
+                        initialCustomize = initialCustomize,
                         pendingNavTarget = pendingTarget,
                         onConsumeNavTarget = { deepLinkTargetState.value = null }
                     )

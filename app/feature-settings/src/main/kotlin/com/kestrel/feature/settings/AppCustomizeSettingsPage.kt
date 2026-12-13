@@ -378,7 +378,7 @@ internal fun AppCustomizePage(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Anisu Glass (New)",
+                        text = "Aura Glass (Default)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = inkPrimary

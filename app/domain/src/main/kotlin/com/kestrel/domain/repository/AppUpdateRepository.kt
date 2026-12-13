@@ -4,6 +4,7 @@ package com.kestrel.domain.repository
 import android.content.Intent
 import com.kestrel.domain.model.AppReleaseInfo
 import com.kestrel.domain.model.AppUpdateDownloadState
+import com.kestrel.domain.model.AppUpdatesOverview
 import kotlinx.coroutines.flow.StateFlow
 
 interface AppUpdateRepository {
@@ -17,4 +18,5 @@ interface AppUpdateRepository {
     fun createInstallPermissionIntent(): Intent
     suspend fun dismissUpdateForVersion(versionName: String)
     fun resetStatus()
+    suspend fun fetchRepoUpdatesOverview(): Result<AppUpdatesOverview>
 }

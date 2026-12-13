@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -44,7 +43,18 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -123,6 +133,7 @@ fun AnisuStreamingDetailsScreen(
     onOpenWeb: () -> Unit,
     onOpenTrailer: (TrailerInfo) -> Unit,
     onSubmitUserRating: (Int) -> Unit,
+    onPostComment: (String) -> Unit = {},
     onOpenRelated: (String, String) -> Unit,
     onOpenRecommendation: (MediaSummary) -> Unit,
     modifier: Modifier = Modifier
@@ -140,6 +151,8 @@ fun AnisuStreamingDetailsScreen(
     var showSpoilerTags by remember { mutableStateOf(false) }
     var showAllTags by remember { mutableStateOf(false) }
     var showListDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var commentDraft by remember { mutableStateOf("") }
     var showRatingDialog by remember { mutableStateOf(false) }
     var userStars by remember { mutableIntStateOf(5) }
 
@@ -210,19 +223,67 @@ fun AnisuStreamingDetailsScreen(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.86f))
-                            .clickable { showListDialog = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "More options",
-                            tint = Color(0xFF141414)
-                        )
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.86f))
+                                .clickable { showMoreMenu = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More options",
+                                tint = Color(0xFF141414)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            containerColor = if (isLight) Color.White else Color(0xFF1B1F2A)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Open in Web Browser", color = textPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Public, null, tint = textPrimary, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenWeb()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isNotified) "Disable Episode Alerts" else "Notify New Episodes",
+                                        color = textPrimary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
+                                        null,
+                                        tint = if (isNotified) Color(0xFFD97706) else textPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleNotify()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share", color = textPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Share, null, tint = textPrimary, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onShare()
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -341,14 +402,6 @@ fun AnisuStreamingDetailsScreen(
                         iconTint = textPrimary,
                         onClick = onDownload
                     )
-
-                    CircleOutlineButton(
-                        icon = if (savedBucket != null) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = "Bookmark",
-                        borderColor = cardBorder,
-                        iconTint = if (savedBucket != null) StreamingYellowCta else textPrimary,
-                        onClick = { showListDialog = true }
-                    )
                 }
 
                 Spacer(Modifier.height(20.dp))
@@ -360,7 +413,7 @@ fun AnisuStreamingDetailsScreen(
                 ) {
                     QuickCircleAction(
                         icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        label = "Favourite",
+                        label = if (isFavorite) "Saved" else "Save",
                         iconTint = if (isFavorite) Color(0xFFE11D48) else textPrimary,
                         borderColor = cardBorder,
                         labelColor = textPrimary,
@@ -697,7 +750,21 @@ fun AnisuStreamingDetailsScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(12.dp))
-                    buckets.forEach { bucket ->
+                    var ratingsRevealed by remember(details.id, buckets) { mutableStateOf(false) }
+                    LaunchedEffect(details.id, buckets) {
+                        delay(80L)
+                        ratingsRevealed = true
+                    }
+                    buckets.forEachIndexed { idx, bucket ->
+                        val targetFraction = if (ratingsRevealed) (bucket.percent.coerceIn(2, 100) / 100f) else 0.02f
+                        val animatedFraction by animateFloatAsState(
+                            targetValue = targetFraction,
+                            animationSpec = spring(
+                                dampingRatio = 0.76f,
+                                stiffness = (Spring.StiffnessLow * (1f + idx * 0.08f))
+                            ),
+                            label = "rating_bar_${bucket.stars}"
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -725,14 +792,14 @@ fun AnisuStreamingDetailsScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth((bucket.percent.coerceIn(2, 100) / 100f))
+                                        .fillMaxWidth(animatedFraction)
                                         .height(8.dp)
                                         .clip(CircleShape)
                                         .background(accentBar)
                                 )
                             }
                             Text(
-                                text = "${bucket.percent}%",
+                                text = "${(animatedFraction * 100f).toInt().coerceIn(0, bucket.percent)}%",
                                 color = textSecondary,
                                 fontSize = 13.sp,
                                 modifier = Modifier.width(38.dp),
@@ -915,15 +982,37 @@ fun AnisuStreamingDetailsScreen(
                                     modifier = Modifier.width(88.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    AsyncImage(
-                                        model = actor.imageUrl,
-                                        contentDescription = actor.name,
-                                        contentScale = ContentScale.Crop,
+                                    val initials = (actor.role?.takeIf { it.isNotBlank() } ?: actor.name)
+                                        .split(" ")
+                                        .take(2)
+                                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                                        .joinToString("")
+                                        .ifBlank { "?" }
+                                    val fallbackTint = Color(
+                                        listOf(0xFF334155L, 0xFF3F3F46L, 0xFF312E81L, 0xFF4C1D95L, 0xFF1E3A5FL)[abs(actor.name.hashCode()) % 5]
+                                    )
+                                    Box(
                                         modifier = Modifier
                                             .size(82.dp)
                                             .clip(CircleShape)
-                                            .background(surface)
-                                    )
+                                            .background(fallbackTint),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = initials,
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (!actor.imageUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = actor.imageUrl,
+                                                contentDescription = actor.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
                                     Spacer(Modifier.height(6.dp))
                                     Text(
                                         text = actor.role?.takeIf { it.isNotBlank() } ?: actor.name,
@@ -969,15 +1058,37 @@ fun AnisuStreamingDetailsScreen(
                                     modifier = Modifier.width(96.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    AsyncImage(
-                                        model = member.imageUrl,
-                                        contentDescription = member.name,
-                                        contentScale = ContentScale.Crop,
+                                    val staffInitials = member.name
+                                        .split(" ")
+                                        .take(2)
+                                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                                        .joinToString("")
+                                        .ifBlank { "?" }
+                                    val staffTint = Color(
+                                        listOf(0xFF1E293BL, 0xFF27272AL, 0xFF3B1D5AL, 0xFF172554L, 0xFF1F2937L)[abs(member.name.hashCode()) % 5]
+                                    )
+                                    Box(
                                         modifier = Modifier
                                             .size(92.dp)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(surface)
-                                    )
+                                            .background(staffTint),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = staffInitials,
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (!member.imageUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = member.imageUrl,
+                                                contentDescription = member.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
                                     Spacer(Modifier.height(6.dp))
                                     Text(
                                         text = member.name,
@@ -1179,6 +1290,69 @@ fun AnisuStreamingDetailsScreen(
 
         // TAB 2: COMMENTS
         if (selectedTab == 2) {
+            item(key = "comment_composer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = commentDraft,
+                        onValueChange = { commentDraft = it },
+                        placeholder = { Text("Write a comment...", color = textSecondary, fontSize = 13.5.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = textPrimary,
+                            unfocusedTextColor = textPrimary,
+                            focusedBorderColor = StreamingYellowCta,
+                            unfocusedBorderColor = cardBorder,
+                            focusedContainerColor = surface,
+                            unfocusedContainerColor = surface
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(StreamingYellowCta)
+                            .clickable {
+                                if (commentDraft.isNotBlank()) {
+                                    onPostComment(commentDraft.trim())
+                                    commentDraft = ""
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Post comment",
+                            tint = StreamingYellowOnCta,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            if (comments.isEmpty()) {
+                item(key = "comments_empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No community reviews loaded yet. Be the first to leave a comment above!",
+                            color = textSecondary,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
             items(comments, key = { it.id }) { c ->
                 Column(
                     modifier = Modifier

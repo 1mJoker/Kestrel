@@ -13,6 +13,9 @@ import com.kestrel.core.di.IoDispatcher
 import com.kestrel.data.preferences.AppPreferences
 import com.kestrel.domain.model.AppReleaseInfo
 import com.kestrel.domain.model.AppUpdateDownloadState
+import com.kestrel.domain.model.AppUpdatesOverview
+import com.kestrel.domain.model.RepoCommitItem
+import com.kestrel.domain.model.RepoReleaseSummary
 import com.kestrel.domain.repository.AppUpdateRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -407,11 +410,136 @@ class AppUpdateManagerImpl @Inject constructor(
     private fun jLong(o: JsonObject, key: String): Long? = jStr(o, key)?.toLongOrNull()
     private fun jBool(o: JsonObject, key: String): Boolean? = jStr(o, key)?.toBooleanStrictOrNull()
 
+    override suspend fun fetchRepoUpdatesOverview(): Result<AppUpdatesOverview> =
+        withContext(ioDispatcher) {
+            runCatching {
+                val repoObj = fetchJsonElement(GITHUB_REPO_URL) as? JsonObject
+                val stars = repoObj?.let { jLong(it, "stargazers_count")?.toInt() } ?: 0
+                val forks = repoObj?.let { jLong(it, "forks_count")?.toInt() } ?: 0
+
+                val commitsArr = fetchJsonElement(GITHUB_COMMITS_URL) as? JsonArray ?: JsonArray(emptyList())
+                val commits = commitsArr.mapNotNull { el ->
+                    val obj = el as? JsonObject ?: return@mapNotNull null
+                    val sha = jStr(obj, "sha")?.take(7) ?: return@mapNotNull null
+                    val commitObj = obj["commit"] as? JsonObject
+                    val rawMsg = commitObj?.let { jStr(it, "message") }?.lineSequence()?.firstOrNull()?.trim()
+                        ?: "Update"
+                    val authorObj = commitObj?.get("author") as? JsonObject
+                    val author = authorObj?.let { jStr(it, "name") } ?: "error-898-15"
+                    val date = authorObj?.let { jStr(it, "date") }?.take(10) ?: ""
+                    RepoCommitItem(
+                        sha = sha,
+                        message = rawMsg,
+                        author = author,
+                        dateLabel = date
+                    )
+                }
+
+                val releasesArr = fetchJsonElement(GITHUB_ALL_RELEASES_URL) as? JsonArray ?: JsonArray(emptyList())
+                var totalDownloads = 0L
+                val releases = releasesArr.mapNotNull { el ->
+                    val obj = el as? JsonObject ?: return@mapNotNull null
+                    if (jBool(obj, "draft") == true) return@mapNotNull null
+                    val tag = jStr(obj, "tag_name") ?: return@mapNotNull null
+                    val title = jStr(obj, "name") ?: tag
+                    val publishedAt = jStr(obj, "published_at")?.take(10) ?: ""
+                    val body = jStr(obj, "body").orEmpty()
+                    val assets = obj["assets"] as? JsonArray ?: JsonArray(emptyList())
+                    var relDownloads = 0L
+                    assets.forEach { aEl ->
+                        val aObj = aEl as? JsonObject ?: return@forEach
+                        relDownloads += jLong(aObj, "download_count") ?: 0L
+                    }
+                    totalDownloads += relDownloads
+                    val (added, fixed, changed) = parseReleaseChangelog(body)
+                    RepoReleaseSummary(
+                        tagName = tag,
+                        title = title,
+                        publishedAt = publishedAt,
+                        downloadCount = relDownloads,
+                        addedNotes = added,
+                        fixedNotes = fixed,
+                        changedNotes = changed,
+                        rawBody = body
+                    )
+                }
+
+                AppUpdatesOverview(
+                    latestVersion = releases.firstOrNull()?.tagName ?: currentVersionName,
+                    totalDownloads = totalDownloads,
+                    repoStars = stars,
+                    repoForks = forks,
+                    commits = commits,
+                    releases = releases
+                )
+            }
+        }
+
+    private fun fetchJsonElement(url: String): JsonElement? {
+        val req = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+        return runCatching {
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string()?.trim().orEmpty()
+                if (body.isEmpty()) return null
+                json.parseToJsonElement(body)
+            }
+        }.getOrNull()
+    }
+
+    private fun parseReleaseChangelog(body: String): Triple<List<String>, List<String>, List<String>> {
+        val added = mutableListOf<String>()
+        val fixed = mutableListOf<String>()
+        val changed = mutableListOf<String>()
+        var section = "changed"
+        body.lines().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isBlank()) return@forEach
+            val lower = line.lowercase(Locale.US)
+            when {
+                lower.startsWith("#") && (lower.contains("add") || lower.contains("new") || lower.contains("feature")) -> {
+                    section = "added"
+                    return@forEach
+                }
+                lower.startsWith("#") && (lower.contains("fix") || lower.contains("bug")) -> {
+                    section = "fixed"
+                    return@forEach
+                }
+                lower.startsWith("#") -> {
+                    section = "changed"
+                    return@forEach
+                }
+            }
+            val cleaned = line.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim()
+            if (cleaned.isBlank()) return@forEach
+            val lowerCleaned = cleaned.lowercase(Locale.US)
+            when {
+                section == "added" || lowerCleaned.startsWith("add") || lowerCleaned.startsWith("feat") || lowerCleaned.startsWith("new") ->
+                    added += cleaned
+                section == "fixed" || lowerCleaned.startsWith("fix") || lowerCleaned.startsWith("resolve") || lowerCleaned.startsWith("bug") ->
+                    fixed += cleaned
+                else ->
+                    changed += cleaned
+            }
+        }
+        return Triple(added.take(12), fixed.take(12), changed.take(12))
+    }
+
     companion object {
         private const val GITHUB_LATEST_RELEASE_URL =
             "https://api.github.com/repos/error-898-15/Kestrel/releases/latest"
         private const val GITHUB_RELEASES_LIST_URL =
             "https://api.github.com/repos/error-898-15/Kestrel/releases?per_page=5"
+        private const val GITHUB_REPO_URL =
+            "https://api.github.com/repos/error-898-15/Kestrel"
+        private const val GITHUB_COMMITS_URL =
+            "https://api.github.com/repos/error-898-15/Kestrel/commits?per_page=30"
+        private const val GITHUB_ALL_RELEASES_URL =
+            "https://api.github.com/repos/error-898-15/Kestrel/releases?per_page=15"
         private const val USER_AGENT = "Kestrel-Android-Updater/1.0"
     }
 }
