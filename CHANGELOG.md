@@ -2,6 +2,12 @@
 
 All notable changes to **Kestrel** are listed here. Newest version on top.
 
+## [Unreleased -  Glass]
+
+
+- Glass phone shell: full-bleed hero Home, floating glass nav bar (Home / Search / Schedule / Profile), Schedule tab (TMDB weekly airing) and Profile hub with My List.
+- Streaming-style Details page (cast, staff, tags, ratings, studios, franchise) is used when Glass is active and Details layout is "Streaming".
+
 ## [0.6.0] - 2026-12-07
 
 - Added Music: a new Music tab for phone and Android TV with search, a full player (queue, shuffle, repeat, sleep timer, lyrics) and a mini player sheet.

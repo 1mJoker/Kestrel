@@ -3,11 +3,12 @@ package com.kestrel.app.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,20 +31,10 @@ import com.kestrel.feature.search.SearchUiState
 import com.kestrel.feature.settings.AnisuSettingsHubScreen
 
 /**
- * Drop-in Shell Host activated when `customize.uiLayoutMode == UiLayoutMode.ANISU_GLASS`.
- *
- * Key integration contract with existing Kestrel codebase:
- * 1. Add `ANISU_GLASS("Anisu Glass", "Floating glass sliding nav bar, Schedule tab & White-Yellow Streaming details")`
- *    to `enum class UiLayoutMode` in `AppCustomizeModels.kt`.
- * 2. Add `val anisuRedesign: AnisuUiRedesignSettings = AnisuUiRedesignSettings()`
- *    to `data class AppCustomizeSettings` in `AppCustomizeModels.kt`.
- * 3. Add `ANISU_STREAMING("Streaming White & Yellow", "Anisu streaming hero, yellow Play CTA, tags, ratings, cast & staff")`
- *    to `enum class DetailPageStyle` in `AppCustomizeModels.kt`.
- * 4. Keep `AppThemeMode` default untouched so Kestrel's default theme remains active while
- *    Anisu Glass UI is selectable alongside `MODERN_HUB`, `SPOTLIGHT_SIMPLE`, and `CLASSIC_KESTREL`
- *    in Settings -> App Layout -> UI Style.
- * 5. Library tab is removed from the bottom nav bar and replaced with Schedule; Profile tab
- *    now surfaces Watching / Favourites / Planning / Completed / Dropped lists + Connect -> IntegrationsAndAuthPage.
+ * Anisu Glass shell host, active when `customize.uiLayoutMode == UiLayoutMode.ANISU_GLASS` (phone).
+ * Selected from Settings -> App Customize -> Interface Style -> "Anisu Glass (New)".
+ * Library tab is replaced by Schedule; Profile surfaces Watching / Favourites / Planning /
+ * Completed / Dropped lists. See [AnisuGlassHomeRoute] for the data wiring.
  */
 @Composable
 fun KestrelAnisuShellHost(
@@ -79,8 +70,13 @@ fun KestrelAnisuShellHost(
     onClearDetailsCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Home, 1=Search, 2=Schedule, 3=Profile
-    var showingSettings by remember { mutableStateOf(false) }
+    // rememberSaveable so the selected tab survives opening a Details page and coming back.
+    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Schedule, 3=Profile
+    var showingSettings by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = showingSettings || selectedTab != 0) {
+        if (showingSettings) showingSettings = false else selectedTab = 0
+    }
     val scrollState = rememberAnisuNavScrollState()
 
     LaunchedEffect(selectedTab, showingSettings) {

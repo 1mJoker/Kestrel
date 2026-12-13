@@ -308,6 +308,9 @@ fun KestrelAppShell(
     val useAmbientCinemaUi = false
     val isSpotlightSimple = !isTvLayout &&
         customize.uiLayoutMode == UiLayoutMode.SPOTLIGHT_SIMPLE
+    // Anisu Glass renders its own floating glass nav bar (Home / Search / Schedule / Profile) on phones.
+    val isAnisuGlass = !isTvLayout &&
+        customize.uiLayoutMode == UiLayoutMode.ANISU_GLASS
 
     val activeProfile = profilesState.profiles.firstOrNull { it.id == profilesState.activeProfileId }
         ?: profilesState.profiles.first()
@@ -350,8 +353,10 @@ fun KestrelAppShell(
     // Note: customize.liquidGlassUiEnabled remains false by default and only toggles full Liquid Glass UI styling.
     val isSettingsRoute = currentRoute == KestrelRoute.Settings.route
     val isLiquidGlassDockStyle = customize.navBarStyle.isLiquidGlassStyle
+    val anisuShellActive = isAnisuGlass && currentRoute == KestrelRoute.Home.route
     val liquidDockVisible = !isTvLayout &&
-        (isTopLevelModern || isSettingsRoute)
+        (isTopLevelModern || isSettingsRoute) &&
+        !anisuShellActive
     val enableScrollShrink = liquidDockVisible && !isSettingsRoute && customize.navBarStyle == NavBarStyleMode.ADAPTIVE
     val enableBackdropCapture = liquidDockVisible && !isSettingsRoute && isLiquidGlassDockStyle
     val liquidGlassConfig = remember(customize.liquidGlassBlurPercent) {
@@ -461,6 +466,27 @@ fun KestrelAppShell(
                 modifier = Modifier.fillMaxSize()
             ) {
                 composable(KestrelRoute.Home.route) {
+                    if (isAnisuGlass) {
+                        AnisuGlassHomeRoute(
+                            customize = customize,
+                            profileName = activeProfile.name,
+                            appVersionName = shellViewModel.currentVersionName,
+                            homeViewModel = homeViewModel,
+                            libraryViewModel = libraryViewModel,
+                            onOpenDetails = { media ->
+                                navController.navigate(detailsRoute(media.providerId, media.url))
+                            },
+                            onOpenNotifications = { openSettingsAt(SettingsDestination.NOTIFICATIONS) },
+                            onOpenIntegrations = { openSettingsAt(SettingsDestination.INTEGRATIONS_AUTH) },
+                            onOpenExtensions = { openSettingsAt(SettingsDestination.REPO_INSTALLS) },
+                            onOpenDownloads = { navigateToTopTab(KestrelRoute.Library.route) },
+                            onCheckForUpdates = {
+                                showUpdateDialogManually = true
+                                shellViewModel.checkForUpdates(manual = true)
+                            }
+                        )
+                        return@composable
+                    }
                     val libraryState = libraryViewModel.uiState.collectAsStateWithLifecycle().value
                     HomeScreen(
                         feedFilter = if (customize.uiLayoutMode != UiLayoutMode.CLASSIC_KESTREL) modernFeedTab else HomeFeedFilter.ALL,
@@ -937,7 +963,7 @@ fun KestrelAppShell(
 
         val inFullscreenVideoRoute = currentRoute == "player" || currentRoute?.startsWith("iptv_player") == true
         if (!isTvLayout && musicPlayerState.currentTrack != null && !isMusicExpanded && !inFullscreenVideoRoute) {
-            val hasBottomDock = liquidDockVisible
+            val hasBottomDock = liquidDockVisible || anisuShellActive
             val hasProviderChipAboveDock = false
             val miniPlayerBottomPad = when {
                 hasProviderChipAboveDock -> 132.dp

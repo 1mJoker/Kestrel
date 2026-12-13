@@ -334,6 +334,7 @@ internal fun AppCustomizePage(
                 val isSpotlight = settings.uiLayoutMode == UiLayoutMode.SPOTLIGHT_SIMPLE
                 val isModern = settings.uiLayoutMode == UiLayoutMode.MODERN_HUB
                 val isClassic = settings.uiLayoutMode == UiLayoutMode.CLASSIC_KESTREL
+                val isAnisu = settings.uiLayoutMode == UiLayoutMode.ANISU_GLASS
 
                 Column(
                     modifier = Modifier
@@ -359,6 +360,33 @@ internal fun AppCustomizePage(
                         text = "Clean header with side-scrollable All / Movies / Series bar, centered spotlight poster carousel, and zero clutter icons.",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isSpotlight) accentColor else inkSecondary
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isAnisu) accentBg else inputSurface)
+                        .border(
+                            width = if (isAnisu) 1.5.dp else 1.dp,
+                            color = if (isAnisu) accentColor else dividerLine,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable { onSelectLayoutMode(UiLayoutMode.ANISU_GLASS) }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Anisu Glass (New)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = inkPrimary
+                    )
+                    Text(
+                        text = "Full-bleed hero Home, floating glass nav bar (Home / Search / Schedule / Profile) and streaming-style Details with cast, staff, tags & ratings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isAnisu) accentColor else inkSecondary
                     )
                 }
 

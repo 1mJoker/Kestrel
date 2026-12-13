@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kestrel.core.download.HighSpeedDownloadManager
+import com.kestrel.data.repository.TmdbExtendedDetailsClient
 import com.kestrel.domain.model.AppCustomizeSettings
 import com.kestrel.domain.model.Episode
 import com.kestrel.domain.model.LibraryEntry
@@ -16,6 +17,8 @@ import com.kestrel.domain.model.ServerQueryOptions
 import com.kestrel.domain.model.ServerSearchSettings
 import com.kestrel.domain.model.ServerSearchTarget
 import com.kestrel.domain.model.StreamSource
+import com.kestrel.domain.model.TmdbExtendedMediaDetails
+import com.kestrel.domain.model.UiLayoutMode
 import com.kestrel.domain.playback.PlaybackSession
 import com.kestrel.domain.playback.PlaybackSessionManager
 import com.kestrel.domain.repository.CatalogRepository
@@ -70,7 +73,11 @@ data class DetailsUiState(
     val allKnownProviders: List<ProviderServerProgress> = emptyList(),
     val selectedStreamId: String? = null,
     val isResolvingSelectedPlay: Boolean = false,
-    val serverToastMessage: String? = null
+    val serverToastMessage: String? = null,
+    /** TMDB cast / staff / tags / ratings used by the Anisu Glass streaming details page. */
+    val extended: TmdbExtendedMediaDetails = TmdbExtendedMediaDetails(),
+    /** TMDB-enriched copy of [details]; only used to fill gaps on the Anisu Glass details page. */
+    val tmdbDetails: MediaDetails? = null
 )
 
 @HiltViewModel
@@ -80,7 +87,8 @@ class DetailsViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val settingsRepository: SettingsRepository,
     private val playbackSessionManager: PlaybackSessionManager,
-    private val highSpeedDownloadManager: HighSpeedDownloadManager
+    private val highSpeedDownloadManager: HighSpeedDownloadManager,
+    private val tmdbExtendedDetailsClient: TmdbExtendedDetailsClient
 ) : ViewModel() {
 
     private val providerId: String = decodeArg(savedStateHandle["providerId"])
@@ -103,6 +111,7 @@ class DetailsViewModel @Inject constructor(
     private var resolutionJob: Job? = null
     private var downloadResolutionJob: Job? = null
     private var enrichJob: Job? = null
+    private var extendedJob: Job? = null
     private var lastOnlyOriginProvider: Boolean = false
     private var autoPlayedInCurrentSearch: Boolean = false
 
@@ -138,6 +147,7 @@ class DetailsViewModel @Inject constructor(
                     }
                     observeLibrary(details.id)
                     enrichInBackground(details)
+                    loadAnisuExtended(details)
                     if (autoResume && !autoResumeTriggered) {
                         autoResumeTriggered = true
                         viewModelScope.launch {
@@ -176,6 +186,27 @@ class DetailsViewModel @Inject constructor(
                         if (state.details?.id == base.id) state.copy(details = enriched) else state
                     }
                 }
+        }
+    }
+
+    /**
+     * Anisu Glass details only: loads TMDB cast, staff, tags, rating distribution, studios and
+     * franchise. Skipped entirely for the other interface styles (no extra network traffic).
+     */
+    private fun loadAnisuExtended(base: MediaDetails) {
+        extendedJob?.cancel()
+        extendedJob = viewModelScope.launch {
+            val customize = settingsRepository.appCustomizeSettings.first()
+            if (customize.uiLayoutMode != UiLayoutMode.ANISU_GLASS) return@launch
+            val result = runCatching { tmdbExtendedDetailsClient.fetchExtendedForMedia(base) }.getOrNull()
+                ?: return@launch
+            _uiState.update { state ->
+                if (state.details?.id == base.id) {
+                    state.copy(extended = result.second, tmdbDetails = result.first)
+                } else {
+                    state
+                }
+            }
         }
     }
 

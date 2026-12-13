@@ -102,7 +102,13 @@ import com.kestrel.core.designsystem.TrailerVideoLayer
 import com.kestrel.core.designsystem.rememberDynamicBackdropColor
 import com.kestrel.core.designsystem.rememberIsTvLayout
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import com.kestrel.domain.model.ActorCredit
+import com.kestrel.domain.model.AnisuDetailsLayoutMode
+import com.kestrel.domain.model.UiLayoutMode
+import com.kestrel.domain.model.WatchlistBucket
 import com.kestrel.domain.model.Episode
 import com.kestrel.domain.model.MediaDetails
 import com.kestrel.domain.model.MediaSummary
@@ -251,7 +257,79 @@ fun DetailsScreen(
                     (screenH * 0.50f).coerceIn(380f, 560f).dp
                 }
 
-                if (isModernHub) {
+                val anisuSettings = state.appCustomize.anisuRedesign
+                val useAnisuDetails = state.appCustomize.uiLayoutMode == UiLayoutMode.ANISU_GLASS &&
+                    anisuSettings.detailsLayoutMode == AnisuDetailsLayoutMode.STREAMING
+
+                if (useAnisuDetails) {
+                    // ==================== ANISU GLASS STREAMING DETAILS SCREEN ====================
+                    val anisuContext = LocalContext.current
+                    var anisuNotifyMe by remember { mutableStateOf(false) }
+                    val anisuDetails = remember(details, state.tmdbDetails) {
+                        mergeTmdbFallback(details, state.tmdbDetails)
+                    }
+                    val openExternal: (String?) -> Unit = { url ->
+                        if (!url.isNullOrBlank() && url.startsWith("http")) {
+                            runCatching {
+                                anisuContext.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    }
+                    AnisuStreamingDetailsScreen(
+                        details = anisuDetails,
+                        extended = state.extended,
+                        isFavorite = isFavorite,
+                        savedBucket = if (isFavorite) WatchlistBucket.FAVOURITES else null,
+                        isNotified = anisuNotifyMe,
+                        comments = emptyList(),
+                        settings = anisuSettings,
+                        onBack = onBack,
+                        onPlayEpisode = { ep -> viewModel.resolveForPlay(ep ?: primaryEpisode) },
+                        onDownload = { viewModel.openDownloadPicker(primaryEpisode) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onSelectListBucket = { _ -> if (!isFavorite) viewModel.toggleFavorite() },
+                        onToggleNotify = { anisuNotifyMe = !anisuNotifyMe },
+                        onShare = {
+                            val link = state.extended.homepageUrl?.takeIf { it.startsWith("http") }
+                                ?: details.url.takeIf { it.startsWith("http") }
+                            val text = if (link != null) "${details.title}\n$link" else details.title
+                            runCatching {
+                                anisuContext.startActivity(
+                                    Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND)
+                                            .setType("text/plain")
+                                            .putExtra(Intent.EXTRA_TEXT, text),
+                                        null
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        onOpenWeb = {
+                            openExternal(
+                                state.extended.homepageUrl?.takeIf { it.startsWith("http") }
+                                    ?: details.url.takeIf { it.startsWith("http") }
+                            )
+                        },
+                        onOpenTrailer = { trailer -> openExternal(trailer.url) },
+                        onSubmitUserRating = { _ -> },
+                        onOpenRelated = { relatedProviderId, relatedUrl ->
+                            onOpenMedia(
+                                MediaSummary(
+                                    id = relatedUrl,
+                                    providerId = relatedProviderId,
+                                    providerName = relatedProviderId,
+                                    title = "",
+                                    url = relatedUrl
+                                )
+                            )
+                        },
+                        onOpenRecommendation = onOpenMedia,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (isModernHub) {
                     // ==================== MODERN HUB DETAILS SCREEN ====================
                     LazyColumn(
                         state = listState,

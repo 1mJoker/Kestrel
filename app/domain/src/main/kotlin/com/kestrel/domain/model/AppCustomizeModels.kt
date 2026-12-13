@@ -10,7 +10,8 @@ enum class UiLayoutMode(
 ) {
     MODERN_HUB("Modern Hub", "Default redesigned hub with tall backdrop & provider dock"),
     SPOTLIGHT_SIMPLE("Spotlight Simple", "Clean top bar, side-scrollable pills & 160Hz Spotlight carousel"),
-    CLASSIC_KESTREL("Classic Kizaku", "Original Kizaku Home & Details layout")
+    CLASSIC_KESTREL("Classic Kizaku", "Original Kizaku Home & Details layout"),
+    ANISU_GLASS("Anisu Glass", "Floating glass nav bar, Schedule tab, Profile hub & streaming-style Details")
 }
 
 @Serializable
@@ -416,7 +417,8 @@ data class AppCustomizeSettings(
     val navBarGlassGlow: Boolean = true,
     val liquidGlassUiEnabled: Boolean = false,
     val liquidGlassBlurPercent: Int = 55,
-    val studio: AppUiStudioSettings = AppUiStudioSettings()
+    val studio: AppUiStudioSettings = AppUiStudioSettings(),
+    val anisuRedesign: AnisuUiRedesignSettings = AnisuUiRedesignSettings()
 )
 
 @Serializable
