@@ -2,6 +2,8 @@
 package com.kestrel.data.repository
 
 import com.kestrel.domain.model.ActorCredit
+import com.kestrel.domain.model.CastFilmographyItem
+import com.kestrel.domain.model.CastPersonFilmography
 import com.kestrel.domain.model.MediaCommentItem
 import com.kestrel.domain.model.MediaDetails
 import com.kestrel.domain.model.MediaSummary
@@ -602,4 +604,107 @@ class TmdbExtendedDetailsClient @Inject constructor(
             json.parseToJsonElement(body).jsonObject
         }
     }.getOrNull()
+
+    /**
+     * Queries TMDB for a cast or crew member by name and returns their profile plus ALL titles
+     * (movies, series, and anime) they acted in or created via `/person/{id}?append_to_response=combined_credits`.
+     */
+    suspend fun fetchPersonFilmography(
+        personName: String,
+        customApiKey: String? = null
+    ): CastPersonFilmography? = withContext(Dispatchers.IO) {
+        val cleanName = personName.trim()
+        if (cleanName.isBlank()) return@withContext null
+        val apiKey = resolveApiKey(customApiKey) ?: return@withContext null
+
+        val encoded = URLEncoder.encode(cleanName, "UTF-8")
+        val searchUrl = "https://api.themoviedb.org/3/search/person?api_key=$apiKey&query=$encoded&include_adult=false"
+        val searchJson = getJsonObject(searchUrl) ?: return@withContext null
+        val bestMatch = searchJson["results"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@withContext null
+        val personId = bestMatch["id"]?.jsonPrimitive?.intOrNull ?: return@withContext null
+
+        val detailUrl = "https://api.themoviedb.org/3/person/$personId?api_key=$apiKey&append_to_response=combined_credits"
+        val detailJson = getJsonObject(detailUrl) ?: bestMatch
+
+        val resolvedName = detailJson["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: cleanName
+        val profilePath = detailJson["profile_path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val knownFor = detailJson["known_for_department"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val biography = detailJson["biography"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val birthday = detailJson["birthday"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val birthPlace = detailJson["place_of_birth"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+
+        val combined = detailJson["combined_credits"]?.jsonObject
+        val castArr = combined?.get("cast")?.jsonArray ?: JsonArray(emptyList())
+        val crewArr = combined?.get("crew")?.jsonArray ?: JsonArray(emptyList())
+
+        val creditMap = LinkedHashMap<String, CastFilmographyItem>()
+
+        fun ingest(arr: JsonArray, isCrew: Boolean) {
+            arr.forEach { el ->
+                val obj = el.jsonObject
+                val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@forEach
+                val mediaType = obj["media_type"]?.jsonPrimitive?.contentOrNull
+                    ?: if (obj["first_air_date"] != null) "tv" else "movie"
+                if (mediaType != "movie" && mediaType != "tv") return@forEach
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: return@forEach
+                val dateStr = obj["release_date"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["first_air_date"]?.jsonPrimitive?.contentOrNull
+                val year = dateStr?.take(4)?.toIntOrNull()
+                val rating = obj["vote_average"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 }
+                val poster = obj["poster_path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                val backdrop = obj["backdrop_path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                val popularity = obj["popularity"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                val role = if (isCrew) {
+                    obj["job"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: obj["department"]?.jsonPrimitive?.contentOrNull
+                } else {
+                    obj["character"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                }
+                val dept = if (isCrew) obj["department"]?.jsonPrimitive?.contentOrNull else "Acting"
+                val key = "$mediaType:$id"
+                val existing = creditMap[key]
+                if (existing == null) {
+                    creditMap[key] = CastFilmographyItem(
+                        tmdbId = id,
+                        title = title,
+                        mediaType = mediaType,
+                        year = year,
+                        rating = rating,
+                        role = role,
+                        department = dept,
+                        posterUrl = poster?.let { "$imageBase$it" },
+                        backdropUrl = backdrop?.let { "$backdropBase$it" },
+                        popularity = popularity
+                    )
+                } else if (existing.role.isNullOrBlank() && !role.isNullOrBlank()) {
+                    creditMap[key] = existing.copy(role = role)
+                }
+            }
+        }
+
+        ingest(castArr, isCrew = false)
+        ingest(crewArr, isCrew = true)
+
+        val sortedCredits = creditMap.values
+            .sortedWith(
+                compareByDescending<CastFilmographyItem> { it.posterUrl != null }
+                    .thenByDescending { it.popularity }
+                    .thenByDescending { it.year ?: 0 }
+            )
+            .take(80)
+
+        CastPersonFilmography(
+            tmdbPersonId = personId,
+            name = resolvedName,
+            profileUrl = profilePath?.let { "$profileBase$it" },
+            knownForDepartment = knownFor,
+            biography = biography,
+            birthday = birthday,
+            placeOfBirth = birthPlace,
+            credits = sortedCredits
+        )
+    }
+
 }

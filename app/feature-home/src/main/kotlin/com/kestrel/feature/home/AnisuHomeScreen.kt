@@ -50,6 +50,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.kestrel.core.designsystem.rememberDynamicPosterColor
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,6 +99,7 @@ import java.util.Locale
  * - Dynamic Home rows driven by Settings -> Home Layout order and visibility toggles
  * - Tap any row header ">" to open the 3-column frosted-header category grid
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnisuHomeScreen(
     heroItems: List<MediaSummary>,
@@ -154,27 +160,76 @@ fun AnisuHomeScreen(
 
         val accent = settings.colorSwatch.primaryColor()
         val onAccent = settings.colorSwatch.onPrimaryColor()
+        val heroSlice = remember(heroItems) { heroItems.take(8) }
+        var activeHeroPosterUrl by remember { mutableStateOf<String?>(null) }
+        val defaultBg = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
+        val dynamicBgColor by rememberDynamicPosterColor(
+            imageUrl = activeHeroPosterUrl ?: heroSlice.firstOrNull()?.let { it.posterUrl ?: it.backdropUrl },
+            enabled = settings.dynamicPosterBackground,
+            fallback = Color.Transparent
+        )
+        val pullRefreshState = rememberPullToRefreshState()
+        val posterWidthDp = (122f * settings.posterSizeScale.coerceIn(0.75f, 1.40f)).dp
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 120.dp)
-        ) {
-            item(key = "aura_hero_banner") {
-                AnisuHeroCarouselBanner(
-                    items = heroItems.take(8),
-                    heroDetails = heroDetails,
-                    favoriteIds = favoriteIds,
-                    settings = settings,
-                    activeProviderName = activeProviderName,
-                    unreadNotificationCount = unreadNotificationCount,
-                    onRequestHeroDetails = onRequestHeroDetails,
-                    onOpenDetails = onOpenDetails,
-                    onPlayMedia = onPlayMedia,
-                    onToggleFavorite = onToggleFavorite,
-                    onOpenNotifications = onOpenNotifications,
-                    onOpenProviderPicker = onOpenProviderPicker
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Smooth Dynamic Poster Background synced to the active Hero poster color
+            if (settings.dynamicPosterBackground && dynamicBgColor != Color.Transparent) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to dynamicBgColor.copy(alpha = if (settings.amoledBlack) 0.46f else 0.60f),
+                                    0.42f to dynamicBgColor.copy(alpha = if (settings.amoledBlack) 0.22f else 0.34f),
+                                    0.78f to dynamicBgColor.copy(alpha = if (settings.amoledBlack) 0.10f else 0.16f),
+                                    1.0f to defaultBg
+                                )
+                            )
+                        )
                 )
             }
+
+            PullToRefreshBox(
+                isRefreshing = isLoading && orderedRows.isNotEmpty(),
+                onRefresh = onRetryCatalog,
+                state = pullRefreshState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullRefreshState,
+                        isRefreshing = isLoading && orderedRows.isNotEmpty(),
+                        containerColor = Color(0xE8161922),
+                        color = if (dynamicBgColor != Color.Transparent) dynamicBgColor else accent,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 8.dp)
+                    )
+                },
+                modifier = Modifier.fillMaxSize()
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 120.dp)
+                ) {
+                    item(key = "aura_hero_banner", contentType = "hero") {
+                        AnisuHeroCarouselBanner(
+                            items = heroSlice,
+                            heroDetails = heroDetails,
+                            favoriteIds = favoriteIds,
+                            settings = settings,
+                            dynamicTintColor = dynamicBgColor,
+                            activeProviderName = activeProviderName,
+                            unreadNotificationCount = unreadNotificationCount,
+                            onActiveHeroImageChanged = { url -> activeHeroPosterUrl = url },
+                            onRequestHeroDetails = onRequestHeroDetails,
+                            onOpenDetails = onOpenDetails,
+                            onPlayMedia = onPlayMedia,
+                            onToggleFavorite = onToggleFavorite,
+                            onOpenNotifications = onOpenNotifications,
+                            onOpenProviderPicker = onOpenProviderPicker
+                        )
+                    }
 
             if (orderedRows.isEmpty()) {
                 item(key = "aura_home_empty_state") {
@@ -278,14 +333,18 @@ fun AnisuHomeScreen(
             } else {
                 itemsIndexed(
                     orderedRows,
-                    key = { idx, row -> "${row.providerId}_${row.id}_$idx" }
+                    key = { idx, row -> "${row.providerId}_${row.id}_$idx" },
+                    contentType = { _, _ -> "catalog_row" }
                 ) { _, row ->
                     AnisuHomePosterRow(
                         row = row,
+                        posterWidthDp = posterWidthDp,
                         onSeeAll = { expandedCategoryRow = row },
                         onOpenDetails = onOpenDetails
                     )
                 }
+            }
+        }
             }
         }
     }
@@ -297,8 +356,10 @@ private fun AnisuHeroCarouselBanner(
     heroDetails: Map<String, MediaDetails>,
     favoriteIds: Set<String>,
     settings: AnisuUiRedesignSettings,
+    dynamicTintColor: Color,
     activeProviderName: String?,
     unreadNotificationCount: Int,
+    onActiveHeroImageChanged: (String?) -> Unit,
     onRequestHeroDetails: (MediaSummary) -> Unit,
     onOpenDetails: (MediaSummary) -> Unit,
     onPlayMedia: (MediaSummary) -> Unit,
@@ -375,10 +436,20 @@ private fun AnisuHeroCarouselBanner(
         else -> "FEATURED"
     }
 
+    val activePosterForColor = currentItem.posterUrl?.takeIf { it.isNotBlank() }
+        ?: enriched?.posterUrl?.takeIf { it.isNotBlank() }
+        ?: enriched?.backdropUrl?.takeIf { it.isNotBlank() }
+        ?: currentItem.backdropUrl
+    LaunchedEffect(activePosterForColor) {
+        onActiveHeroImageChanged(activePosterForColor)
+    }
+
+    val scaledHeroHeightDp = (565f * settings.heroHeaderScale.coerceIn(0.75f, 1.35f)).dp
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(565.dp)
+            .height(scaledHeroHeightDp)
     ) {
         HorizontalPager(
             state = pagerState,
@@ -397,8 +468,18 @@ private fun AnisuHeroCarouselBanner(
             )
         }
 
-        // Deep atmospheric AMOLED gradient fade
-        val bottomCanvas = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
+        // Deep atmospheric gradient fade blending into dynamic poster color or AMOLED canvas
+        val baseCanvas = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
+        val bottomCanvas = if (settings.dynamicPosterBackground && dynamicTintColor != Color.Transparent) {
+            Color(
+                red = (baseCanvas.red * 0.58f + dynamicTintColor.red * 0.42f).coerceIn(0f, 1f),
+                green = (baseCanvas.green * 0.58f + dynamicTintColor.green * 0.42f).coerceIn(0f, 1f),
+                blue = (baseCanvas.blue * 0.58f + dynamicTintColor.blue * 0.42f).coerceIn(0f, 1f),
+                alpha = 1f
+            )
+        } else {
+            baseCanvas
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -761,6 +842,7 @@ private fun HeroMetaChip(label: String) {
 @Composable
 private fun AnisuHomePosterRow(
     row: CatalogRow,
+    posterWidthDp: androidx.compose.ui.unit.Dp = 122.dp,
     onSeeAll: () -> Unit,
     onOpenDetails: (MediaSummary) -> Unit
 ) {
@@ -790,10 +872,14 @@ private fun AnisuHomePosterRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            itemsIndexed(row.items, key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" }) { _, item ->
+            itemsIndexed(
+                items = row.items,
+                key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" },
+                contentType = { _, _ -> "poster_card" }
+            ) { _, item ->
                 AnisuPosterCard(
                     item = item,
-                    modifier = Modifier.width(122.dp),
+                    modifier = Modifier.width(posterWidthDp),
                     onClick = { onOpenDetails(item) }
                 )
             }
@@ -807,14 +893,6 @@ fun AnisuPosterCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    var revealed by remember(item.id) { mutableStateOf(false) }
-    LaunchedEffect(item.id) { revealed = true }
-    val ratingAlpha by animateFloatAsState(
-        targetValue = if (revealed) 1f else 0f,
-        animationSpec = tween(260),
-        label = "card_rating_fade"
-    )
-
     Column(
         modifier = modifier.clickable(onClick = onClick)
     ) {
@@ -838,7 +916,6 @@ fun AnisuPosterCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(7.dp)
-                    .graphicsLayer { alpha = ratingAlpha }
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color.Black.copy(alpha = 0.68f))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -875,8 +952,13 @@ fun AnisuCategoryGridScreen(
     onOpenDetails: (MediaSummary) -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
+        val gridCols = when {
+            settings.posterSizeScale >= 1.25f -> 2
+            settings.posterSizeScale <= 0.84f -> 4
+            else -> 3
+        }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(gridCols),
             contentPadding = PaddingValues(
                 top = 96.dp,
                 start = 14.dp,

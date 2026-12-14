@@ -83,8 +83,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
+import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import com.kestrel.core.designsystem.KestrelColorTokens
+import com.kestrel.core.designsystem.buildKestrelMangaPageImageRequest
+import com.kestrel.core.designsystem.rememberKestrelMangaPageImageRequest
 import com.kestrel.core.designsystem.EmptyStateView
 import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.rememberKestrelOriginalImageRequest
@@ -134,15 +143,46 @@ fun MangaReaderScreen(
         autoScrolling = settings.autoScroll
     }
 
-    val currentPageIndex = if (settings.layout == MangaReadingLayout.CONTINUOUS) {
-        listState.firstVisibleItemIndex
-    } else {
-        pagerState.currentPage
+    val themeColors = rememberMangaThemeColors()
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) {
+        LocalConfiguration.current.screenWidthDp.dp.roundToPx().coerceIn(720, 1440)
+    }
+    val aspectRatioCache = remember(state.currentChapter?.id) {
+        mutableStateMapOf<String, Float>()
+    }
+
+    val currentPageIndex by remember(settings.layout) {
+        derivedStateOf {
+            if (settings.layout == MangaReadingLayout.CONTINUOUS) {
+                listState.firstVisibleItemIndex
+            } else {
+                pagerState.currentPage
+            }
+        }
     }
 
     LaunchedEffect(currentPageIndex, state.pages.size, state.currentChapter?.id) {
         if (state.pages.isNotEmpty() && state.currentChapter != null) {
             viewModel.onPageChanged(currentPageIndex)
+        }
+    }
+
+    // High-speed Coil lookahead prefetcher: pre-decodes next 5 pages into memory & disk cache
+    // so fast webtoon/manga scrolling never stalls or waits on network/decode!
+    LaunchedEffect(currentPageIndex, state.pages, screenWidthPx) {
+        if (state.pages.isEmpty()) return@LaunchedEffect
+        val loader = SingletonImageLoader.get(context)
+        val endIdx = minOf(state.pages.lastIndex, currentPageIndex + 5)
+        for (idx in currentPageIndex..endIdx) {
+            val p = state.pages.getOrNull(idx) ?: continue
+            val req = buildKestrelMangaPageImageRequest(
+                context = context,
+                url = p.imageUrl,
+                headers = p.headers,
+                targetWidthPx = screenWidthPx
+            ) ?: continue
+            loader.enqueue(req)
         }
     }
 
@@ -260,15 +300,23 @@ fun MangaReaderScreen(
                         },
                     verticalArrangement = Arrangement.spacedBy(if (settings.spacedPages) 14.dp else 0.dp)
                 ) {
-                    itemsIndexed(state.pages, key = { idx, _ -> "${state.currentChapter?.id}_$idx" }) { idx, page ->
+                    itemsIndexed(
+                        items = state.pages,
+                        key = { idx, page -> "${state.currentChapter?.id}_${idx}_${page.imageUrl.hashCode()}" },
+                        contentType = { _, _ -> "manga_page" }
+                    ) { idx, page ->
                         MangaReaderPageItem(
                             page = page,
                             pageIndex = idx,
                             chapterId = state.currentChapter?.id.orEmpty(),
                             isContinuous = true,
                             fitToWidth = settings.fitToScreenWidth,
+                            screenWidthPx = screenWidthPx,
+                            cachedAspectRatio = aspectRatioCache[page.imageUrl],
+                            onAspectRatioMeasured = { ratio -> aspectRatioCache[page.imageUrl] = ratio },
                             canvasColor = canvasColor,
                             colorFilter = colorFilter,
+                            themeColors = themeColors,
                             translateSettings = translateSettings,
                             translateNonce = translateNonce
                         )
@@ -293,8 +341,12 @@ fun MangaReaderScreen(
                             chapterId = state.currentChapter?.id.orEmpty(),
                             isContinuous = false,
                             fitToWidth = settings.fitToScreenWidth,
+                            screenWidthPx = screenWidthPx,
+                            cachedAspectRatio = aspectRatioCache[page.imageUrl],
+                            onAspectRatioMeasured = { ratio -> aspectRatioCache[page.imageUrl] = ratio },
                             canvasColor = canvasColor,
                             colorFilter = colorFilter,
+                            themeColors = themeColors,
                             translateSettings = translateSettings,
                             translateNonce = translateNonce
                         )
@@ -397,14 +449,11 @@ fun MangaReaderScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (translateSettings.enabled) rememberMangaThemeColors().accent.copy(alpha = 0.22f)
-                                else rememberMangaThemeColors().surfaceLow.copy(alpha = 0.92f)
-                            )
+                            .background(Color(0xEB13161E))
                             .border(
-                                width = 1.dp,
-                                color = if (translateSettings.enabled) rememberMangaThemeColors().accent
-                                else Color.White.copy(alpha = 0.12f),
+                                width = if (translateSettings.enabled) 1.5.dp else 1.dp,
+                                color = if (translateSettings.enabled) themeColors.accent
+                                else Color.White.copy(alpha = 0.16f),
                                 shape = CircleShape
                             )
                             .clickable { showTranslateSheet = true },
@@ -413,7 +462,7 @@ fun MangaReaderScreen(
                         Icon(
                             imageVector = Icons.Outlined.Translate,
                             contentDescription = "Translate manga",
-                            tint = if (translateSettings.enabled) rememberMangaThemeColors().accent else Color.White
+                            tint = if (translateSettings.enabled) themeColors.accent else Color.White
                         )
                     }
 
@@ -588,15 +637,25 @@ private fun MangaReaderPageItem(
     chapterId: String,
     isContinuous: Boolean,
     fitToWidth: Boolean,
+    screenWidthPx: Int,
+    cachedAspectRatio: Float?,
+    onAspectRatioMeasured: (Float) -> Unit,
     canvasColor: Color,
     colorFilter: ColorFilter,
+    themeColors: KestrelColorTokens,
     translateSettings: MangaTranslateSettings,
     translateNonce: Int
 ) {
     val context = LocalContext.current
-    val themeColors = rememberMangaThemeColors()
     var retryNonce by remember(page.imageUrl) { mutableIntStateOf(0) }
-    val imageRequest = rememberKestrelOriginalImageRequest(page.imageUrl, page.headers, retryNonce)
+    var loadState by remember(page.imageUrl, retryNonce) { mutableIntStateOf(0) } // 0=loading, 1=ok, 2=err
+
+    val imageRequest = rememberKestrelMangaPageImageRequest(
+        url = page.imageUrl,
+        headers = page.headers,
+        targetWidthPx = screenWidthPx,
+        retryNonce = retryNonce
+    )
 
     var translatedPage by remember(page.imageUrl, translateSettings, translateNonce) {
         mutableStateOf<MangaTranslateRuntime.TLPage?>(null)
@@ -636,30 +695,47 @@ private fun MangaReaderPageItem(
         isTranslating = false
     }
 
-    SubcomposeAsyncImage(
-        model = imageRequest,
-        contentDescription = "Page ${pageIndex + 1}",
-        contentScale = if (isContinuous && fitToWidth) {
-            ContentScale.FillWidth
-        } else {
-            ContentScale.Fit
-        },
-        colorFilter = colorFilter,
-        modifier = if (isContinuous) {
-            Modifier.fillMaxWidth()
-        } else {
-            Modifier.fillMaxSize()
-        },
-        loading = {
+    // Lock aspect ratio per page URL so LazyColumn NEVER collapses or jumps while scrolling!
+    val effectiveRatio = (cachedAspectRatio ?: 0.70f).coerceIn(0.12f, 2.5f)
+    val containerModifier = if (isContinuous) {
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(effectiveRatio)
+            .background(canvasColor)
+    } else {
+        Modifier
+            .fillMaxSize()
+            .background(canvasColor)
+    }
+
+    Box(modifier = containerModifier) {
+        AsyncImage(
+            model = imageRequest,
+            contentDescription = "Page ${pageIndex + 1}",
+            contentScale = if (isContinuous && fitToWidth) ContentScale.FillWidth else ContentScale.Fit,
+            colorFilter = colorFilter,
+            onState = { st ->
+                when (st) {
+                    is AsyncImagePainter.State.Success -> {
+                        loadState = 1
+                        val sz = st.painter.intrinsicSize
+                        if (sz.width > 1f && sz.height > 1f && sz.width.isFinite() && sz.height.isFinite()) {
+                            val ratio = (sz.width / sz.height).coerceIn(0.12f, 2.5f)
+                            if (cachedAspectRatio == null || kotlin.math.abs(cachedAspectRatio - ratio) > 0.015f) {
+                                onAspectRatioMeasured(ratio)
+                            }
+                        }
+                    }
+                    is AsyncImagePainter.State.Error -> loadState = 2
+                    else -> if (loadState != 1) loadState = 0
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (loadState == 0) {
             Box(
-                modifier = if (isContinuous) {
-                    Modifier
-                        .fillMaxWidth()
-                        .height(420.dp)
-                        .background(canvasColor)
-                } else {
-                    Modifier.fillMaxSize().background(canvasColor)
-                },
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -669,7 +745,7 @@ private fun MangaReaderPageItem(
                     CircularProgressIndicator(
                         color = themeColors.accent,
                         strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                     Text(
                         text = "Loading page ${pageIndex + 1}...",
@@ -678,16 +754,10 @@ private fun MangaReaderPageItem(
                     )
                 }
             }
-        },
-        error = {
+        } else if (loadState == 2) {
             Box(
-                modifier = (if (isContinuous) {
-                    Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                } else {
-                    Modifier.fillMaxSize()
-                })
+                modifier = Modifier
+                    .fillMaxSize()
                     .background(themeColors.surfaceLow)
                     .clickable { retryNonce++ },
                 contentAlignment = Alignment.Center
@@ -703,83 +773,76 @@ private fun MangaReaderPageItem(
                         modifier = Modifier.size(28.dp)
                     )
                     Text(
-                        text = "Page ${pageIndex + 1} failed to load · Tap to retry",
-                        color = themeColors.textPrimary,
-                        fontSize = 12.sp,
+                        text = "Page ${pageIndex + 1} failed · Tap to retry",
+                        color = themeColors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        val tl = translatedPage
+        val (imgW, imgH) = pageDims
+        if (loadState == 1 && translateSettings.enabled && tl != null && tl.boxes.isNotEmpty() && imgW > 0 && imgH > 0) {
+            AndroidView(
+                factory = { ctx ->
+                    TranslationOverlayView(ctx).apply {
+                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.invalidate() }
+                    }
+                },
+                update = { overlay ->
+                    val fillWidth = isContinuous && fitToWidth
+                    overlay.setContent(
+                        w = imgW.toFloat(),
+                        h = imgH.toFloat(),
+                        list = tl.boxes,
+                        loc = { ix, iy ->
+                            val vw = overlay.width.toFloat()
+                            val vh = overlay.height.toFloat()
+                            if (vw <= 0f || vh <= 0f) {
+                                null
+                            } else if (fillWidth) {
+                                PointF(ix * vw / imgW.toFloat(), iy * vh / imgH.toFloat())
+                            } else {
+                                val scale = min(vw / imgW.toFloat(), vh / imgH.toFloat())
+                                val dx = (vw - imgW * scale) * 0.5f
+                                val dy = (vh - imgH * scale) * 0.5f
+                                PointF(dx + ix * scale, dy + iy * scale)
+                            }
+                        }
+                    )
+                },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+
+        if (translateSettings.enabled && isTranslating) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xE813161E))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = themeColors.accent,
+                        strokeWidth = 1.8.dp,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "Translating...",
+                        color = Color.White,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
             }
-        },
-        success = {
-            val imageScope = this
-            Box(
-                modifier = if (isContinuous) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
-            ) {
-                imageScope.SubcomposeAsyncImageContent(
-                    modifier = if (isContinuous) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
-                )
-
-                val tl = translatedPage
-                val (imgW, imgH) = pageDims
-                if (translateSettings.enabled && tl != null && tl.boxes.isNotEmpty() && imgW > 0 && imgH > 0) {
-                    AndroidView(
-                        factory = { ctx -> TranslationOverlayView(ctx) },
-                        update = { overlay ->
-                            val fillWidth = isContinuous && fitToWidth
-                            overlay.setContent(
-                                w = imgW.toFloat(),
-                                h = imgH.toFloat(),
-                                list = tl.boxes,
-                                loc = { ix, iy ->
-                                    val vw = overlay.width.toFloat()
-                                    val vh = overlay.height.toFloat()
-                                    if (vw <= 0f || vh <= 0f) {
-                                        null
-                                    } else if (fillWidth) {
-                                        PointF(ix * vw / imgW.toFloat(), iy * vh / imgH.toFloat())
-                                    } else {
-                                        val scale = min(vw / imgW.toFloat(), vh / imgH.toFloat())
-                                        val dx = (vw - imgW * scale) * 0.5f
-                                        val dy = (vh - imgH * scale) * 0.5f
-                                        PointF(dx + ix * scale, dy + iy * scale)
-                                    }
-                                }
-                            )
-                        },
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
-
-                if (translateSettings.enabled && isTranslating) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(themeColors.surfaceLow.copy(alpha = 0.88f))
-                            .border(1.dp, themeColors.borderSubtle, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = themeColors.accent,
-                                strokeWidth = 1.8.dp,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "Translating...",
-                                color = themeColors.textPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
         }
-    )
+    }
 }

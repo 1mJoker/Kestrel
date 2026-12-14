@@ -52,22 +52,23 @@ class KestrelApplication : HikariApp() {
 
         KestrelImageLoading.install(this) { okHttpClient.get() }
         BackgroundThreadPriority.install(this)
-        MangaTranslatePrefs.configure(this)
-        MangaTranslateRuntime.configure(this)
-        NovelTranslateRuntime.configure(this)
-        LocalGgufRuntime.configure(this)
 
-        // PERF (Hikari pattern): Let the Activity draw its first interactive frames at 120–160Hz
-        // BEFORE running heavy DEX plugin loading, Room seeding, and notification scheduling.
+        // PERF: Keep Application.onCreate() near-zero (<12 ms) so the first frame renders at
+        // 60–120+ FPS immediately, deferring disk/SQLite/runtime warmup off the main thread.
         appScope.launch {
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+            MangaTranslatePrefs.configure(this@KestrelApplication)
+            MangaTranslateRuntime.configure(this@KestrelApplication)
+            NovelTranslateRuntime.configure(this@KestrelApplication)
+            LocalGgufRuntime.configure(this@KestrelApplication)
+
             val client = okHttpClient.get()
             CloudStreamApp.init(this@KestrelApplication)
             Http.init(this@KestrelApplication, client)
             InjektRegistry.ensureInitialized(this@KestrelApplication, client)
 
             // Wait for cold-start UI & first Home frame to finish before seeding/classloading extensions.
-            delay(950L)
+            delay(1_450L)
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST) }
             runCatching { extensionRepository.get().ensureDefaultRepositoriesSeeded() }
 

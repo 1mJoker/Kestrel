@@ -270,7 +270,6 @@ fun MangaProviderBrowseScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = rememberMangaThemeColors()
-    var searchVisible by remember { mutableStateOf(false) }
 
     val activeTitle = when {
         state.query.isNotBlank() -> "Search"
@@ -285,17 +284,17 @@ fun MangaProviderBrowseScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Minimal top navigation bar: Back + Search button
+        // Maximized compact top bar: Back button + ONE inline Search bar (no duplicate header/search!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(colors.surfaceLow)
                     .border(1.dp, colors.borderSubtle, CircleShape)
@@ -310,63 +309,22 @@ fun MangaProviderBrowseScreen(
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (searchVisible || state.query.isNotBlank()) colors.accentDim else colors.surfaceLow)
-                    .border(
-                        1.dp,
-                        if (searchVisible || state.query.isNotBlank()) colors.accentBorder else colors.borderSubtle,
-                        CircleShape
-                    )
-                    .clickable {
-                        searchVisible = !searchVisible
-                        if (!searchVisible && state.query.isNotBlank()) {
-                            viewModel.clearSearch()
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (searchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
-                    contentDescription = "Search ${state.sourceName}",
-                    tint = if (searchVisible || state.query.isNotBlank()) colors.accent else colors.textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
-        // Heading: Popular / Latest + Provider Name
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = activeTitle,
-                color = colors.textPrimary,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "${state.sourceName} (${state.currentPage})",
-                color = colors.textSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            GlassSearchField(
+                value = state.query,
+                onValueChange = viewModel::onQueryChanged,
+                placeholder = "Search ${state.sourceName}…",
+                onSearch = viewModel::submitSearch,
+                onClear = viewModel::clearSearch,
+                modifier = Modifier.weight(1f)
             )
         }
 
-        // Popular & Latest toggle row
+        // Compact Popular & Latest chips right above the maximized manga grid
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 10.dp),
+                .padding(horizontal = 14.dp)
+                .padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -392,49 +350,15 @@ fun MangaProviderBrowseScreen(
                     onClick = { viewModel.selectBrowseMode(MangaBrowseMode.LATEST) }
                 )
             }
-        }
-
-        // Search Bar (always visible when toggled or typing, or quick inline search bar matching reference)
-        AnimatedVisibility(visible = searchVisible || state.query.isNotBlank()) {
-            GlassSearchField(
-                value = state.query,
-                onValueChange = viewModel::onQueryChanged,
-                placeholder = "Search ${state.sourceName}…",
-                onSearch = viewModel::submitSearch,
-                onClear = viewModel::clearSearch,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 10.dp)
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = state.sourceName,
+                color = colors.textMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-        }
-
-        if (!searchVisible && state.query.isBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surfaceLow)
-                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(24.dp))
-                    .clickable { searchVisible = true }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "Search $activeTitle…",
-                    color = colors.textMuted,
-                    fontSize = 14.sp
-                )
-            }
         }
 
         // Content listing: Loading / Error / Empty / 3-column grid

@@ -1531,20 +1531,26 @@ object MangaTranslateRuntime {
                 }
                 val touches = (if (touchL) 1 else 0) + (if (touchR) 1 else 0) +
                     (if (touchT) 1 else 0) + (if (touchB) 1 else 0)
-                if (touches >= 3) return BubbleHit(null, isDarkBubble)
-                if (count > dw * dh * 0.85f) return BubbleHit(null, isDarkBubble)
+                // Strict leak rejection: if flood-fill hits 2+ crop edges or fills >65% of crop,
+                // it escaped into open white artwork (e.g. white clothes or open panel background).
+                if (touches >= 2) return BubbleHit(null, isDarkBubble)
+                if (count > dw * dh * 0.65f) return BubbleHit(null, isDarkBubble)
                 if (count < dw * dh * 0.02f) return BubbleHit(null, isDarkBubble)
                 if (maxX < minX || maxY < minY) return BubbleHit(null, isDarkBubble)
                 val fl = cl + minX.toFloat() / dw * cw
                 val ft = ct + minY.toFloat() / dh * ch
                 val fr = cl + (maxX + 1).toFloat() / dw * cw
                 val fb = ct + (maxY + 1).toFloat() / dh * ch
-                val ix = max(2f, (fr - fl) * 0.035f)
-                val iy = max(2f, (fb - ft) * 0.035f)
+                val ix = max(2f, (fr - fl) * 0.045f)
+                val iy = max(2f, (fb - ft) * 0.045f)
                 val out = RectF(fl + ix, ft + iy, fr - ix, fb - iy)
-                if (out.right - out.left < bw * 0.5f) return BubbleHit(null, isDarkBubble)
-                if (out.bottom - out.top < bh * 0.5f) return BubbleHit(null, isDarkBubble)
-                if (out.right - out.left > bw * 6f) return BubbleHit(null, isDarkBubble)
+                val outW = out.right - out.left
+                val outH = out.bottom - out.top
+                if (outW < bw * 0.5f || outH < bh * 0.5f) return BubbleHit(null, isDarkBubble)
+                // Reject leaked regions that expand far beyond the original dialogue ink
+                if (outW > bw * 2.15f || outH > bh * 2.10f) return BubbleHit(null, isDarkBubble)
+                if ((outW * outH) > (bw * bh * 3.1f)) return BubbleHit(null, isDarkBubble)
+                if (outW > imgW * 0.44f || outH > imgH * 0.34f) return BubbleHit(null, isDarkBubble)
                 val steps = 16
                 val spanW = max(1, maxX - minX + 1).toFloat()
                 val spanH = max(1, maxY - minY)
@@ -2779,9 +2785,25 @@ class TranslationOverlayView @JvmOverloads constructor(
                         val nt = Math.min(q1.y, q2.y)
                         val nr = Math.max(q1.x, q2.x)
                         val nb = Math.max(q1.y, q2.y)
-                        if (nr - nl >= 12 && nb - nt >= 12 && nr - nl <= srcW * 4f && nb - nt <= srcH * 4f) {
-                            roomW = nr - nl
-                            roomH = nb - nt
+                        val candW = nr - nl
+                        val candH = nb - nt
+                        val pageSpanW = (pgR - pgL).coerceAtLeast(1f)
+                        val pageSpanH = (pgB - pgT).coerceAtLeast(1f)
+                        val srcCx = (el + er) * 0.5f
+                        val srcCy = (et + eb) * 0.5f
+                        val candCx = (nl + nr) * 0.5f
+                        val candCy = (nt + nb) * 0.5f
+                        val centerAligned =
+                            kotlin.math.abs(candCx - srcCx) <= srcW * 0.45f &&
+                            kotlin.math.abs(candCy - srcCy) <= srcH * 0.45f
+                        if (candW >= 12f && candH >= 12f &&
+                            candW <= srcW * 1.95f && candH <= srcH * 1.90f &&
+                            candW <= pageSpanW * 0.44f && candH <= pageSpanH * 0.34f &&
+                            (candW * candH) <= (srcW * srcH * 3.0f) &&
+                            centerAligned
+                        ) {
+                            roomW = candW
+                            roomH = candH
                             roomL = nl
                             roomT = nt
                             roomR = nr
@@ -2835,19 +2857,24 @@ class TranslationOverlayView @JvmOverloads constructor(
                 }
             }
 
-            // Erase source lettering smoothly without clipping bubble outline spikes
+            // Erase source lettering cleanly strictly inside the verified bubble or tight ink box
+            val fallbackPillL = max(el + 1f, pgL)
+            val fallbackPillT = max(et + 1f, pgT)
+            val fallbackPillR = min(er - 1f, pgR)
+            val fallbackPillB = min(eb - 1f, pgB)
             if (contourPath != null) {
                 canvas.save()
                 canvas.clipRect(pgL, pgT, pgR, pgB)
                 canvas.drawPath(contourPath, activeBoxPaint)
                 canvas.restore()
-            } else {
-                val pillL = max(el, pgL)
-                val pillT = max(et, pgT)
-                val pillR = min(er, pgR)
-                val pillB = min(eb, pgB)
-                val pr = min(pillR - pillL, pillB - pillT) * 0.44f
-                canvas.drawRoundRect(RectF(pillL, pillT, pillR, pillB), pr, pr, activeBoxPaint)
+            } else if (fallbackPillR > fallbackPillL + 4f && fallbackPillB > fallbackPillT + 4f) {
+                val pr = min(fallbackPillR - fallbackPillL, fallbackPillB - fallbackPillT) * 0.34f
+                canvas.drawRoundRect(
+                    RectF(fallbackPillL, fallbackPillT, fallbackPillR, fallbackPillB),
+                    pr,
+                    pr,
+                    activeBoxPaint
+                )
             }
 
             var f = fit(displayTrans, safeBoxW, safeBoxH, activeTextPaint, scaleFactor) ?: return

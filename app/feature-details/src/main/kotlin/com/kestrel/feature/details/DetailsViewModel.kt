@@ -19,6 +19,7 @@ import com.kestrel.domain.model.ServerSearchTarget
 import com.kestrel.domain.model.StreamSource
 import com.kestrel.domain.model.MediaCommentItem
 import com.kestrel.domain.model.MediaType
+import com.kestrel.domain.model.CastPersonFilmography
 import com.kestrel.domain.model.TmdbExtendedMediaDetails
 import com.kestrel.domain.model.WatchedTitleNotification
 import com.kestrel.domain.model.UiLayoutMode
@@ -82,7 +83,12 @@ data class DetailsUiState(
     /** TMDB-enriched copy of [details]; used to fill gaps on the Aura Glass details page. */
     val tmdbDetails: MediaDetails? = null,
     val isTitleNotified: Boolean = false,
-    val localComments: List<MediaCommentItem> = emptyList()
+    val localComments: List<MediaCommentItem> = emptyList(),
+    /** Active Cast/Staff TMDB Filmography sheet state when user taps any cast image. */
+    val selectedCastName: String? = null,
+    val isLoadingCastFilmography: Boolean = false,
+    val castFilmography: CastPersonFilmography? = null,
+    val castFilmographyError: String? = null
 )
 
 @HiltViewModel
@@ -117,6 +123,7 @@ class DetailsViewModel @Inject constructor(
     private var downloadResolutionJob: Job? = null
     private var enrichJob: Job? = null
     private var extendedJob: Job? = null
+    private var castFilmographyJob: Job? = null
     private var lastOnlyOriginProvider: Boolean = false
     private var autoPlayedInCurrentSearch: Boolean = false
 
@@ -803,6 +810,63 @@ class DetailsViewModel @Inject constructor(
             "No playable streams found across ${providers.size} server(s). ${errors.take(2).joinToString(" • ")}"
         } else {
             "No playable streams found across ${providers.size} server(s)."
+        }
+    }
+
+
+    fun openCastFilmography(personName: String) {
+        val clean = personName.trim()
+        if (clean.isBlank()) return
+        castFilmographyJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedCastName = clean,
+                isLoadingCastFilmography = true,
+                castFilmography = null,
+                castFilmographyError = null
+            )
+        }
+        castFilmographyJob = viewModelScope.launch {
+            val result = runCatching {
+                tmdbExtendedDetailsClient.fetchPersonFilmography(clean)
+            }
+            result.onSuccess { filmography ->
+                if (filmography != null) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingCastFilmography = false,
+                            castFilmography = filmography,
+                            castFilmographyError = null
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingCastFilmography = false,
+                            castFilmographyError = "No TMDB titles found for $clean."
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingCastFilmography = false,
+                        castFilmographyError = err.message ?: "Could not load TMDB filmography."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissCastFilmography() {
+        castFilmographyJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedCastName = null,
+                isLoadingCastFilmography = false,
+                castFilmography = null,
+                castFilmographyError = null
+            )
         }
     }
 

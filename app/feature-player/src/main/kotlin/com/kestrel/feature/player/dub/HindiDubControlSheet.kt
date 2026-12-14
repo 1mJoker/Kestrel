@@ -212,6 +212,56 @@ fun HindiDubControlPanel(
                     }
                 }
 
+                // Live Dubbing Progress + Elapsed Time & Estimated Time Remaining (ETA)
+                if (cfg.enabled && state.offlineReady) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.34f))
+                            .border(1.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val elapsedText = "Elapsed: ${formatSecondsMmSs(state.dubElapsedSec)}"
+                            val etaText = when {
+                                state.isLiveStreamMode ->
+                                    if (state.processedLinesCount > 0) "Live · ${state.processedLinesCount} lines"
+                                    else "Starting live voice…"
+                                state.dubEtaRemainingSec == 0 -> "Ready ✓"
+                                state.dubEtaRemainingSec > 0 -> "~${formatSecondsMmSs(state.dubEtaRemainingSec)} left"
+                                else -> "Estimating ETA…"
+                            }
+                            Text(
+                                text = elapsedText,
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = etaText,
+                                color = accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { state.dubProgressFraction.coerceIn(0.02f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = accent,
+                            trackColor = Color.White.copy(alpha = 0.12f)
+                        )
+                    }
+                }
+
                 if (state.activeHindiCaption.isNotBlank() && cfg.enabled) {
                     Column(
                         modifier = Modifier

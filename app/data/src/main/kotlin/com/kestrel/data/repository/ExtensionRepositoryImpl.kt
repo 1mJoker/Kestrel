@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.data.repository
 
+import android.os.Process
+
 import com.kestrel.core.di.IoDispatcher
 import com.kestrel.data.local.PluginDao
 import com.kestrel.data.local.RepoDao
@@ -141,6 +143,7 @@ class ExtensionRepositoryImpl @Inject constructor(
 
     override suspend fun addRepository(rawInput: String): Result<RepoConfig> =
         withContext(ioDispatcher) {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
             runCatching { addRepositoryInternal(rawInput) }
         }
 
@@ -173,8 +176,11 @@ class ExtensionRepositoryImpl @Inject constructor(
         val existingByUrl = repoDao.observeAll().first()
             .map { it.toDomain(json) }
             .associateBy { it.resolvedUrl }
-        val semaphore = Semaphore(5)
-        val loadedCount = coroutineScope {
+        val existingPluginsByRepo = pluginDao.observeAll().first()
+            .map { it.toDomain(json) }
+            .groupBy { it.repoId }
+        val semaphore = Semaphore(6)
+        val prepared = coroutineScope {
             childRepoUrls.map { childUrl ->
                 async {
                     semaphore.withPermit {
@@ -187,17 +193,27 @@ class ExtensionRepositoryImpl @Inject constructor(
                             )
                             if (childParsed !is ParsedRepoPayload.CloudStreamMega) {
                                 val existingChild = existingByUrl[resolvedChildUrl] ?: existingByUrl[childUrl]
-                                syncParsedRepo(childParsed, existingRepo = existingChild)
-                                true
+                                prepareParsedRepo(
+                                    parsed = childParsed,
+                                    existingRepo = existingChild,
+                                    preloadedExistingPlugins = existingPluginsByRepo[existingChild?.id ?: childParsed.repo.id]
+                                )
                             } else {
-                                false
+                                null
                             }
-                        }.getOrDefault(false)
+                        }.getOrNull()
                     }
                 }
-            }.awaitAll().count { it }
+            }.awaitAll().filterNotNull()
         }
+        val loadedCount = prepared.size
         require(loadedCount > 0) { "Failed to load repositories from CloudStream MegaRepo" }
+        // Single coalesced DB write pass -> prevents 50+ Room invalidation freezes on UI!
+        prepared.forEach { (childRepo, _) -> repoDao.upsert(childRepo.toEntity(json)) }
+        val allMergedPlugins = prepared.flatMap { it.second }.distinctBy { it.id }
+        allMergedPlugins.chunked(350).forEach { batch ->
+            pluginDao.upsertAll(batch.map { it.toEntity(json) })
+        }
         val now = System.currentTimeMillis()
         return RepoConfig(
             id = "cloudstream_megarepo",
@@ -481,13 +497,27 @@ class ExtensionRepositoryImpl @Inject constructor(
         parsed: ParsedRepoPayload,
         existingRepo: RepoConfig? = null
     ): RepoConfig {
+        val (repo, merged) = prepareParsedRepo(parsed, existingRepo, preloadedExistingPlugins = null)
+        repoDao.upsert(repo.toEntity(json))
+        merged.chunked(350).forEach { batch ->
+            pluginDao.upsertAll(batch.map { it.toEntity(json) })
+        }
+        return repo
+    }
+
+    private suspend fun prepareParsedRepo(
+        parsed: ParsedRepoPayload,
+        existingRepo: RepoConfig? = null,
+        preloadedExistingPlugins: List<PluginMetadata>? = null
+    ): Pair<RepoConfig, List<PluginMetadata>> {
         val targetRepoId = existingRepo?.id ?: parsed.repo.id
         var repo = parsed.repo.copy(
             id = targetRepoId,
             addedAtEpochMs = existingRepo?.addedAtEpochMs ?: parsed.repo.addedAtEpochMs,
             iconUrl = parsed.repo.iconUrl ?: existingRepo?.iconUrl
         )
-        val existingPlugins = pluginDao.getByRepo(targetRepoId).map { it.toDomain(json) }
+        val existingPlugins = preloadedExistingPlugins
+            ?: pluginDao.getByRepo(targetRepoId).map { it.toDomain(json) }
         val existingById = existingPlugins.associateBy { it.id }
 
         val incomingPlugins = when (parsed) {
@@ -600,9 +630,7 @@ class ExtensionRepositoryImpl @Inject constructor(
             }
         }
 
-        repoDao.upsert(repo.toEntity(json))
-        pluginDao.upsertAll(merged.map { it.toEntity(json) })
-        return repo
+        return repo to merged
     }
 
     private suspend fun fetchSkyStreamMegaPlugins(

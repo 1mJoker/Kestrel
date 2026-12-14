@@ -123,21 +123,41 @@ private data class AmbientParticleSpec(
 @Composable
 fun AnisuAmbientCirclesBackground(
     settings: AnisuUiRedesignSettings,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dynamicTintColor: Color? = null
 ) {
     val bgColor = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
-    val accent = settings.colorSwatch.primaryColor()
-    val secondary = settings.colorSwatch.secondaryColor()
+    val accent = dynamicTintColor?.takeIf { it != Color.Transparent } ?: settings.colorSwatch.primaryColor()
+    val secondary = dynamicTintColor?.takeIf { it != Color.Transparent }?.copy(alpha = 0.85f)
+        ?: settings.colorSwatch.secondaryColor()
 
     Box(modifier = modifier.fillMaxSize().background(bgColor)) {
+        if (dynamicTintColor != null && dynamicTintColor != Color.Transparent) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to dynamicTintColor.copy(alpha = if (settings.amoledBlack) 0.42f else 0.56f),
+                                0.45f to dynamicTintColor.copy(alpha = if (settings.amoledBlack) 0.18f else 0.28f),
+                                1.0f to bgColor
+                            )
+                        )
+                    )
+            )
+        }
+
         when (settings.backgroundAnimation) {
             BackgroundAnimationStyle.NONE -> Unit
 
             BackgroundAnimationStyle.CIRCLES,
             BackgroundAnimationStyle.AURORA,
             BackgroundAnimationStyle.MESH -> {
+                // PERF (>60 FPS): Keep State objects (not `by`) so animation ticks invalidate ONLY
+                // the GPU Draw phase inside Canvas — ZERO Compose recompositions per frame!
                 val infinite = rememberInfiniteTransition(label = "aura_ambient")
-                val drift1 by infinite.animateFloat(
+                val drift1State = infinite.animateFloat(
                     initialValue = 0f,
                     targetValue = 1f,
                     animationSpec = infiniteRepeatable(
@@ -146,7 +166,7 @@ fun AnisuAmbientCirclesBackground(
                     ),
                     label = "drift1"
                 )
-                val drift2 by infinite.animateFloat(
+                val drift2State = infinite.animateFloat(
                     initialValue = 0f,
                     targetValue = 1f,
                     animationSpec = infiniteRepeatable(
@@ -157,11 +177,12 @@ fun AnisuAmbientCirclesBackground(
                 )
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    val drift1 = drift1State.value
+                    val drift2 = drift2State.value
                     val w = size.width
                     val h = size.height
                     val tintAlpha = if (settings.amoledBlack) 0.055f else 0.095f
                     val secondaryAlpha = if (settings.amoledBlack) 0.045f else 0.075f
-
                     when (settings.backgroundAnimation) {
                         BackgroundAnimationStyle.CIRCLES -> {
                             drawCircle(
@@ -231,7 +252,7 @@ fun AnisuAmbientCirclesBackground(
                     }
                 }
                 val infinite = rememberInfiniteTransition(label = "aura_particles")
-                val progress by infinite.animateFloat(
+                val progressState = infinite.animateFloat(
                     initialValue = 0f,
                     targetValue = 1f,
                     animationSpec = infiniteRepeatable(
@@ -249,9 +270,9 @@ fun AnisuAmbientCirclesBackground(
                 }
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    val progress = progressState.value
                     val w = size.width
                     val h = size.height
-                    // Subtle accent glow behind particles
                     drawCircle(
                         color = accent.copy(alpha = if (settings.amoledBlack) 0.04f else 0.07f),
                         radius = w * 0.52f,
@@ -276,7 +297,6 @@ fun AnisuAmbientCirclesBackground(
                             val y = yFrac * (h + 100f) - 50f
                             val r = 4.2f * p.sizeScale
                             val c = crystalColor.copy(alpha = p.alpha)
-                            // Soft frosted crystal halo + 6-point snowflake arms
                             drawCircle(color = c.copy(alpha = p.alpha * 0.25f), radius = r * 2.1f, center = Offset(x, y))
                             drawCircle(color = c, radius = r * 0.65f, center = Offset(x, y))
                             for (arm in 0 until 3) {
@@ -485,9 +505,17 @@ fun AnisuFloatingGlassNavBar(
         label = "aura_nav_hide_alpha"
     )
 
-    val cornerDp = (navSettings.roundnessPercent.coerceIn(0, 100) / 100f * 34f).dp
+    val barScale = navSettings.barScale.coerceIn(0.75f, 1.35f)
+    val barHeightDp = (66f * barScale).dp
+    val iconSizeDp = (23f * barScale).dp
+    val cornerDp = (navSettings.roundnessPercent.coerceIn(0, 100) / 100f * 34f * barScale).dp
     val containerShape = RoundedCornerShape(cornerDp)
-    val indicatorCornerDp = (cornerDp.value * 0.85f).dp
+    val isBigBox = navSettings.bigBoxSlidingIndicator
+    val indicatorCornerDp = if (isBigBox) {
+        (16f * barScale).coerceAtMost(cornerDp.value * 0.88f).dp
+    } else {
+        (cornerDp.value * 0.85f).dp
+    }
     val indicatorShape = RoundedCornerShape(indicatorCornerDp)
 
     val containerAlpha = (navSettings.opacityPercent.coerceIn(20, 92) / 100f) * 0.78f
@@ -537,7 +565,7 @@ fun AnisuFloatingGlassNavBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
+                .height(barHeightDp)
                 .shadow(
                     elevation = 20.dp,
                     shape = containerShape,
@@ -619,24 +647,28 @@ fun AnisuFloatingGlassNavBar(
                 val pillStartDp = slotWidth * visualLeft
                 val pillWidthDp = slotWidth * (visualRight - visualLeft)
 
-                // Large elastic liquid-glass sliding lens pill
+                // Elastic sliding indicator: Big Box rounded-rectangle glass tile OR minimal floating capsule
                 Box(
                     modifier = Modifier
-                        .offset(x = pillStartDp)
-                        .width(pillWidthDp)
-                        .fillMaxHeight()
+                        .align(Alignment.CenterStart)
+                        .offset(x = if (isBigBox) pillStartDp + 2.dp else pillStartDp + 8.dp)
+                        .width((if (isBigBox) pillWidthDp - 4.dp else pillWidthDp - 16.dp).coerceAtLeast(28.dp))
+                        .then(
+                            if (isBigBox) Modifier.fillMaxHeight().padding(vertical = 1.dp)
+                            else Modifier.height((36f * barScale).dp)
+                        )
                         .clip(indicatorShape)
                         .background(
                             Brush.horizontalGradient(
                                 colors = if (colorSwatch == AnisuColorSwatch.WHITE) {
                                     listOf(
-                                        Color.White.copy(alpha = 0.24f),
-                                        Color.White.copy(alpha = 0.14f)
+                                        Color.White.copy(alpha = if (isBigBox) 0.28f else 0.18f),
+                                        Color.White.copy(alpha = if (isBigBox) 0.16f else 0.10f)
                                     )
                                 } else {
                                     listOf(
-                                        accentColor.copy(alpha = 0.36f),
-                                        secondaryAccent.copy(alpha = 0.22f)
+                                        accentColor.copy(alpha = if (isBigBox) 0.42f else 0.26f),
+                                        secondaryAccent.copy(alpha = if (isBigBox) 0.26f else 0.14f)
                                     )
                                 }
                             )
@@ -644,17 +676,17 @@ fun AnisuFloatingGlassNavBar(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.22f),
+                                    Color.White.copy(alpha = if (isBigBox) 0.26f else 0.14f),
                                     Color.Transparent
                                 )
                             )
                         )
                         .border(
-                            width = 1.dp,
+                            width = if (isBigBox) 1.2.dp else 0.8.dp,
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.42f),
-                                    accentColor.copy(alpha = 0.28f)
+                                    Color.White.copy(alpha = if (isBigBox) 0.48f else 0.30f),
+                                    accentColor.copy(alpha = if (isBigBox) 0.34f else 0.20f)
                                 )
                             ),
                             shape = indicatorShape
@@ -691,7 +723,7 @@ fun AnisuFloatingGlassNavBar(
                                 contentDescription = tab.label,
                                 tint = if (selected) activeIconColor else Color.White.copy(alpha = 0.62f),
                                 modifier = Modifier
-                                    .size(23.dp)
+                                    .size(iconSizeDp)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale

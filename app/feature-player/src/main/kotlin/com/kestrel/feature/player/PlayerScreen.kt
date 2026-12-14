@@ -2487,9 +2487,15 @@ fun PlayerScreen(
                         }
                         item(key = "act_hindi_ai_dub") {
                             val dubOn = dubState.config.enabled && dubState.config.audioMode == DubAudioMode.HINDI_AI_DUB
+                            val dubLabel = when {
+                                !dubOn -> "AI Dub"
+                                dubState.dubEtaRemainingSec > 0 -> "Hindi Dub · ~${dubState.dubEtaRemainingSec}s"
+                                dubState.processedLinesCount > 0 -> "Hindi Dub · ON"
+                                else -> "Hindi Dub · Prep"
+                            }
                             PlayerBottomAction(
                                 icon = Icons.Outlined.RecordVoiceOver,
-                                label = if (dubOn) "Hindi Dub · ON" else "AI Dub",
+                                label = dubLabel,
                                 onClick = { sheetMode = PlayerSheetMode.AI_DUB }
                             )
                         }

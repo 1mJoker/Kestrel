@@ -212,12 +212,23 @@ jobs:
             exit 1
           fi
 
+          # Release notes = the "## [VERSION]" section of CHANGELOG.md. This text is what the
+          # Releases / Packages page and the in-app update dialog show as the changelog.
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          awk -v v="$VERSION_NAME" '
+            /^## \[/ { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > "$NOTES_FILE" || true
+          if [ ! -s "$NOTES_FILE" ]; then
+            echo "Test build #${GITHUB_RUN_NUMBER} (commit ${GITHUB_SHA::7}). Install and test, then publish." > "$NOTES_FILE"
+          fi
+
           gh release create "$TAG" "$STAGE"/*.apk \
             --repo "$GITHUB_REPOSITORY" \
             --draft \
             --target "$GITHUB_SHA" \
             --title "Kizaku ${VERSION_NAME}" \
-            --notes "Test build #${GITHUB_RUN_NUMBER} (commit ${GITHUB_SHA::7}). Install and test, then publish."
+            --notes-file "$NOTES_FILE"
 
           {
             echo "## Draft release ready: ${TAG}"

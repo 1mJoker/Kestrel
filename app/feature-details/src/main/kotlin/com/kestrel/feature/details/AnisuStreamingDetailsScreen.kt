@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,7 +85,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.onPrimaryColor
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.kestrel.core.designsystem.primaryColor
+import com.kestrel.core.designsystem.rememberDynamicPosterColor
+import com.kestrel.domain.model.CastFilmographyItem
+import com.kestrel.domain.model.CastPersonFilmography
 import com.kestrel.domain.model.ActorCredit
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.Episode
@@ -147,6 +158,7 @@ fun AnisuStreamingDetailsScreen(
     onPostComment: (String) -> Unit = {},
     onOpenRelated: (String, String) -> Unit,
     onOpenRecommendation: (MediaSummary) -> Unit,
+    onOpenCastPerson: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isLight = settings.whiteYellowDetailsTheme
@@ -203,11 +215,34 @@ fun AnisuStreamingDetailsScreen(
         }
     }
 
+    val dynamicPosterColor by rememberDynamicPosterColor(
+        imageUrl = details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl,
+        enabled = !isLight && settings.dynamicPosterBackground,
+        fallback = Color.Transparent
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
     ) {
+        // Dynamic Poster Background tint matching the opened title's poster artwork
+        if (!isLight && settings.dynamicPosterBackground && dynamicPosterColor != Color.Transparent) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to dynamicPosterColor.copy(alpha = 0.62f),
+                                0.34f to dynamicPosterColor.copy(alpha = 0.34f),
+                                0.70f to dynamicPosterColor.copy(alpha = 0.14f),
+                                1.0f to bg
+                            )
+                        )
+                    )
+            )
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1072,7 +1107,11 @@ fun AnisuStreamingDetailsScreen(
                         ) {
                             items(details.actors) { actor: ActorCredit ->
                                 Column(
-                                    modifier = Modifier.width(88.dp),
+                                    modifier = Modifier
+                                        .width(88.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onOpenCastPerson(actor.name) }
+                                        .padding(vertical = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     val initials = (actor.role?.takeIf { it.isNotBlank() } ?: actor.name)
@@ -1148,7 +1187,11 @@ fun AnisuStreamingDetailsScreen(
                         ) {
                             items(allStaff, key = { "${it.id}_${it.role}" }) { member: StaffCredit ->
                                 Column(
-                                    modifier = Modifier.width(96.dp),
+                                    modifier = Modifier
+                                        .width(96.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onOpenCastPerson(member.name) }
+                                        .padding(vertical = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     val staffInitials = member.name
@@ -1731,5 +1774,306 @@ private fun UtilityCompactChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+
+/**
+ * TMDB Cast & Creator Filmography Modal Sheet: opens whenever the user taps any cast or staff
+ * image on the Details screen, listing all Movies & TV/Anime titles created by or starring them.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CastFilmographySheet(
+    personName: String,
+    isLoading: Boolean,
+    filmography: CastPersonFilmography?,
+    errorMessage: String?,
+    originProviderId: String,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenCredit: (MediaSummary) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var filterTab by remember(personName) { mutableIntStateOf(0) } // 0=All, 1=Movies, 2=Series/Anime
+    var bioExpanded by remember(personName) { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF10131B),
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 340.dp, max = 660.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header: Cast Portrait + Name + Known For + Count
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1E2433))
+                        .border(1.5.dp, accentColor.copy(alpha = 0.5f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val initials = personName.split(" ").take(2)
+                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                        .joinToString("").ifBlank { "?" }
+                    Text(
+                        text = initials,
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val profileUrl = filmography?.profileUrl
+                    if (!profileUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = profileUrl,
+                            contentDescription = personName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = filmography?.name ?: personName,
+                        color = Color.White,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val sub = buildList {
+                        filmography?.knownForDepartment?.let { add(it) }
+                        if (filmography != null) add("${filmography.credits.size} TMDB titles")
+                    }.joinToString(" • ")
+                    if (sub.isNotBlank()) {
+                        Text(
+                            text = sub,
+                            color = Color.White.copy(alpha = 0.68f),
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            }
+
+            // Optional collapsible TMDB biography
+            val bio = filmography?.biography?.takeIf { it.isNotBlank() }
+            if (bio != null) {
+                Text(
+                    text = bio,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    maxLines = if (bioExpanded) 10 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { bioExpanded = !bioExpanded }
+                )
+            }
+
+            when {
+                isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(color = accentColor, strokeWidth = 2.5.dp)
+                            Text(
+                                text = "Loading TMDB titles for $personName…",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+
+                errorMessage != null || filmography == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(200.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = errorMessage ?: "No TMDB titles found.",
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 13.5.sp
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentColor)
+                                    .clickable(onClick = onRetry)
+                                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    color = if (accentColor == Color.White) Color(0xFF0E1015) else Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    val movieCount = filmography.credits.count { it.mediaType == "movie" }
+                    val tvCount = filmography.credits.count { it.mediaType == "tv" }
+                    val filteredCredits = remember(filmography.credits, filterTab) {
+                        when (filterTab) {
+                            1 -> filmography.credits.filter { it.mediaType == "movie" }
+                            2 -> filmography.credits.filter { it.mediaType == "tv" }
+                            else -> filmography.credits
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            0 to "All (${filmography.credits.size})",
+                            1 to "Movies ($movieCount)",
+                            2 to "Series / Anime ($tvCount)"
+                        ).forEach { (idx, label) ->
+                            val active = filterTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) accentColor else Color.White.copy(alpha = 0.08f))
+                                    .clickable { filterTab = idx }
+                                    .padding(horizontal = 13.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) {
+                                        if (accentColor == Color.White) Color(0xFF0E1015) else Color.White
+                                    } else {
+                                        Color.White.copy(alpha = 0.78f)
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        gridItems(
+                            items = filteredCredits,
+                            key = { "${it.mediaType}_${it.tmdbId}" }
+                        ) { credit: CastFilmographyItem ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onDismiss()
+                                        onOpenCredit(
+                                            MediaSummary(
+                                                id = "tmdb:${credit.tmdbId}",
+                                                providerId = originProviderId.ifBlank { "tmdb" },
+                                                providerName = "TMDB",
+                                                title = credit.title,
+                                                url = "tmdb:${credit.mediaType}:${credit.tmdbId}",
+                                                type = if (credit.mediaType == "movie") MediaType.MOVIE else MediaType.TV_SERIES,
+                                                posterUrl = credit.posterUrl,
+                                                backdropUrl = credit.backdropUrl,
+                                                year = credit.year,
+                                                rating = credit.rating
+                                            )
+                                        )
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.68f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1A1E29))
+                                ) {
+                                    if (!credit.posterUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = credit.posterUrl,
+                                            contentDescription = credit.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    val badge = credit.rating?.let { "★ ${String.format(Locale.US, "%.1f", it)}" }
+                                        ?: credit.year?.toString()
+                                    if (!badge.isNullOrBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(6.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color.Black.copy(alpha = 0.72f))
+                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = badge,
+                                                color = if (badge.startsWith("★")) Color(0xFFFACC15) else Color.White,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    text = credit.title,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 15.sp
+                                )
+                                if (!credit.role.isNullOrBlank()) {
+                                    Text(
+                                        text = credit.role,
+                                        color = Color.White.copy(alpha = 0.56f),
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

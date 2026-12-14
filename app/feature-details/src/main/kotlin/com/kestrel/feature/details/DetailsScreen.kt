@@ -369,6 +369,7 @@ fun DetailsScreen(
                             )
                         },
                         onOpenRecommendation = onOpenMedia,
+                        onOpenCastPerson = viewModel::openCastFilmography,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else if (isModernHub) {
@@ -583,7 +584,7 @@ fun DetailsScreen(
                                             items = details.actors,
                                             key = { idx, actor -> "${actor.name}_$idx" }
                                         ) { _, actor ->
-                                            CastAvatarCard(actor = actor, headers = details.posterHeaders)
+                                            CastAvatarCard(actor = actor, headers = details.posterHeaders, onClick = { viewModel.openCastFilmography(actor.name) })
                                         }
                                     }
                                 }
@@ -866,7 +867,7 @@ fun DetailsScreen(
                                             items = details.actors,
                                             key = { idx, actor -> "${actor.name}_$idx" }
                                         ) { _, actor ->
-                                            CastAvatarCard(actor = actor, headers = details.posterHeaders)
+                                            CastAvatarCard(actor = actor, headers = details.posterHeaders, onClick = { viewModel.openCastFilmography(actor.name) })
                                         }
                                     }
                                 }
@@ -1135,6 +1136,21 @@ fun DetailsScreen(
                     }
                 )
             }
+        }
+
+        val activeCastName = state.selectedCastName
+        if (!activeCastName.isNullOrBlank()) {
+            CastFilmographySheet(
+                personName = activeCastName,
+                isLoading = state.isLoadingCastFilmography,
+                filmography = state.castFilmography,
+                errorMessage = state.castFilmographyError,
+                originProviderId = state.details?.providerId.orEmpty(),
+                accentColor = KestrelTheme.colors.accent,
+                onDismiss = viewModel::dismissCastFilmography,
+                onRetry = { viewModel.openCastFilmography(activeCastName) },
+                onOpenCredit = onOpenMedia
+            )
         }
 
         if (state.isDownloadSheetOpen && state.details != null) {
@@ -1969,12 +1985,17 @@ private fun MetadataStrip(details: MediaDetails) {
 @Composable
 private fun CastAvatarCard(
     actor: ActorCredit,
-    headers: Map<String, String>
+    headers: Map<String, String>,
+    onClick: () -> Unit = {}
 ) {
     val colors = KestrelTheme.colors
     val imageReq = rememberKestrelImageRequest(actor.imageUrl, headers, 200, 200)
     Column(
-        modifier = Modifier.width(84.dp),
+        modifier = Modifier
+            .width(84.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {

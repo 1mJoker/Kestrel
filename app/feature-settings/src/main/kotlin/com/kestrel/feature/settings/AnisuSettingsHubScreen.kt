@@ -1275,6 +1275,21 @@ private fun ThemeSettingsContent(
         }
 
         item {
+            SettingsSectionLabel("DYNAMIC POSTER BACKGROUND")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                SettingsToggleRow(
+                    title = "Dynamic Poster Background",
+                    subtitle = "Automatically match Home background to active Hero poster & Details background to opened poster",
+                    checked = settings.dynamicPosterBackground,
+                    accent = accent,
+                    onCheckedChange = { enabled ->
+                        onUpdate { it.copy(dynamicPosterBackground = enabled) }
+                    }
+                )
+            }
+        }
+
+        item {
             SettingsSectionLabel("SYSTEM THEME & TYPOGRAPHY")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1372,6 +1387,29 @@ private fun NavBarSettingsContent(
                         valueRange = 20f..95f,
                         accent = accent,
                         onValueChange = { v -> onUpdate { it.copy(navBar = it.navBar.copy(opacityPercent = v.roundToInt())) } }
+                    )
+
+                    LabeledSliderRow(
+                        title = "Navigation Bar Size",
+                        subtitle = "Increase or decrease the height and icon size of the bottom nav bar",
+                        valueLabel = "${(nav.barScale * 100f).roundToInt()}%",
+                        value = nav.barScale,
+                        valueRange = 0.75f..1.35f,
+                        accent = accent,
+                        onValueChange = { v ->
+                            onUpdate { it.copy(navBar = it.navBar.copy(barScale = v.coerceIn(0.75f, 1.35f))) }
+                        }
+                    )
+
+                    SettingsToggleRow(
+                        title = "Big Box sliding effect",
+                        subtitle = "Bold rounded-rectangle glass box that slides elastically across tabs (off = minimal pill)",
+                        checked = nav.bigBoxSlidingIndicator,
+                        accent = accent,
+                        onCheckedChange = { v ->
+                            onUpdate { it.copy(navBar = it.navBar.copy(bigBoxSlidingIndicator = v)) }
+                        },
+                        innerPadding = false
                     )
 
                     SettingsToggleRow(
@@ -1565,11 +1603,14 @@ private fun LayoutSettingsContent(
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsToggleRow(
-                        title = "Dynamic backdrop coloring",
-                        subtitle = "Tint detail & home surfaces from active artwork",
-                        checked = customize.dynamicBackground,
+                        title = "Dynamic Poster Background",
+                        subtitle = "Match Home background to active Hero poster & Details background to opened poster color",
+                        checked = settings.dynamicPosterBackground,
                         accent = accent,
-                        onCheckedChange = onToggleDynamicBg
+                        onCheckedChange = { enabled ->
+                            onUpdate { it.copy(dynamicPosterBackground = enabled) }
+                            onToggleDynamicBg(enabled)
+                        }
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsToggleRow(
@@ -1580,15 +1621,35 @@ private fun LayoutSettingsContent(
                         onCheckedChange = onToggleVerticalEpisodes
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val posterLabel = when {
+                            settings.posterSizeScale <= 0.85f -> "Compact (${(settings.posterSizeScale * 100f).roundToInt()}%)"
+                            settings.posterSizeScale >= 1.22f -> "Large (${(settings.posterSizeScale * 100f).roundToInt()}%)"
+                            else -> "${(settings.posterSizeScale * 100f).roundToInt()}%"
+                        }
                         LabeledSliderRow(
-                            title = "Hero banner height",
-                            subtitle = "Adjust header height across phone home screens",
-                            valueLabel = "${customize.heroHeightDp} dp",
-                            value = customize.heroHeightDp.toFloat(),
-                            valueRange = 420f..680f,
+                            title = "Poster Size",
+                            subtitle = "Resize poster cards across Home rows and category grids",
+                            valueLabel = posterLabel,
+                            value = settings.posterSizeScale,
+                            valueRange = 0.75f..1.40f,
                             accent = accent,
-                            onValueChange = { v -> onSetHeroHeight(v.roundToInt()) }
+                            onValueChange = { v ->
+                                onUpdate { it.copy(posterSizeScale = v.coerceIn(0.75f, 1.40f)) }
+                            }
+                        )
+                        LabeledSliderRow(
+                            title = "Header / Hero Size",
+                            subtitle = "Increase or decrease the Home hero banner height",
+                            valueLabel = "${(settings.heroHeaderScale * 100f).roundToInt()}%",
+                            value = settings.heroHeaderScale,
+                            valueRange = 0.75f..1.35f,
+                            accent = accent,
+                            onValueChange = { v ->
+                                val clamped = v.coerceIn(0.75f, 1.35f)
+                                onUpdate { it.copy(heroHeaderScale = clamped) }
+                                onSetHeroHeight((565f * clamped).roundToInt().coerceIn(420, 680))
+                            }
                         )
                         Text("Detail layout style", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

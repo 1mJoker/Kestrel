@@ -150,7 +150,11 @@ data class AnisuNavBarSettings(
     val roundnessPercent: Int = 75,
     val opacityPercent: Int = 50,
     val blurEnabled: Boolean = true,
-    val hideOnScrollDown: Boolean = true
+    val hideOnScrollDown: Boolean = true,
+    /** Scales navigation bar height, padding & icons (0.75 = Compact .. 1.35 = Large). */
+    val barScale: Float = 1.0f,
+    /** When true, renders the bold rounded-rectangle "Big Box" elastic sliding indicator. */
+    val bigBoxSlidingIndicator: Boolean = true
 )
 
 /**
@@ -236,7 +240,13 @@ data class AnisuUiRedesignSettings(
     val titleLanguage: TitleLanguagePreference = TitleLanguagePreference.ENGLISH,
     val homeRows: List<HomeRowConfig> = DefaultAnisuHomeRows,
     val playback: AnisuPlaybackPreferences = AnisuPlaybackPreferences(),
-    val systemAndBackup: AnisuSystemAndBackupSettings = AnisuSystemAndBackupSettings()
+    val systemAndBackup: AnisuSystemAndBackupSettings = AnisuSystemAndBackupSettings(),
+    /** Scales poster card width across Home rows & category grids (0.75f..1.40f). */
+    val posterSizeScale: Float = 1.0f,
+    /** Scales Home Hero Header height (0.75f..1.35f). */
+    val heroHeaderScale: Float = 1.0f,
+    /** Extracts active Hero/Details poster color to smoothly tint Home & Details backgrounds. */
+    val dynamicPosterBackground: Boolean = true
 )
 
 /**
@@ -392,4 +402,31 @@ data class AppUpdatesOverview(
     val repoForks: Int = 0,
     val commits: List<RepoCommitItem> = emptyList(),
     val releases: List<RepoReleaseSummary> = emptyList()
+)
+
+
+@Serializable
+data class CastFilmographyItem(
+    val tmdbId: Int,
+    val title: String,
+    val mediaType: String, // "movie" or "tv"
+    val year: Int? = null,
+    val rating: Double? = null,
+    val role: String? = null,
+    val department: String? = null,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val popularity: Double = 0.0
+)
+
+@Serializable
+data class CastPersonFilmography(
+    val tmdbPersonId: Int,
+    val name: String,
+    val profileUrl: String? = null,
+    val knownForDepartment: String? = null,
+    val biography: String? = null,
+    val birthday: String? = null,
+    val placeOfBirth: String? = null,
+    val credits: List<CastFilmographyItem> = emptyList()
 )

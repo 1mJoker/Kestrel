@@ -50,6 +50,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import android.os.Process
+import com.kestrel.data.util.throttleLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -95,11 +98,18 @@ class MangaRepositoryImpl @Inject constructor(
     private val scriptNovelProviders = ConcurrentHashMap<String, MangaSourceProvider>()
     private val failedLoadCooldownUntil = ConcurrentHashMap<String, Long>()
 
+    // PERF: Throttle burst DB emissions and decode 1,500+ extension JSON rows strictly off Main Thread
     override val repositories: Flow<List<MangaRepoConfig>> =
-        mangaRepoDao.observeAll().map { list -> list.map { it.toDomain() } }
+        mangaRepoDao.observeAll()
+            .throttleLatest(280L)
+            .map { list -> list.map { it.toDomain() } }
+            .flowOn(ioDispatcher)
 
     override val extensions: Flow<List<MangaExtensionMetadata>> =
-        mangaExtensionDao.observeAll().map { list -> list.map { it.toDomain(json) } }
+        mangaExtensionDao.observeAll()
+            .throttleLatest(380L)
+            .map { list -> list.map { it.toDomain(json) } }
+            .flowOn(ioDispatcher)
 
     override val readerSettings: Flow<MangaReaderSettings> =
         appPreferences.mangaReaderSettings
@@ -108,7 +118,9 @@ class MangaRepositoryImpl @Inject constructor(
         appPreferences.novelReaderSettings
 
     override val libraryEntries: Flow<List<MangaProgressInfo>> =
-        mangaLibraryDao.observeAll().map { list ->
+        mangaLibraryDao.observeAll()
+            .throttleLatest(250L)
+            .map { list ->
             list.map { entity ->
                 val readIds = runCatching {
                     json.decodeFromString<List<String>>(entity.readChapterIdsJson)
@@ -209,7 +221,10 @@ class MangaRepositoryImpl @Inject constructor(
     }
 
     override suspend fun addRepository(rawInput: String): Result<MangaRepoConfig> =
-        withContext(ioDispatcher) { runCatching { addRepositoryInternal(rawInput) } }
+        withContext(ioDispatcher) {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+            runCatching { addRepositoryInternal(rawInput) }
+        }
 
     private suspend fun addRepositoryInternal(rawInput: String): MangaRepoConfig {
         val trimmed = rawInput.trim()
@@ -262,7 +277,10 @@ class MangaRepositoryImpl @Inject constructor(
         if (isKotatsu && existingEntities.isNotEmpty() && existingEntities.size < merged.size) {
             mangaExtensionDao.deleteByRepo(parsed.repo.id)
         }
-        mangaExtensionDao.upsertAll(merged.map { it.toEntity(json) })
+        val entities = merged.map { it.toEntity(json) }
+        entities.chunked(350).forEach { batch ->
+            mangaExtensionDao.upsertAll(batch)
+        }
         return parsed.repo
     }
 

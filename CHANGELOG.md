@@ -2,11 +2,31 @@
 
 All notable changes to **Kestrel** are listed here. Newest version on top.
 
-## [Unreleased -  Glass]
+## [0.6.1] - 2026-12-14
 
+### Added
+- Added Dynamic Poster Background: the Home hero and the Details page now take their colors from the active poster (Settings → Appearance → Layout & UI Style → Details & Hero Customization, also under Theme).
+- Added Poster Size (75%–140%) and Header / Hero Size (75%–135%) sliders to resize poster cards and the Home hero banner.
+- Added Navigation Bar Size (75%–135%) and a "Big Box sliding effect" for the glass nav bar (Settings → Appearance → Navigation bar).
+- Added pull-to-refresh on Home with a smooth Material 3 indicator tinted to the active poster color.
+- Added clickable Cast & Staff portraits on Details: open their TMDB profile with every movie, series and anime they worked on, then tap a title to open it.
+- Added live Elapsed Time and Estimated Remaining Time (ETA) for Hindi AI Dubbing, in the dub sheet and on the player bar.
+- Added the Glass phone shell: full-bleed hero Home, floating glass nav bar (Home / Search / Schedule / Profile), Schedule tab (TMDB weekly airing) and Profile hub with My List.
+- Added the streaming-style Details page (cast, staff, tags, ratings, studios, franchise) when Glass is active and Details layout is "Streaming".
 
-- Glass phone shell: full-bleed hero Home, floating glass nav bar (Home / Search / Schedule / Profile), Schedule tab (TMDB weekly airing) and Profile hub with My List.
-- Streaming-style Details page (cast, staff, tags, ratings, studios, franchise) is used when Glass is active and Details layout is "Streaming".
+### Fixed
+- Fixed Hindi AI Dubbing crashes: native crash when stopping or switching dubs, and out-of-memory crashes on low-RAM devices.
+- Fixed silent Hindi dub audio on HLS streams.
+- Fixed white blobs spilling over characters and faces in Manga translation; text now stays inside the bubble.
+- Fixed Manga pages collapsing or jumping while scrolling in the reader.
+- Fixed the Manga Translate button being hard to see over white pages.
+- Fixed the app freezing for a moment after adding a large repository.
+
+### Improved
+- Smoother Manga reading: pages load at screen width with a 5-page look-ahead, for scrolling above 60 FPS.
+- Faster Hindi dubbing: voice pack extraction is 5–8x quicker and 5-minute blocks dub in under a minute.
+- Cleaner Manga provider browse: one inline search bar next to Back, so the manga grid starts higher.
+- Smoother startup and scrolling: repository sync is written to the database in one go, translation setup is deferred, and ambient background animations run on the GPU.
 
 ## [0.6.0] - 2026-12-07
 

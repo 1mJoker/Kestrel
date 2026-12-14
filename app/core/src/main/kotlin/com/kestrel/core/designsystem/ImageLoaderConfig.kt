@@ -19,6 +19,8 @@ import coil3.request.allowHardware
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.size.Precision
+import coil3.request.CachePolicy
+import coil3.size.Dimension
 import coil3.size.Size
 import com.kestrel.core.perf.BackgroundThreadPriority
 import okhttp3.Dispatcher
@@ -347,5 +349,51 @@ fun rememberKestrelOriginalImageRequest(
                 }
                 .build()
         }
+    }
+}
+
+
+/**
+ * Builds a screen-width-constrained, hardware-backed Coil 3 [ImageRequest] for ultra-smooth
+ * >60 FPS manga/webtoon page loading and lookahead prefetching without decoding giant 80 MB
+ * full-resolution bitmaps.
+ */
+fun buildKestrelMangaPageImageRequest(
+    context: Context,
+    url: String?,
+    headers: Map<String, String>,
+    targetWidthPx: Int,
+    retryNonce: Int = 0
+): ImageRequest? {
+    val cleanUrl = KestrelImageLoading.normalizeImageUrl(url) ?: return null
+    val clampedWidth = targetWidthPx.coerceIn(720, 1440)
+    return ImageRequest.Builder(context)
+        .data(cleanUrl)
+        .size(Size(clampedWidth, Dimension.Undefined))
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .allowHardware(true)
+        .crossfade(false)
+        .memoryCacheKey("${cleanUrl}_${clampedWidth}_$retryNonce")
+        .apply {
+            if (headers.isNotEmpty()) {
+                val hb = NetworkHeaders.Builder()
+                headers.forEach { (k, v) -> hb[k] = v }
+                httpHeaders(hb.build())
+            }
+        }
+        .build()
+}
+
+@Composable
+fun rememberKestrelMangaPageImageRequest(
+    url: String?,
+    headers: Map<String, String>,
+    targetWidthPx: Int,
+    retryNonce: Int = 0
+): ImageRequest? {
+    val context = LocalContext.current
+    return remember(url, headers, targetWidthPx, retryNonce) {
+        buildKestrelMangaPageImageRequest(context, url, headers, targetWidthPx, retryNonce)
     }
 }
