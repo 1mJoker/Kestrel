@@ -1550,7 +1550,7 @@ object MangaTranslateRuntime {
                 // Reject leaked regions that expand far beyond the original dialogue ink
                 if (outW > bw * 2.15f || outH > bh * 2.10f) return BubbleHit(null, isDarkBubble)
                 if ((outW * outH) > (bw * bh * 3.1f)) return BubbleHit(null, isDarkBubble)
-                if (outW > imgW * 0.44f || outH > imgH * 0.34f) return BubbleHit(null, isDarkBubble)
+                if (outW > w * 0.44f || outH > h * 0.34f) return BubbleHit(null, isDarkBubble)
                 val steps = 16
                 val spanW = max(1, maxX - minX + 1).toFloat()
                 val spanH = max(1, maxY - minY)
