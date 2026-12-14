@@ -102,6 +102,7 @@ import com.kestrel.domain.model.Episode
 import com.kestrel.domain.model.MediaCommentItem
 import com.kestrel.domain.model.MediaDetails
 import com.kestrel.domain.model.MediaSummary
+import com.kestrel.domain.model.MediaType
 import com.kestrel.domain.model.MediaTagPercent
 import com.kestrel.domain.model.PopularityRankBadge
 import com.kestrel.domain.model.RatingBucketStat
@@ -2062,7 +2063,7 @@ fun CastFilmographySheet(
                                 )
                                 if (!credit.role.isNullOrBlank()) {
                                     Text(
-                                        text = credit.role,
+                                        text = credit.role.orEmpty(),
                                         color = Color.White.copy(alpha = 0.56f),
                                         fontSize = 10.5.sp,
                                         maxLines = 1,
