@@ -2,8 +2,11 @@
 package com.kestrel.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,24 +25,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext as FilledSkipNext
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Subtitles
@@ -59,15 +68,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -75,7 +88,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
+import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.TvModalFocusScope
+import com.kestrel.core.designsystem.rememberKestrelTvImageRequest
 import com.kestrel.core.designsystem.tvFocusable
 import com.kestrel.domain.model.Episode
 import com.kestrel.domain.model.StreamSource
@@ -86,14 +101,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Second selectable TV Player UI ("Cinema Minimal Dock"):
- * - Top-right live clock & dynamically calculated "Ends at HH:mm"
- * - Bottom-left bold Title + year/episode subtitle
- * - Full-width sleek white seekbar
- * - Row of 7 circular white-focus icon buttons (Play/Pause, Subtitles, Audio, Quality, Servers, Display & Speed, Next)
- * - Dedicated Quality picker (video resolution tracks + max-quality cap) styled like the Audio overlay
- * - Right-aligned elapsed / total runtime
- * - Full-screen dark frosted overlays (especially Audio overlay with PCM amplification & speed)
+ * TV Movie & Anime Cinema Player HUD:
+ * - Top-left bold Title + S01 E01 • Episode Name subtitle; Top-right crisp 12h clock (e.g. 8:22 PM)
+ * - Floating scrub preview thumbnail card with timestamp above scrubber thumb when seeking/focused
+ * - Inline floating horizontal episode thumbnail strip right above scrubber when Episodes icon is toggled
+ * - Bottom dock in TWO selectable styles via Settings -> App Customize -> "Show Glass Bar in TV Player":
+ *   1) Glass Bar (Default, showGlassBar = true): sleek translucent frosted glass container behind scrubber & controls
+ *   2) Borderless Minimal (showGlassBar = false): controls float directly over clean bottom vignette
+ * - Left circular buttons: Prev, Glowing Play/Pause, Next, Replay 10s
+ * - Right circular buttons: CC (Subtitles), Volume/Audio, HD (Quality), Servers, Episodes (or Display/Speed)
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -113,6 +129,10 @@ fun TvCinemaPlayerHudOverlay(
     hasPrevEpisode: Boolean,
     nextEpisode: Episode?,
     episodes: List<Episode> = emptyList(),
+    currentEpisodeId: String? = null,
+    fallbackBackdropUrl: String? = null,
+    posterHeaders: Map<String, String> = emptyMap(),
+    showGlassBar: Boolean = true,
     audioTracks: List<TrackOption>,
     subtitleTracks: List<TrackOption>,
     disableSubtitles: Boolean,
@@ -121,8 +141,10 @@ fun TvCinemaPlayerHudOverlay(
     onChangePopup: (TvPlayerPopup) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onReplay10s: () -> Unit = { onSeekTo((positionMs - 10_000L).coerceAtLeast(0L)) },
     onPreviousEpisode: () -> Unit,
     onNextEpisode: () -> Unit,
+    onSelectEpisode: (Episode) -> Unit = {},
     onSelectSource: (StreamSource) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectResizeMode: (Int) -> Unit,
@@ -145,11 +167,17 @@ fun TvCinemaPlayerHudOverlay(
     onUserInteraction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scale = uiScale.coerceIn(0.75f, 1.60f)
+    val scale = uiScale.coerceIn(0.85f, 1.35f)
     val playPauseFocus = remember { FocusRequester() }
     val episodesFocus = remember { FocusRequester() }
+    val episodeStripFirstFocus = remember { FocusRequester() }
     val overlayInitialFocus = remember { FocusRequester() }
+
+    val showInlineEpisodes = activePopup == TvPlayerPopup.EPISODES && episodes.isNotEmpty()
+    val isModalPopupOpen = activePopup != TvPlayerPopup.NONE && activePopup != TvPlayerPopup.EPISODES
+
     var previousPopup by remember { mutableStateOf(TvPlayerPopup.NONE) }
+    var seekFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(visible, activePopup) {
         if (visible && activePopup == TvPlayerPopup.NONE) {
@@ -160,296 +188,480 @@ fun TvCinemaPlayerHudOverlay(
                 playPauseFocus
             }
             runCatching { targetFocus.requestFocus() }
+        } else if (showInlineEpisodes) {
+            delay(80)
+            runCatching { episodeStripFirstFocus.requestFocus() }
         }
         previousPopup = activePopup
     }
 
-    AnimatedVisibility(
-        visible = (visible || activePopup != TvPlayerPopup.NONE) && activePopup != TvPlayerPopup.EPISODES,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = modifier.fillMaxSize()
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (activePopup == TvPlayerPopup.NONE) {
-                var currentClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(visible) {
-                    while (visible) {
-                        currentClockMs = System.currentTimeMillis()
-                        delay(1000L)
-                    }
-                }
-                val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-                val clockText = remember(currentClockMs) { timeFormatter.format(Date(currentClockMs)) }
-                val remainingScaledMs = if (durationMs > positionMs && playbackSpeed > 0f) {
-                    ((durationMs - positionMs) / playbackSpeed).toLong()
-                } else {
-                    0L
-                }
-                val endsAtText = remember(currentClockMs, remainingScaledMs) {
-                    timeFormatter.format(Date(currentClockMs + remainingScaledMs))
-                }
+    // Live 12-hour clock (e.g. "8:22 PM") refreshed every 15s while HUD is visible
+    var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(visible || showInlineEpisodes) {
+        if (visible || showInlineEpisodes) {
+            clockNowMs = System.currentTimeMillis()
+            while (true) {
+                delay(15_000L)
+                clockNowMs = System.currentTimeMillis()
+            }
+        }
+    }
+    val clockFormat = remember { SimpleDateFormat("h:mm a", Locale.US) }
+    val clockText = remember(clockNowMs) { clockFormat.format(Date(clockNowMs)) }
 
-                // Soft bottom cinema vignette + subtle top-right legibility scrim
+    val textShadow = remember {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.72f),
+            offset = Offset(0f, 2f),
+            blurRadius = 10f
+        )
+    }
+
+    val currentEpisode = remember(episodes, currentEpisodeId) {
+        episodes.firstOrNull { it.id == currentEpisodeId }
+    }
+    val previewArtUrl = currentEpisode?.posterUrl?.takeIf { it.isNotBlank() } ?: fallbackBackdropUrl
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Main TV HUD (shown when visible or while inline episode strip is open, hidden behind full modals)
+        AnimatedVisibility(
+            visible = (visible || showInlineEpisodes) && !isModalPopupOpen,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Soft top vignette for crisp Title & Clock legibility
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .width(240.dp)
-                        .height(110.dp)
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(140.dp)
                         .background(
-                            Brush.radialGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
                             )
                         )
                 )
+
+                // Soft bottom vignette
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(250.dp)
+                        .height(if (showInlineEpisodes) 320.dp else 240.dp)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.90f))
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.86f))
                             )
                         )
                 )
 
-                // Subtle center buffering indicator (only while buffering)
+                // Subtle center buffering spinner
                 if (isBuffering) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(64.dp * scale)
+                            .size(62.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f)),
+                            .background(Color.Black.copy(alpha = 0.56f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(
                             color = Color.White,
-                            strokeWidth = 3.dp * scale.coerceAtMost(1.3f),
-                            modifier = Modifier.size(30.dp * scale)
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                 }
 
-                // Top-right Live Clock & "Ends at HH:mm" (controlled by TV Playback -> Show Clock in OSD)
-                if (showOsdClock) {
+                // TOP BAR: Left Title + S01 E01 • Episode Title | Right Clock (e.g. 8:22 PM)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 36.dp, vertical = 26.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
                     Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(2.dp * scale),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 24.dp, end = 34.dp)
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = clockText,
-                            fontSize = (18f * scale).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                        if (durationMs > 0L) {
-                            Text(
-                                text = "Ends at $endsAtText",
-                                fontSize = (12f * scale).sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
-                        }
-                    }
-                }
-
-                // Bottom-anchored Nuvio-style minimal dock
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 36.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp * scale.coerceAtMost(1.3f))
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp * scale.coerceAtMost(1.3f))) {
-                        Text(
                             text = title,
-                            fontSize = (23f * scale).sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            style = TextStyle(
+                                fontSize = (28f * scale.coerceAtMost(1.15f)).sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                shadow = textShadow
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (!subtitleLabel.isNullOrBlank()) {
                             Text(
                                 text = subtitleLabel,
-                                fontSize = (13f * scale).sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.78f),
+                                style = TextStyle(
+                                    fontSize = (14f * scale.coerceAtMost(1.15f)).sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.86f),
+                                    shadow = textShadow
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // Full-width thin white seekbar
-                    val progress = if (durationMs > 0L) {
-                        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                    } else 0f
-                    var seekFocused by remember { mutableStateOf(false) }
-
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(18.dp * scale.coerceAtMost(1.3f))
-                            .onFocusChanged {
-                                seekFocused = it.isFocused || it.hasFocus
-                                if (seekFocused) onUserInteraction()
-                            }
-                            .tvFocusable(
-                                shape = CircleShape,
-                                focusedScale = 1f,
-                                focusedBorderColor = Color.Transparent,
-                                unfocusedBorderColor = Color.Transparent,
-                                onClick = onTogglePlayPause
-                            )
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyUp && durationMs > 0L) {
-                                    when (ev.key) {
-                                        Key.DirectionLeft -> {
-                                            onSeekTo((positionMs - 10_000L).coerceAtLeast(0L))
-                                            true
-                                        }
-                                        Key.DirectionRight -> {
-                                            onSeekTo((positionMs + 10_000L).coerceAtMost(durationMs))
-                                            true
-                                        }
-                                        else -> false
-                                    }
-                                } else {
-                                    false
-                                }
-                            },
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        val trackHeight = (if (seekFocused) 5.dp else 3.dp) * scale.coerceAtMost(1.3f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(trackHeight)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.28f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progress)
-                                    .height(trackHeight)
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                            )
-                        }
-                        val thumbSize = (if (seekFocused) 13.dp else 9.dp) * scale.coerceAtMost(1.35f)
-                        val maxOffsetPx = (
-                            constraints.maxWidth - with(LocalDensity.current) { thumbSize.toPx() }
-                        ).coerceAtLeast(0f)
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset((maxOffsetPx * progress).roundToInt(), 0) }
-                                .size(thumbSize)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                    }
-
-                    // Row of Action Controls + Dedicated Episodes Option + Elapsed/Total Runtime
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp * scale),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TvCinemaDockIconButton(
-                                icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                scale = scale,
-                                focusRequester = playPauseFocus,
-                                onFocused = onUserInteraction,
-                                onClick = onTogglePlayPause
-                            )
-                            TvCinemaDockIconButton(
-                                icon = Icons.Outlined.Subtitles,
-                                contentDescription = "Subtitles",
-                                scale = scale,
-                                onFocused = onUserInteraction,
-                                onClick = { onChangePopup(TvPlayerPopup.SUBTITLES) }
-                            )
-                            TvCinemaDockIconButton(
-                                icon = Icons.Outlined.GraphicEq,
-                                contentDescription = "Audio",
-                                scale = scale,
-                                onFocused = onUserInteraction,
-                                onClick = { onChangePopup(TvPlayerPopup.AUDIO) }
-                            )
-                            TvCinemaDockIconButton(
-                                icon = Icons.Outlined.HighQuality,
-                                contentDescription = "Quality",
-                                scale = scale,
-                                onFocused = onUserInteraction,
-                                onClick = { onChangePopup(TvPlayerPopup.VIDEO_QUALITY) }
-                            )
-                            TvCinemaDockIconButton(
-                                icon = Icons.Outlined.Dns,
-                                contentDescription = "Servers",
-                                scale = scale,
-                                onFocused = onUserInteraction,
-                                onClick = { onChangePopup(TvPlayerPopup.QUALITY) }
-                            )
-                            TvCinemaDockIconButton(
-                                icon = Icons.Outlined.DisplaySettings,
-                                contentDescription = "Display & Speed",
-                                scale = scale,
-                                onFocused = onUserInteraction,
-                                onClick = { onChangePopup(TvPlayerPopup.RESIZE) }
-                            )
-                            if (episodes.isNotEmpty()) {
-                                TvCinemaDockEpisodesButton(
-                                    scale = scale,
-                                    focusRequester = episodesFocus,
-                                    onFocused = onUserInteraction,
-                                    onClick = { onChangePopup(TvPlayerPopup.EPISODES) }
-                                )
-                            }
-                            TvCinemaDockIconButton(
-                                icon = if (nextEpisode != null) Icons.Filled.FilledSkipNext else Icons.Outlined.FastForward,
-                                contentDescription = if (nextEpisode != null) "Next Episode" else "Skip Forward 30s",
-                                scale = scale,
-                                onFocused = onUserInteraction,
-                                onClick = {
-                                    if (nextEpisode != null) {
-                                        onNextEpisode()
-                                    } else if (durationMs > 0L) {
-                                        onSeekTo((positionMs + 30_000L).coerceAtMost(durationMs))
-                                    }
-                                }
-                            )
-                        }
-
+                    if (showOsdClock) {
                         Text(
-                            text = "${formatTimeFn(positionMs)} / ${formatTimeFn(durationMs)}",
-                            fontSize = (13f * scale).sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.88f)
+                            text = clockText,
+                            style = TextStyle(
+                                fontSize = (18f * scale.coerceAtMost(1.15f)).sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.92f),
+                                shadow = textShadow
+                            ),
+                            modifier = Modifier.padding(start = 24.dp, top = 4.dp)
                         )
                     }
                 }
-            } else {
-                // Full-screen frosted modal panel with isolated focus (matches Screenshot 2)
-                val padFactor = if (scale > 1f) (2f - scale).coerceIn(0.65f, 1f) else 1f
-                TvModalFocusScope(
+
+                // BOTTOM STACK: (1) Floating Preview & Inline Episode Strip  +  (2) Glass or Borderless Dock
+                val progress = if (durationMs > 0L) {
+                    (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            start = if (showGlassBar) 28.dp else 36.dp,
+                            end = if (showGlassBar) 28.dp else 36.dp,
+                            bottom = if (showGlassBar) 22.dp else 26.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Floating row above scrubber: Scrub Preview Card (left/thumb-aligned) & Inline Episode Strip (right)
+                    if (seekFocused || showInlineEpisodes) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(132.dp)
+                        ) {
+                            val totalWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+                            val previewWidthDp = 188.dp
+                            val previewWidthPx = with(LocalDensity.current) { previewWidthDp.toPx() }
+
+                            // Scrub Preview Bubble (shown when scrubber is focused)
+                            if (seekFocused) {
+                                val targetX = ((totalWidthPx * progress) - (previewWidthPx / 2f))
+                                    .coerceIn(0f, (totalWidthPx - previewWidthPx).coerceAtLeast(0f))
+                                TvScrubPreviewBubble(
+                                    imageUrl = previewArtUrl,
+                                    headers = posterHeaders,
+                                    timestamp = formatTimeFn(positionMs),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .offset { IntOffset(targetX.roundToInt(), 0) }
+                                        .width(previewWidthDp)
+                                )
+                            }
+
+                            // Inline Floating Episode Thumbnail Strip (shown when Episodes icon is toggled)
+                            AnimatedVisibility(
+                                visible = showInlineEpisodes,
+                                enter = fadeIn(tween(140)) + slideInVertically(tween(160)) { it / 3 },
+                                exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { it / 3 },
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .fillMaxWidth(if (seekFocused) 0.56f else 0.58f)
+                            ) {
+                                TvInlineEpisodeStrip(
+                                    episodes = episodes,
+                                    currentEpisodeId = currentEpisodeId,
+                                    fallbackBackdropUrl = fallbackBackdropUrl,
+                                    posterHeaders = posterHeaders,
+                                    firstItemFocus = episodeStripFirstFocus,
+                                    onSelectEpisode = onSelectEpisode,
+                                    onDismiss = {
+                                        onChangePopup(TvPlayerPopup.NONE)
+                                        onUserInteraction()
+                                    },
+                                    onUserInteraction = onUserInteraction
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom Scrubber & Circular Icon Controls — Glass Bar (Default) vs Borderless Minimal
+                    val dockModifier = if (showGlassBar) {
+                        val barShape = RoundedCornerShape(22.dp)
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(barShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xA6222833),
+                                        Color(0xCC12161E)
+                                    )
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), barShape)
+                            .padding(horizontal = 22.dp, vertical = 16.dp)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    }
+
+                    Column(
+                        modifier = dockModifier,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // ROW 1: Elapsed Time  —  Scrubber Track + Glowing Thumb  —  Total Duration
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text(
+                                text = formatTimeFn(positionMs),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.94f)
+                            )
+
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(22.dp)
+                                    .onFocusChanged {
+                                        seekFocused = it.isFocused || it.hasFocus
+                                        if (seekFocused) onUserInteraction()
+                                    }
+                                    .tvFocusable(
+                                        shape = CircleShape,
+                                        focusedScale = 1f,
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        onClick = onTogglePlayPause
+                                    )
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && durationMs > 0L) {
+                                            when (ev.key) {
+                                                Key.DirectionLeft -> {
+                                                    onSeekTo((positionMs - 10_000L).coerceAtLeast(0L))
+                                                    onUserInteraction()
+                                                    true
+                                                }
+                                                Key.DirectionRight -> {
+                                                    onSeekTo((positionMs + 10_000L).coerceAtMost(durationMs))
+                                                    onUserInteraction()
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        } else {
+                                            false
+                                        }
+                                    },
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                val trackHeight = if (seekFocused) 7.dp else 5.dp
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(trackHeight)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.26f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(progress)
+                                            .height(trackHeight)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
+                                }
+
+                                val thumbSize = if (seekFocused) 18.dp else 14.dp
+                                val maxOffsetPx = (
+                                    constraints.maxWidth - with(LocalDensity.current) { thumbSize.toPx() }
+                                ).coerceAtLeast(0f)
+                                Box(
+                                    modifier = Modifier
+                                        .offset { IntOffset((maxOffsetPx * progress).roundToInt(), 0) }
+                                        .size(thumbSize)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .border(
+                                            width = if (seekFocused) 2.5.dp else 1.dp,
+                                            color = Color.White.copy(alpha = if (seekFocused) 0.95f else 0.55f),
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
+
+                            Text(
+                                text = formatTimeFn(durationMs),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.78f)
+                            )
+                        }
+
+                        // ROW 2: Left Transport Controls  |  Right Utility & Episode Controls
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            // LEFT GROUP: Prev | Hero Play/Pause | Next | Replay 10s
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TvCinemaDockIconButton(
+                                    icon = Icons.Outlined.SkipPrevious,
+                                    contentDescription = "Previous Episode",
+                                    scale = scale,
+                                    enabled = hasPrevEpisode,
+                                    onFocused = onUserInteraction,
+                                    onClick = {
+                                        if (hasPrevEpisode) {
+                                            onPreviousEpisode()
+                                            onUserInteraction()
+                                        }
+                                    }
+                                )
+
+                                TvCinemaHeroPlayPauseButton(
+                                    isPlaying = isPlaying,
+                                    scale = scale,
+                                    focusRequester = playPauseFocus,
+                                    onFocused = onUserInteraction,
+                                    onClick = {
+                                        onTogglePlayPause()
+                                        onUserInteraction()
+                                    }
+                                )
+
+                                TvCinemaDockIconButton(
+                                    icon = Icons.Outlined.SkipNext,
+                                    contentDescription = "Next Episode",
+                                    scale = scale,
+                                    enabled = nextEpisode != null,
+                                    onFocused = onUserInteraction,
+                                    onClick = {
+                                        if (nextEpisode != null) {
+                                            onNextEpisode()
+                                            onUserInteraction()
+                                        }
+                                    }
+                                )
+
+                                TvCinemaDockIconButton(
+                                    icon = Icons.Outlined.Replay10,
+                                    contentDescription = "Replay 10s",
+                                    scale = scale,
+                                    onFocused = onUserInteraction,
+                                    onClick = {
+                                        onReplay10s()
+                                        onUserInteraction()
+                                    }
+                                )
+                            }
+
+                            // RIGHT GROUP: CC | Audio/Volume | HD Quality | Servers | Episodes (or Display/Speed)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TvCinemaDockIconButton(
+                                    icon = Icons.Outlined.ClosedCaption,
+                                    contentDescription = "Subtitles",
+                                    scale = scale,
+                                    active = !disableSubtitles && subtitleTracks.isNotEmpty(),
+                                    onFocused = onUserInteraction,
+                                    onClick = { onChangePopup(TvPlayerPopup.SUBTITLES) }
+                                )
+
+                                TvCinemaDockIconButton(
+                                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = "Audio & Speed",
+                                    scale = scale,
+                                    onFocused = onUserInteraction,
+                                    onClick = { onChangePopup(TvPlayerPopup.AUDIO) }
+                                )
+
+                                TvCinemaDockIconButton(
+                                    icon = Icons.Outlined.HighQuality,
+                                    contentDescription = "Video Quality",
+                                    scale = scale,
+                                    onFocused = onUserInteraction,
+                                    onClick = { onChangePopup(TvPlayerPopup.VIDEO_QUALITY) }
+                                )
+
+                                TvCinemaDockIconButton(
+                                    icon = Icons.Outlined.Dns,
+                                    contentDescription = "Servers",
+                                    scale = scale,
+                                    onFocused = onUserInteraction,
+                                    onClick = { onChangePopup(TvPlayerPopup.QUALITY) }
+                                )
+
+                                if (episodes.isNotEmpty()) {
+                                    TvCinemaDockIconButton(
+                                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                        contentDescription = "Episodes",
+                                        scale = scale,
+                                        active = showInlineEpisodes,
+                                        focusRequester = episodesFocus,
+                                        onFocused = onUserInteraction,
+                                        onClick = {
+                                            onChangePopup(
+                                                if (showInlineEpisodes) TvPlayerPopup.NONE else TvPlayerPopup.EPISODES
+                                            )
+                                        }
+                                    )
+                                } else {
+                                    TvCinemaDockIconButton(
+                                        icon = Icons.Outlined.DisplaySettings,
+                                        contentDescription = "Display & Speed",
+                                        scale = scale,
+                                        onFocused = onUserInteraction,
+                                        onClick = { onChangePopup(TvPlayerPopup.SPEED) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Full-Screen Dark Frosted Modal Overlays (Audio, Subtitles, Quality, Servers, Display/Speed)
+        AnimatedVisibility(
+            visible = isModalPopupOpen,
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            TvModalFocusScope(
+                modifier = Modifier.fillMaxSize(),
+                initialFocus = overlayInitialFocus,
+                onDismissRequest = { onChangePopup(TvPlayerPopup.NONE) },
+                useDialogWindow = false
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xEB090B10))
-                        .padding(horizontal = 48.dp * padFactor, vertical = 34.dp * padFactor),
-                    initialFocus = overlayInitialFocus,
-                    useDialogWindow = false
+                        .background(Color(0xE80A0C12))
                 ) {
                     when (activePopup) {
                         TvPlayerPopup.AUDIO -> {
@@ -474,7 +686,6 @@ fun TvCinemaPlayerHudOverlay(
                                 },
                                 onResetAudioDefault = {
                                     onResetAudioDefault()
-                                    onChangeAudioGainDb(0)
                                     onUserInteraction()
                                 },
                                 onClose = { onChangePopup(TvPlayerPopup.NONE) }
@@ -576,29 +787,304 @@ fun TvCinemaPlayerHudOverlay(
 }
 
 @Composable
-private fun TvCinemaDockIconButton(
-    icon: ImageVector,
-    contentDescription: String,
+private fun TvScrubPreviewBubble(
+    imageUrl: String?,
+    headers: Map<String, String>,
+    timestamp: String,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xC2171D26))
+            .border(1.dp, Color.White.copy(alpha = 0.30f), shape)
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(94.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0E1117)),
+            contentAlignment = Alignment.Center
+        ) {
+            val req = rememberKestrelTvImageRequest(
+                url = imageUrl,
+                headers = headers,
+                width = 360,
+                height = 202,
+                fastScroll = false
+            )
+            if (req != null) {
+                AsyncImage(
+                    model = req,
+                    contentDescription = "Scrub preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Text(
+            text = timestamp,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
+    }
+}
+
+@Composable
+private fun TvInlineEpisodeStrip(
+    episodes: List<Episode>,
+    currentEpisodeId: String?,
+    fallbackBackdropUrl: String?,
+    posterHeaders: Map<String, String>,
+    firstItemFocus: FocusRequester,
+    onSelectEpisode: (Episode) -> Unit,
+    onDismiss: () -> Unit,
+    onUserInteraction: () -> Unit
+) {
+    val listState = rememberLazyListState()
+    val activeIdx = remember(episodes, currentEpisodeId) {
+        episodes.indexOfFirst { it.id == currentEpisodeId }.coerceAtLeast(0)
+    }
+    LaunchedEffect(activeIdx) {
+        if (activeIdx > 0) {
+            listState.scrollToItem(activeIdx)
+        }
+    }
+
+    LazyRow(
+        state = listState,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown &&
+                    (ev.key == Key.Back || ev.key == Key.Escape)
+                ) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            }
+    ) {
+        itemsIndexed(episodes, key = { idx, ep -> "${ep.id}_$idx" }) { idx, ep ->
+            val isCurrent = ep.id == currentEpisodeId
+            var focused by remember { mutableStateOf(false) }
+            val epCode = if (ep.season != null && ep.episodeNumber != null) {
+                String.format(Locale.US, "S%02d E%02d", ep.season, ep.episodeNumber)
+            } else if (ep.episodeNumber != null) {
+                String.format(Locale.US, "E%02d", ep.episodeNumber)
+            } else {
+                "EP ${idx + 1}"
+            }
+            val thumbUrl = ep.posterUrl?.takeIf { it.isNotBlank() } ?: fallbackBackdropUrl
+            val cardShape = RoundedCornerShape(14.dp)
+
+            Box(
+                modifier = Modifier
+                    .width(196.dp)
+                    .height(108.dp)
+                    .onFocusChanged {
+                        focused = it.isFocused || it.hasFocus
+                        if (focused) onUserInteraction()
+                    }
+                    .tvFocusable(
+                        shape = cardShape,
+                        focusedScale = 1.04f,
+                        focusedBorderColor = Color.White,
+                        unfocusedBorderColor = if (isCurrent) {
+                            Color.White.copy(alpha = 0.72f)
+                        } else {
+                            Color.White.copy(alpha = 0.22f)
+                        },
+                        focusedBorderWidth = 2.dp,
+                        unfocusedBorderWidth = if (isCurrent) 1.5.dp else 1.dp,
+                        focusedBackground = Color(0xFF141922),
+                        unfocusedBackground = Color(0xFF10141C),
+                        focusRequester = if (idx == activeIdx) firstItemFocus else null,
+                        onClick = { onSelectEpisode(ep) }
+                    )
+            ) {
+                val req = rememberKestrelTvImageRequest(
+                    url = thumbUrl,
+                    headers = posterHeaders,
+                    width = 384,
+                    height = 216,
+                    fastScroll = false
+                )
+                if (req != null) {
+                    AsyncImage(
+                        model = req,
+                        contentDescription = ep.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Bottom legibility gradient
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.42f to Color.Black.copy(alpha = 0.16f),
+                                    1.0f to Color.Black.copy(alpha = 0.88f)
+                                )
+                            )
+                        )
+                )
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = epCode,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = ep.name.ifBlank { epCode },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Active playing mini equalizer bars
+                    if (isCurrent) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 6.dp, bottom = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height(13.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.85f))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvCinemaHeroPlayPauseButton(
+    isPlaying: Boolean,
     scale: Float = 1.0f,
-    focusRequester: FocusRequester? = null,
+    focusRequester: FocusRequester,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val size = (48f * scale.coerceAtMost(1.12f)).dp
     Box(
         modifier = Modifier
-            .size(38.dp * scale)
+            .size(size)
             .onFocusChanged {
                 focused = it.isFocused || it.hasFocus
                 if (focused) onFocused()
             }
             .tvFocusable(
                 shape = CircleShape,
-                focusedScale = 1.12f,
+                focusedScale = 1.10f,
                 focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.72f),
+                focusedBorderWidth = 2.dp,
+                unfocusedBorderWidth = 1.4.dp,
                 focusedBackground = Color.White,
-                unfocusedBackground = Color.White.copy(alpha = 0.14f),
+                unfocusedBackground = Color.White.copy(alpha = 0.24f),
+                focusRequester = focusRequester,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = if (isPlaying) "Pause" else "Play",
+            tint = if (focused) Color.Black else Color.White,
+            modifier = Modifier.size((24f * scale.coerceAtMost(1.12f)).dp)
+        )
+    }
+}
+
+@Composable
+private fun TvCinemaDockIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    scale: Float = 1.0f,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    onFocused: () -> Unit,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val btnSize = (42f * scale.coerceAtMost(1.12f)).dp
+    Box(
+        modifier = Modifier
+            .size(btnSize)
+            .onFocusChanged {
+                focused = it.isFocused || it.hasFocus
+                if (focused) onFocused()
+            }
+            .tvFocusable(
+                shape = CircleShape,
+                focusedScale = 1.10f,
+                focusedBorderColor = Color.White,
+                unfocusedBorderColor = when {
+                    active -> Color.White.copy(alpha = 0.80f)
+                    enabled -> Color.White.copy(alpha = 0.34f)
+                    else -> Color.White.copy(alpha = 0.14f)
+                },
+                focusedBorderWidth = 2.dp,
+                unfocusedBorderWidth = 1.dp,
+                focusedBackground = Color.White,
+                unfocusedBackground = when {
+                    active -> Color.White.copy(alpha = 0.24f)
+                    enabled -> Color.White.copy(alpha = 0.14f)
+                    else -> Color.White.copy(alpha = 0.06f)
+                },
                 focusRequester = focusRequester,
                 onClick = onClick
             ),
@@ -607,8 +1093,12 @@ private fun TvCinemaDockIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (focused) Color.Black else Color.White,
-            modifier = Modifier.size(20.dp * scale)
+            tint = when {
+                focused -> Color.Black
+                enabled -> Color.White
+                else -> Color.White.copy(alpha = 0.38f)
+            },
+            modifier = Modifier.size((20f * scale.coerceAtMost(1.12f)).dp)
         )
     }
 }

@@ -891,43 +891,13 @@ internal fun LazyListScope.tvPlaybackSettingsItems(
             onToggle = { onToggleSection("player_stream") }
         ) {
             val colors = KestrelTheme.colors
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TvPlayerUiStyle.entries.forEach { style ->
-                    val selected = customize.tvPlayerUiStyle == style
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .tvFocusable(
-                                shape = RoundedCornerShape(12.dp),
-                                focusedScale = 1.03f,
-                                focusedBorderColor = Color.White,
-                                unfocusedBorderColor = if (selected) colors.accent else colors.borderSubtle,
-                                focusedBackground = if (selected) colors.accentDim else colors.surfaceHigh,
-                                unfocusedBackground = if (selected) colors.accentDim else colors.surfaceLow,
-                                onClick = { viewModel.setTvPlayerUiStyle(style) }
-                            )
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = style.displayName,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            text = style.subtitle,
-                            fontSize = 11.sp,
-                            color = colors.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            TvSettingToggleRow(
+                title = "Show Glass Bar in TV Player",
+                subtitle = "Wrap the TV movie & anime player controls in a frosted glass bar (disable for borderless floating controls)",
+                checked = customize.tvPlayerShowGlassBar,
+                rowBg = colors.surfaceLow,
+                onToggle = viewModel::setTvPlayerShowGlassBar
+            )
 
             TvSettingToggleRow(
                 title = "Search All Installed Providers",

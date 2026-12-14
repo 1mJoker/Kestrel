@@ -157,7 +157,13 @@ internal fun TvDynamicHeroHeader(
     }
 
     val heroDownModifier = if (firstRowFocusRequester != null) {
-        Modifier.focusProperties { down = firstRowFocusRequester }
+        Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                runCatching { firstRowFocusRequester.requestFocus() }.isSuccess
+            } else {
+                false
+            }
+        }
     } else {
         Modifier
     }

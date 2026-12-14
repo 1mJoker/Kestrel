@@ -122,6 +122,30 @@ import com.kestrel.core.designsystem.rememberIsTvLayout
 import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
 import com.kestrel.core.designsystem.tvFocusable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.HighQuality
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
+import com.kestrel.core.designsystem.TvModalFocusScope
+import com.kestrel.core.designsystem.rememberKestrelTvImageRequest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 import com.kestrel.domain.model.AppDeviceMode
 import com.kestrel.domain.model.IptvChannel
 import kotlinx.coroutines.delay
@@ -342,6 +366,13 @@ fun IptvPlayerScreen(
         }
     }
 
+    val zapPrev: () -> Unit = {
+        val current = activeChannel
+        if (current != null) {
+            viewModel.prevChannelBefore(current.id)?.let(zapToChannel)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -353,8 +384,19 @@ fun IptvPlayerScreen(
                             zapNext()
                             true
                         }
+                        Key.ChannelDown, Key.PageDown -> {
+                            zapPrev()
+                            true
+                        }
+                        Key.DirectionCenter, Key.Enter -> {
+                            if (isTv && !controlsVisible && !drawerVisible) {
+                                controlsVisible = true
+                                true
+                            } else false
+                        }
                         Key.DirectionRight -> {
                             if (!drawerVisible && !controlsVisible) {
+                                controlsVisible = true
                                 drawerVisible = true
                                 true
                             } else false
@@ -471,9 +513,39 @@ fun IptvPlayerScreen(
             }
         }
 
-        // Main Player HUD (Screenshot 4)
+        // Android TV Glass IPTV Player HUD + Right-Side Channel Drawer
+        if (isTv) {
+            TvIptvPlayerHudAndDrawer(
+                controlsVisible = controlsVisible,
+                drawerVisible = drawerVisible,
+                activeChannel = activeChannel,
+                isPlaying = isPlaying,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                state = state,
+                onTogglePlayPause = {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    controlsVisible = true
+                },
+                onChannelUp = zapNext,
+                onChannelDown = zapPrev,
+                onOpenTracks = { showTracksDialog = true },
+                onOpenDrawer = {
+                    controlsVisible = true
+                    drawerVisible = true
+                },
+                onCloseDrawer = { drawerVisible = false },
+                onSelectChannel = { ch ->
+                    zapToChannel(ch)
+                    drawerVisible = false
+                },
+                onUserInteraction = { controlsVisible = true }
+            )
+        }
+
+        // Main Phone Player HUD
         AnimatedVisibility(
-            visible = controlsVisible && !isLocked && !drawerVisible,
+            visible = !isTv && controlsVisible && !isLocked && !drawerVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -712,9 +784,9 @@ fun IptvPlayerScreen(
             }
         }
 
-        // Right-Side Translucent Overlay Drawer (Screenshots 5 & 6)
+        // Phone Right-Side Translucent Overlay Drawer
         AnimatedVisibility(
-            visible = drawerVisible,
+            visible = !isTv && drawerVisible,
             enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
             exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd)
@@ -1199,4 +1271,894 @@ private fun formatDurationMs(ms: Long): String {
     val mins = (totalSec % 3600L) / 60L
     val secs = totalSec % 60L
     return if (hrs > 0L) "%02d:%02d:%02d".format(hrs, mins, secs) else "%02d:%02d".format(mins, secs)
+}
+
+
+private const val TV_DRAWER_FAV_KEY = "__TV_FAV__"
+
+@Composable
+private fun TvIptvPlayerHudAndDrawer(
+    controlsVisible: Boolean,
+    drawerVisible: Boolean,
+    activeChannel: IptvChannel?,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    state: IptvUiState,
+    onTogglePlayPause: () -> Unit,
+    onChannelUp: () -> Unit,
+    onChannelDown: () -> Unit,
+    onOpenTracks: () -> Unit,
+    onOpenDrawer: () -> Unit,
+    onCloseDrawer: () -> Unit,
+    onSelectChannel: (IptvChannel) -> Unit,
+    onUserInteraction: () -> Unit
+) {
+    val playPauseFocus = remember { FocusRequester() }
+    val drawerFirstFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
+
+    var selectedTabKey by remember(activeChannel?.groupTitle, state.groups) {
+        mutableStateOf(
+            activeChannel?.groupTitle?.takeIf { it.isNotBlank() }
+                ?: state.groups.firstOrNull()?.originalName
+                ?: TV_DRAWER_FAV_KEY
+        )
+    }
+    var drawerSearchOpen by remember { mutableStateOf(false) }
+    var drawerSearchQuery by remember { mutableStateOf("") }
+    var onlyHdFilter by remember { mutableStateOf(false) }
+
+    // Live 12h clock (e.g. "8:36 PM")
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(controlsVisible || drawerVisible) {
+        if (controlsVisible || drawerVisible) {
+            nowMs = System.currentTimeMillis()
+            while (true) {
+                delay(15_000L)
+                nowMs = System.currentTimeMillis()
+            }
+        }
+    }
+    val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
+    val clockText = remember(nowMs) { clockFmt.format(Date(nowMs)) }
+
+    LaunchedEffect(controlsVisible, drawerVisible) {
+        if (controlsVisible && !drawerVisible) {
+            delay(50L)
+            runCatching { playPauseFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(drawerSearchOpen) {
+        if (drawerSearchOpen) {
+            delay(50L)
+            runCatching { searchFocus.requestFocus() }
+        }
+    }
+
+    val textShadow = remember {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.72f),
+            offset = Offset(0f, 2f),
+            blurRadius = 10f
+        )
+    }
+
+    val guideByChannelId = remember(state.guideRows) {
+        state.guideRows.associateBy { it.channel.id }
+    }
+
+    val drawerChannels: List<IptvChannel> = remember(
+        selectedTabKey,
+        drawerSearchQuery,
+        onlyHdFilter,
+        state.visibleChannels,
+        state.channelsByGroup,
+        state.favoriteChannelIds
+    ) {
+        val base = when (selectedTabKey) {
+            TV_DRAWER_FAV_KEY -> {
+                val favs = state.visibleChannels.filter { it.id in state.favoriteChannelIds }
+                if (favs.isNotEmpty()) favs else state.recentlyWatched.ifEmpty { state.visibleChannels }
+            }
+            else -> state.channelsByGroup[selectedTabKey].orEmpty().ifEmpty { state.visibleChannels }
+        }
+        val q = drawerSearchQuery.trim().lowercase()
+        base.filter { ch ->
+            val matchesQuery = q.isEmpty() ||
+                ch.name.lowercase().contains(q) ||
+                ch.number.toString().contains(q)
+            val matchesHd = !onlyHdFilter ||
+                ch.name.contains("1080", ignoreCase = true) ||
+                ch.name.contains("720", ignoreCase = true) ||
+                ch.name.contains("HD", ignoreCase = true) ||
+                ch.name.contains("4K", ignoreCase = true)
+            matchesQuery && matchesHd
+        }
+    }
+
+    val isLiveStream = durationMs <= 0L || durationMs == C.TIME_UNSET
+    val liveProgress = if (isLiveStream) {
+        0.58f
+    } else {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 1. TOP-LEFT CHANNEL INFO + TOP-RIGHT CLOCK (visible whenever controlsVisible OR drawerVisible)
+        AnimatedVisibility(
+            visible = controlsVisible || drawerVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Soft top vignette
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(124.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.68f), Color.Transparent)
+                            )
+                        )
+                )
+
+                // TOP-LEFT: White Logo Badge + "1095 • Bajo Techo TV (1080p)" + [• LIVE] + subtitle
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth(if (drawerVisible) 0.52f else 0.78f)
+                        .padding(start = 28.dp, top = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // White rounded logo tile
+                    Box(
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color.White)
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val logoReq = rememberKestrelTvImageRequest(
+                            url = activeChannel?.logoUrl,
+                            headers = emptyMap(),
+                            width = 120,
+                            height = 80,
+                            fastScroll = false
+                        )
+                        if (logoReq != null) {
+                            AsyncImage(
+                                model = logoReq,
+                                contentDescription = activeChannel?.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = activeChannel?.name?.take(3)?.uppercase() ?: "TV",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF111827),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = activeChannel?.let { "${it.number} • ${it.name}" } ?: "Live TV",
+                                style = TextStyle(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    shadow = textShadow
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            // Red LIVE badge
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFDC2626))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                                Text(
+                                    text = "LIVE",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    letterSpacing = 0.5.sp
+                                )
+                            }
+                        }
+
+                        val subInfo = activeChannel?.let { ch ->
+                            guideByChannelId[ch.id]?.nowProgram?.title?.takeIf { it.isNotBlank() }
+                                ?: ch.groupTitle
+                        }.orEmpty()
+                        if (subInfo.isNotBlank()) {
+                            Text(
+                                text = subInfo,
+                                style = TextStyle(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.80f),
+                                    shadow = textShadow
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // TOP-RIGHT CLOCK (hidden when right drawer shows its own clock inside the drawer header)
+                if (!drawerVisible) {
+                    Text(
+                        text = clockText,
+                        style = TextStyle(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.92f),
+                            shadow = textShadow
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 26.dp, end = 30.dp)
+                    )
+                }
+
+                // 2. BOTTOM FROSTED GLASS CONTROL BAR
+                // Full-width when drawer is closed; compact bottom-left beside drawer when drawer is open!
+                val barShape = RoundedCornerShape(22.dp)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(if (drawerVisible) 0.525f else 1f)
+                        .padding(
+                            start = 24.dp,
+                            end = if (drawerVisible) 10.dp else 24.dp,
+                            bottom = 22.dp
+                        )
+                        .clip(barShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xA623262E), Color(0xD412151C))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.24f), barShape)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Row 1: Sleek Live Scrubber + "00:00 / • LIVE"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.26f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(liveProgress)
+                                        .height(5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            }
+                            if (!drawerVisible) {
+                                val thumbSize = 13.dp
+                                val maxPx = (
+                                    constraints.maxWidth - with(LocalDensity.current) { thumbSize.toPx() }
+                                ).coerceAtLeast(0f)
+                                Box(
+                                    modifier = Modifier
+                                        .offset { IntOffset((maxPx * liveProgress).roundToInt(), 0) }
+                                        .size(thumbSize)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${formatDurationMs(positionMs)} /",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.86f)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(if (drawerVisible) Color(0xFFDC2626) else Color.Transparent)
+                                    .padding(horizontal = if (drawerVisible) 6.dp else 0.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (drawerVisible) Color.White else Color(0xFFEF4444))
+                                )
+                                Text(
+                                    text = "LIVE",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (drawerVisible) Color.White else Color(0xFFEF4444)
+                                )
+                            }
+                        }
+                    }
+
+                    // Row 2: Left [Channel Up | Solid White Play/Pause | Channel Down]  |  Right [Channels | HD]
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TvIptvControlButton(
+                                icon = Icons.Outlined.KeyboardArrowUp,
+                                contentDescription = "Channel Up",
+                                solidWhite = false,
+                                onFocused = onUserInteraction,
+                                onClick = onChannelUp
+                            )
+
+                            TvIptvControlButton(
+                                icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                solidWhite = true,
+                                focusRequester = if (!drawerVisible) playPauseFocus else null,
+                                onFocused = onUserInteraction,
+                                onClick = onTogglePlayPause
+                            )
+
+                            TvIptvControlButton(
+                                icon = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = "Channel Down",
+                                solidWhite = false,
+                                onFocused = onUserInteraction,
+                                onClick = onChannelDown
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!drawerVisible) {
+                                TvIptvControlButton(
+                                    icon = Icons.Outlined.LiveTv,
+                                    contentDescription = "Channels List",
+                                    solidWhite = false,
+                                    onFocused = onUserInteraction,
+                                    onClick = onOpenDrawer
+                                )
+                            }
+                            TvIptvControlButton(
+                                icon = Icons.Outlined.HighQuality,
+                                contentDescription = "Quality & Tracks",
+                                solidWhite = false,
+                                onFocused = onUserInteraction,
+                                onClick = onOpenTracks
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. RIGHT-SIDE FROSTED GLASS CHANNEL DRAWER OVERLAY (matches Screenshot 1797259043854)
+        AnimatedVisibility(
+            visible = drawerVisible,
+            enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxWidth(0.45f)
+                .fillMaxHeight()
+                .padding(top = 18.dp, bottom = 18.dp, end = 20.dp)
+        ) {
+            TvModalFocusScope(
+                modifier = Modifier.fillMaxSize(),
+                initialFocus = drawerFirstFocus,
+                onDismissRequest = onCloseDrawer,
+                useDialogWindow = false
+            ) {
+                val drawerShape = RoundedCornerShape(22.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(drawerShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xEB1A1D26), Color(0xF210131A))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.20f), drawerShape)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Drawer Header: Clock + Circular X Close button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text(
+                            text = clockText,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.90f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        var closeFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
+                                .tvFocusable(
+                                    shape = CircleShape,
+                                    focusedScale = 1.08f,
+                                    focusedBorderColor = Color.White,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                                    focusedBackground = Color.White,
+                                    unfocusedBackground = Color.White.copy(alpha = 0.08f),
+                                    onClick = onCloseDrawer
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Close Drawer",
+                                tint = if (closeFocused) Color.Black else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Category Tabs Capsule + Search & Filter Icons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LazyRow(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item(key = "tv_tab_fav") {
+                                TvDrawerTabChip(
+                                    label = "Favorites",
+                                    selected = selectedTabKey == TV_DRAWER_FAV_KEY,
+                                    onClick = { selectedTabKey = TV_DRAWER_FAV_KEY }
+                                )
+                            }
+                            items(state.groups, key = { "tv_tab_${it.originalName}" }) { grp ->
+                                TvDrawerTabChip(
+                                    label = grp.displayName,
+                                    selected = selectedTabKey == grp.originalName,
+                                    onClick = { selectedTabKey = grp.originalName }
+                                )
+                            }
+                        }
+
+                        TvDrawerMiniIconButton(
+                            icon = Icons.Outlined.Search,
+                            contentDescription = "Search Channels",
+                            active = drawerSearchOpen,
+                            onClick = {
+                                drawerSearchOpen = !drawerSearchOpen
+                                if (!drawerSearchOpen) drawerSearchQuery = ""
+                            }
+                        )
+
+                        TvDrawerMiniIconButton(
+                            icon = Icons.Outlined.FilterList,
+                            contentDescription = "Filter HD",
+                            active = onlyHdFilter,
+                            onClick = { onlyHdFilter = !onlyHdFilter }
+                        )
+                    }
+
+                    // Optional Inline Drawer Search Bar
+                    if (drawerSearchOpen) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicTextField(
+                                value = drawerSearchQuery,
+                                onValueChange = { drawerSearchQuery = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                                cursorBrush = SolidColor(Color.White),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(searchFocus),
+                                decorationBox = { inner ->
+                                    if (drawerSearchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Filter channels...",
+                                            color = Color.White.copy(alpha = 0.45f),
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    inner()
+                                }
+                            )
+                        }
+                    }
+
+                    // Channel Cards List
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(
+                            items = drawerChannels.take(120),
+                            key = { _, ch -> "tv_dr_${ch.id}" }
+                        ) { idx, ch ->
+                            val isActive = ch.id == activeChannel?.id
+                            val guide = guideByChannelId[ch.id]
+                            val programTitle = guide?.nowProgram?.title?.takeIf { it.isNotBlank() }
+                                ?: "${ch.groupTitle} • Live Broadcast"
+                            val epgProgress = guide?.nowProgram?.let { prog ->
+                                val span = (prog.endTimeMs - prog.startTimeMs).coerceAtLeast(1L)
+                                ((nowMs - prog.startTimeMs).toFloat() / span.toFloat()).coerceIn(0.08f, 0.95f)
+                            } ?: 0.35f
+                            val focusTarget = if (isActive || (activeChannel == null && idx == 0) ||
+                                (drawerChannels.none { it.id == activeChannel?.id } && idx == 0)
+                            ) {
+                                drawerFirstFocus
+                            } else {
+                                null
+                            }
+
+                            TvDrawerChannelCard(
+                                channel = ch,
+                                programTitle = programTitle,
+                                epgProgress = epgProgress,
+                                isActive = isActive,
+                                focusRequester = focusTarget,
+                                onClick = { onSelectChannel(ch) }
+                            )
+                        }
+                    }
+
+                    // Bottom Remote Hints Bar
+                    Text(
+                        text = "Navigate   •   Select   •   Groups",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.56f),
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvIptvControlButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    solidWhite: Boolean,
+    focusRequester: FocusRequester? = null,
+    onFocused: () -> Unit,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val size = if (solidWhite) 46.dp else 40.dp
+    Box(
+        modifier = Modifier
+            .size(size)
+            .onFocusChanged {
+                focused = it.isFocused || it.hasFocus
+                if (focused) onFocused()
+            }
+            .tvFocusable(
+                shape = CircleShape,
+                focusedScale = 1.09f,
+                focusedBorderColor = Color.White,
+                unfocusedBorderColor = if (solidWhite) Color.White else Color.White.copy(alpha = 0.28f),
+                focusedBorderWidth = 2.dp,
+                unfocusedBorderWidth = 1.dp,
+                focusedBackground = Color.White,
+                unfocusedBackground = if (solidWhite) Color.White else Color.White.copy(alpha = 0.12f),
+                focusRequester = focusRequester,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (focused || solidWhite) Color.Black else Color.White,
+            modifier = Modifier.size(if (solidWhite) 24.dp else 20.dp)
+        )
+    }
+}
+
+@Composable
+private fun TvDrawerTabChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvFocusable(
+                shape = CircleShape,
+                focusedScale = 1.04f,
+                focusedBorderColor = Color.White,
+                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.45f) else Color.Transparent,
+                focusedBackground = Color.White,
+                unfocusedBackground = if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+            color = when {
+                focused -> Color.Black
+                selected -> Color.White
+                else -> Color.White.copy(alpha = 0.72f)
+            },
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun TvDrawerMiniIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvFocusable(
+                shape = RoundedCornerShape(9.dp),
+                focusedScale = 1.06f,
+                focusedBorderColor = Color.White,
+                unfocusedBorderColor = if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
+                focusedBackground = Color.White,
+                unfocusedBackground = if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (focused) Color.Black else Color.White,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun TvDrawerChannelCard(
+    channel: IptvChannel,
+    programTitle: String,
+    epgProgress: Float,
+    isActive: Boolean,
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    val highlighted = focused || isActive
+    val pct = (epgProgress * 100f).roundToInt()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvFocusable(
+                shape = shape,
+                focusedScale = 1.015f,
+                focusedBorderColor = Color(0xFF93C5FD),
+                unfocusedBorderColor = if (isActive) Color(0xFF93C5FD).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
+                focusedBorderWidth = 1.8.dp,
+                unfocusedBorderWidth = 1.dp,
+                focusedBackground = Color(0x3693C5FD),
+                unfocusedBackground = if (isActive) Color(0x2460A5FA) else Color.White.copy(alpha = 0.05f),
+                focusRequester = focusRequester,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = channel.number.toString(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = if (highlighted) 0.94f else 0.64f),
+                modifier = Modifier.width(38.dp)
+            )
+
+            // Channel Logo
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (highlighted) Color.White else Color.White.copy(alpha = 0.10f))
+                    .padding(horizontal = 3.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val logoReq = rememberKestrelTvImageRequest(
+                    url = channel.logoUrl,
+                    headers = emptyMap(),
+                    width = 100,
+                    height = 60,
+                    fastScroll = false
+                )
+                if (logoReq != null) {
+                    AsyncImage(
+                        model = logoReq,
+                        contentDescription = channel.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = channel.name.take(3).uppercase(),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (highlighted) Color.Black else Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = channel.name,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (highlighted) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color(0xFFDC2626))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "LIVE • HD",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = programTitle,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.66f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // EPG Progress Bar + %
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 96.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(epgProgress)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(if (highlighted) Color.White else Color.White.copy(alpha = 0.56f))
+                )
+            }
+            if (highlighted) {
+                Text(
+                    text = "$pct%",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+            }
+        }
+    }
 }

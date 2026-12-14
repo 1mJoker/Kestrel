@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -125,7 +126,7 @@ fun NovelReaderScreen(
     // Virtualized LazyListState: renders ONLY visible paragraphs instead of eagerly shaping
     // 200+ complex-script (Bengali/Arabic/CJK) paragraphs on every scroll frame!
     val listState = rememberLazyListState()
-    val smoothFling = rememberKestrelFling(velocityBoost = 1.22f)
+    val smoothFling = ScrollableDefaults.flingBehavior()
     val scope = rememberCoroutineScope()
 
     var showOverlay by remember { mutableStateOf(true) }
@@ -145,12 +146,13 @@ fun NovelReaderScreen(
     var translatedParagraphs by remember { mutableStateOf<List<String>?>(null) }
     var isTranslatingChapter by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            MangaTranslatePrefs.configure(context)
-            MangaTranslateRuntime.configure(context)
-            NovelTranslateRuntime.configure(context)
-            LocalGgufRuntime.configure(context)
+    LaunchedEffect(translateSettings.enabled) {
+        if (translateSettings.enabled) {
+            withContext(Dispatchers.IO) {
+                MangaTranslatePrefs.configure(context)
+                NovelTranslateRuntime.configure(context)
+                LocalGgufRuntime.configure(context)
+            }
         }
     }
 
@@ -161,13 +163,26 @@ fun NovelReaderScreen(
             isTranslatingChapter = false
             return@LaunchedEffect
         }
-        isTranslatingChapter = true
         val chapterKey = "${state.novelTitle}|${state.currentChapter?.id ?: state.currentChapterIndex}"
-        translatedParagraphs = NovelTranslateRuntime.translateChapter(
+        NovelTranslateRuntime.peekCachedChapter(chapterKey, translateSettings)
+            ?.takeIf { it.size == rawParas.size }
+            ?.let { hit ->
+                translatedParagraphs = hit
+                isTranslatingChapter = false
+                return@LaunchedEffect
+            }
+        isTranslatingChapter = true
+        val finalResult = NovelTranslateRuntime.translateChapter(
             pageKey = chapterKey,
             paras = rawParas,
-            st = translateSettings
+            st = translateSettings,
+            onPartialResult = { partial ->
+                translatedParagraphs = partial
+            }
         )
+        if (finalResult != null) {
+            translatedParagraphs = finalResult
+        }
         isTranslatingChapter = false
     }
 
@@ -426,7 +441,7 @@ fun NovelReaderScreen(
                     // Virtualized body paragraphs — only visible paragraphs are laid out & shaped!
                     itemsIndexed(
                         items = paragraphs,
-                        key = { idx, _ -> "p_${state.currentChapter?.id}_${showOriginalNovelText}_$idx" },
+                        key = { idx, _ -> "p_${state.currentChapter?.id}_$idx" },
                         contentType = { _, _ -> "novel_paragraph" }
                     ) { _, paragraph ->
                         Text(
@@ -882,6 +897,7 @@ fun NovelReaderScreen(
                 translateNonce++
             },
             onClearCache = {
+                NovelTranslateRuntime.clearCache()
                 MangaTranslateRuntime.clearCache()
                 translateNonce++
             },

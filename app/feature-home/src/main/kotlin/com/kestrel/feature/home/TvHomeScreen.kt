@@ -333,6 +333,9 @@ fun TvHomeScreen(
     val isAtTop by remember(homeListState) {
         derivedStateOf { homeListState.firstVisibleItemIndex == 0 }
     }
+    LaunchedEffect(isAtTop) {
+        homeManager.isHeroVisible = isAtTop
+    }
 
     val chooseCatalogProvider: (String?) -> Unit = { providerId ->
         providerPickerOpen = false
@@ -345,8 +348,10 @@ fun TvHomeScreen(
         spotlightItems.firstOrNull()?.let { firstItem ->
             requestHeroMetadataOnly(firstItem)
         }
+        // Avoid cold-start network/recomposition burst on TV: defer prefetching until user settles
         if (spotlightItems.size > 1) {
-            homeViewModel.prefetchTvHeroDetails(spotlightItems.drop(1).take(3))
+            delay(2_200L)
+            homeViewModel.prefetchTvHeroDetails(spotlightItems.drop(1).take(1))
         }
     }
 
@@ -1141,7 +1146,9 @@ private fun TvHomeModernSidebarLayout(
 
             if (useGalleryHeader && focusedServiceBrand == null && activeHeroMedia != null) {
                 val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
-                val galleryHeight = (screenHeightDp * 0.62f).coerceIn(330.dp, 540.dp) * headerScale.coerceIn(0.75f, 1.30f)
+                val maxSafeHeroHeight = (screenHeightDp * 0.68f).coerceAtLeast(320.dp)
+                val galleryHeight = ((screenHeightDp * 0.58f).coerceIn(310.dp, 500.dp) * headerScale.coerceIn(0.75f, 1.15f))
+                    .coerceAtMost(maxSafeHeroHeight)
                 val inWatchlist = watchlist.any {
                     it.mediaId == activeHeroMedia.id && it.providerId == activeHeroMedia.providerId
                 }
@@ -1192,7 +1199,9 @@ private fun TvHomeModernSidebarLayout(
                 } else {
                     (screenHeightDp * 0.65f).coerceIn(350.dp, 620.dp)
                 }
-                val cinematicHeight = baseCinematicHeight * headerScale.coerceIn(0.75f, 1.30f)
+                val maxSafeCinematicHeight = (screenHeightDp * 0.72f).coerceAtLeast(340.dp)
+                val cinematicHeight = (baseCinematicHeight * headerScale.coerceIn(0.75f, 1.15f))
+                    .coerceAtMost(maxSafeCinematicHeight)
                 val inWatchlist = watchlist.any {
                     it.mediaId == activeHeroMedia.id && it.providerId == activeHeroMedia.providerId
                 }
@@ -2989,7 +2998,13 @@ private fun TvMediaCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val cardUpModifier = if (upFocusRequester != null) {
-                Modifier.focusProperties { up = upFocusRequester }
+                Modifier.onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                        runCatching { upFocusRequester.requestFocus() }.isSuccess
+                    } else {
+                        false
+                    }
+                }
             } else {
                 Modifier
             }

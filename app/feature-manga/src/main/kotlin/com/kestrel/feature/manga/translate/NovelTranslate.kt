@@ -2,6 +2,7 @@
 package com.kestrel.feature.manga.translate
 
 import android.content.Context
+import android.util.LruCache
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -23,6 +24,7 @@ object NovelTranslateRuntime {
     private var dir: File? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inflight = ConcurrentHashMap<String, Deferred<List<String>?>>()
+    private val memCache = object : LruCache<String, List<String>>(24) {}
 
     /** Point at the app's files dir once (the cache lives under it). */
     fun configure(ctx: Context) {
@@ -37,22 +39,47 @@ object NovelTranslateRuntime {
         job.invokeOnCompletion { /* fire and forget */ }
     }
 
+    fun clearCache() {
+        memCache.evictAll()
+        runCatching { dir?.listFiles()?.forEach { it.delete() } }
+    }
+
+    /** Instant 0ms memory-cache check for smooth chapter reopen/re-scroll. */
+    fun peekCachedChapter(pageKey: String, st: MangaTranslateSettings): List<String>? {
+        if (!st.enabled) return null
+        val hk = sha1("$pageKey|${st.cacheKeyTag()}|v4")
+        return memCache.get(hk)
+    }
+
     suspend fun translateChapter(
         pageKey: String,
         paras: List<String>,
         st: MangaTranslateSettings,
+        onPartialResult: ((List<String>) -> Unit)? = null
     ): List<String>? {
         if (!st.enabled || paras.isEmpty()) return null
-        val d = dir ?: return null
         val hk = sha1("$pageKey|${st.cacheKeyTag()}|v4")
+
+        memCache.get(hk)?.takeIf { it.size == paras.size }?.let { hit ->
+            return hit
+        }
+
+        val d = dir ?: return null
         val cacheFile = File(d, "$hk.json")
         // Always perform disk cache read off the main thread
         val cached = withContext(Dispatchers.IO) { readCache(cacheFile, paras.size) }
-        if (cached != null) return cached
-        val def = inflight.getOrPut(hk) { scope.async { runTranslate(paras, st) } }
+        if (cached != null) {
+            memCache.put(hk, cached)
+            return cached
+        }
+
+        val def = inflight.getOrPut(hk) {
+            scope.async { runTranslate(paras, st, onPartialResult) }
+        }
         return try {
             val result = def.await()
             if (result != null) {
+                memCache.put(hk, result)
                 withContext(Dispatchers.IO) { writeCache(cacheFile, result) }
             }
             result
@@ -68,64 +95,66 @@ object NovelTranslateRuntime {
     private suspend fun runTranslate(
         paras: List<String>,
         st: MangaTranslateSettings,
+        onPartialResult: ((List<String>) -> Unit)?
     ): List<String>? = withContext(Dispatchers.IO) {
         val chunkSize = when (st.engine) {
             MangaTranslateEngine.GOOGLE -> 8
-            MangaTranslateEngine.LOCAL_LLM -> 8
-            else -> 40
+            MangaTranslateEngine.LOCAL_LLM -> 6
+            else -> 24
         }
         val chunks = paras.chunked(chunkSize)
-        val concurrency = if (st.engine == MangaTranslateEngine.LOCAL_LLM) 1 else 3
+        val concurrency = if (st.engine == MangaTranslateEngine.LOCAL_LLM) 1 else 2
         val sem = Semaphore(concurrency)
-        val translatedChunks = coroutineScope {
-            chunks.map { chunk ->
+        // Maintain live merged array so the reader updates smoothly chunk-by-chunk
+        val liveMerged = paras.toMutableList()
+        val mergeLock = Any()
+        var anyTranslated = false
+
+        coroutineScope {
+            chunks.mapIndexed { chunkIdx, chunk ->
                 async {
                     sem.withPermit {
                         val tr = try {
                             MangaTranslateRuntime.translateTexts(chunk, st)
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             null
                         }
-                        if (tr == null) {
-                            chunk to false
-                        } else {
-                            var chunkTranslated = false
-                            val merged = ArrayList<String>(chunk.size)
-                            for (i in chunk.indices) {
-                                val t = tr.getOrNull(i)?.trim().orEmpty()
-                                if (t.isBlank()) {
-                                    merged.add(chunk[i])
-                                } else {
-                                    merged.add(t)
-                                    chunkTranslated = true
+                        if (tr != null) {
+                            val startIdx = chunkIdx * chunkSize
+                            var chunkChanged = false
+                            val snapshot: List<String>? = synchronized(mergeLock) {
+                                for (i in chunk.indices) {
+                                    val t = tr.getOrNull(i)?.trim().orEmpty()
+                                    if (t.isNotBlank() && startIdx + i < liveMerged.size) {
+                                        liveMerged[startIdx + i] = t
+                                        chunkChanged = true
+                                        anyTranslated = true
+                                    }
                                 }
+                                if (chunkChanged) liveMerged.toList() else null
                             }
-                            merged to chunkTranslated
+                            if (snapshot != null && onPartialResult != null) {
+                                onPartialResult(snapshot)
+                            }
                         }
                     }
                 }
             }.awaitAll()
         }
-        val out = ArrayList<String>(paras.size)
-        var anyTranslated = false
-        for ((chunkOut, ok) in translatedChunks) {
-            out.addAll(chunkOut)
-            if (ok) anyTranslated = true
-        }
-        if (!anyTranslated) null else out
+
+        if (!anyTranslated) return@withContext null
+        synchronized(mergeLock) { liveMerged.toList() }
     }
 
-    private fun readCache(f: File, size: Int): List<String>? {
+    private fun readCache(f: File, expectedSize: Int): List<String>? {
+        if (!f.exists()) return null
         return try {
-            if (!f.exists()) return null
-            val arr = JSONObject(f.readText()).optJSONArray("paras") ?: return null
-            if (arr.length() != size) return null
-            ArrayList<String>(arr.length()).also { out ->
-                for (i in 0 until arr.length()) out.add(arr.optString(i))
-            }
-        } catch (e: Exception) {
+            val arr = JSONObject(f.readText()).optJSONArray("p") ?: return null
+            if (arr.length() != expectedSize) return null
+            List(arr.length()) { i -> arr.optString(i, "") }
+        } catch (_: Exception) {
             null
         }
     }
@@ -134,8 +163,8 @@ object NovelTranslateRuntime {
         try {
             val arr = JSONArray()
             for (p in paras) arr.put(p)
-            f.writeText(JSONObject().put("paras", arr).toString())
-        } catch (e: Exception) {
+            f.writeText(JSONObject().put("p", arr).toString())
+        } catch (_: Exception) {
         }
     }
 
@@ -144,7 +173,7 @@ object NovelTranslateRuntime {
             val d = dir ?: return
             val cutoff = System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000
             d.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
         }
     }
 

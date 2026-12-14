@@ -730,6 +730,13 @@ internal fun AppCustomizePage(
                     checked = settings.dynamicBackground,
                     onCheckedChange = onToggleDynamicBackground
                 )
+                HorizontalDivider(color = dividerLine)
+                CustomizeToggleRow(
+                    title = "Show Glass Bar in TV Player",
+                    subtitle = "Wrap the Android TV movie & anime player controls in a frosted glass bar (turn off for borderless floating controls)",
+                    checked = settings.tvPlayerShowGlassBar,
+                    onCheckedChange = viewModel::setTvPlayerShowGlassBar
+                )
             }
         }
     }

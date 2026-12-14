@@ -63,6 +63,10 @@ fun rememberIsTvLayout(deviceMode: AppDeviceMode): Boolean {
     }
 }
 
+/** Non-Compose TV check (e.g. Application.onCreate) using the context's current configuration. */
+fun isAndroidTvDevice(context: Context): Boolean =
+    detectAndroidTv(context, context.resources.configuration)
+
 fun detectAndroidTv(context: Context, configuration: Configuration): Boolean {
     val uiModeType = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
     if (uiModeType == Configuration.UI_MODE_TYPE_TELEVISION) return true
@@ -99,38 +103,41 @@ fun Modifier.tvFocusable(
     val latestOnFocused = rememberUpdatedState(onFocused)
     val latestOnClick = rememberUpdatedState(onClick)
 
-    val scaleAnimMs = if (fastNav) 35 else 110
-    val borderAnimMs = if (fastNav) 30 else 100
-
-    val scaleState = animateFloatAsState(
-        targetValue = if (isFocused) focusedScale else 1f,
-        animationSpec = tween(durationMillis = scaleAnimMs),
-        label = "tvFocusScale"
-    )
-    val borderColorState = animateColorAsState(
-        targetValue = if (isFocused) focusedBorderColor else unfocusedBorderColor,
-        animationSpec = tween(durationMillis = borderAnimMs),
-        label = "tvFocusBorder"
-    )
+    // PERF: On Android TV, skip expensive per-card animateColorAsState animations and keep
+    // scale animation ultra-short GPU-only so fast D-pad browsing stays locked at 60 FPS.
+    val scaleAnimMs = if (fastNav) 0 else 75
+    val scaleState = if (scaleAnimMs == 0 || focusedScale == 1f) {
+        remember(isFocused, focusedScale) {
+            androidx.compose.runtime.mutableFloatStateOf(if (isFocused) focusedScale else 1f)
+        }
+    } else {
+        animateFloatAsState(
+            targetValue = if (isFocused) focusedScale else 1f,
+            animationSpec = tween(durationMillis = scaleAnimMs),
+            label = "tvFocusScale"
+        )
+    }
 
     this
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .graphicsLayer {
             val s = scaleState.value
-            scaleX = s
-            scaleY = s
+            if (s != 1f) {
+                scaleX = s
+                scaleY = s
+            }
         }
         .clip(shape)
         .drawBehind {
             val bg = if (isFocused) focusedBackground else unfocusedBackground
-            if (bg != null) {
+            if (bg != null && bg.alpha > 0f) {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 drawOutline(outline = outline, color = bg)
             }
         }
         .drawWithContent {
             drawContent()
-            val borderColor = borderColorState.value
+            val borderColor = if (isFocused) focusedBorderColor else unfocusedBorderColor
             if (borderColor.alpha > 0f) {
                 val strokePx = (if (isFocused) focusedBorderWidth else unfocusedBorderWidth).toPx()
                 if (strokePx > 0f) {

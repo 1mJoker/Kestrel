@@ -168,6 +168,7 @@ fun KestrelAnisuShellHost(
     onContinueNovelChapter: (extensionId: String, sourceId: String, novelUrl: String, chapterUrl: String) -> Unit,
     onToggleScheduleNotify: (String) -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenIptv: () -> Unit = {},
     onCheckForUpdates: () -> Unit,
     onRefreshUpdatesOverview: () -> Unit,
     onOpenSearchForPick: (String) -> Unit,
@@ -350,6 +351,7 @@ fun KestrelAnisuShellHost(
                     onUpdateProfile = onUpdateProfile,
                     onOpenDownloads = onOpenDownloads,
                     onOpenMusic = { showingMusicOverlay = true },
+                    onOpenIptv = onOpenIptv,
                     onOpenSettings = {
                         settingsInitialRouteName = AuraSettingsRoute.ROOT.name
                         showingSettings = true

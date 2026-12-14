@@ -2,7 +2,6 @@
 package com.kestrel.feature.manga
 
 import android.graphics.BitmapFactory
-import android.graphics.PointF
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,9 +9,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -49,6 +50,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,7 +68,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -76,7 +80,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
@@ -85,18 +88,18 @@ import coil3.compose.AsyncImagePainter
 import com.kestrel.core.designsystem.EmptyStateView
 import com.kestrel.core.designsystem.KestrelColorTokens
 import com.kestrel.core.designsystem.buildKestrelMangaPageImageRequest
-import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelMangaPageImageRequest
 import com.kestrel.domain.model.MangaPage
 import com.kestrel.domain.model.MangaReaderBackground
 import com.kestrel.domain.model.MangaReadingLayout
 import com.kestrel.feature.manga.translate.LocalGgufRuntime
+import com.kestrel.feature.manga.translate.MangaOverlayLayoutEngine
 import com.kestrel.feature.manga.translate.MangaTranslatePrefs
 import com.kestrel.feature.manga.translate.MangaTranslateRuntime
 import com.kestrel.feature.manga.translate.MangaTranslateSettings
 import com.kestrel.feature.manga.translate.MangaTranslateSheet
+import com.kestrel.feature.manga.translate.PreparedBubbleDraw
 import com.kestrel.feature.manga.translate.TranslateHttp
-import com.kestrel.feature.manga.translate.TranslationOverlayView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -106,8 +109,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
-import kotlin.math.min
 
 @OptIn(FlowPreview::class)
 @Composable
@@ -125,6 +128,7 @@ fun MangaReaderScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showTranslateSheet by remember { mutableStateOf(false) }
     var translateNonce by remember { mutableIntStateOf(0) }
+
     val seriesTranslateKey = remember(state.mangaTitle, state.currentChapter?.id) {
         state.mangaTitle.ifBlank { state.currentChapter?.id ?: "global_manga" }
     }
@@ -134,20 +138,37 @@ fun MangaReaderScreen(
         )
     }
 
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            MangaTranslatePrefs.configure(context)
-            MangaTranslateRuntime.configure(context)
-            LocalGgufRuntime.configure(context)
+    LaunchedEffect(translateSettings) {
+        MangaTranslateRuntime.settings = translateSettings
+    }
+
+    // Configure translate cache dir lazily off the main thread ONLY when needed (no eager 5-model OCR warmup)
+    LaunchedEffect(translateSettings.enabled) {
+        if (translateSettings.enabled) {
+            withContext(Dispatchers.IO) {
+                MangaTranslatePrefs.configure(context)
+                MangaTranslateRuntime.configure(context)
+                LocalGgufRuntime.configure(context)
+            }
         }
     }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var autoScrolling by remember { mutableStateOf(settings.autoScroll) }
-
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { maxOf(1, state.pages.size) })
-    val smoothFling = rememberKestrelFling(velocityBoost = 1.24f)
+    val nativeFling = ScrollableDefaults.flingBehavior()
+
+    // Track whether the user is actively scrolling/flinging so translation never competes with scroll frames
+    val isScrollingState = remember(settings.layout, listState, pagerState) {
+        derivedStateOf {
+            if (settings.layout == MangaReadingLayout.CONTINUOUS) {
+                listState.isScrollInProgress
+            } else {
+                pagerState.isScrollInProgress
+            }
+        }
+    }
 
     LaunchedEffect(settings.autoScroll) {
         autoScrolling = settings.autoScroll
@@ -167,13 +188,19 @@ fun MangaReaderScreen(
         LocalConfiguration.current.screenWidthDp.dp.roundToPx().coerceIn(720, 1280)
     }
 
-    // Non-snapshot ConcurrentHashMap prevents measuring one page's aspect ratio from
-    // invalidating the entire LazyColumn and recomposing sibling pages during scroll!
+    // Non-snapshot caches prevent measuring one page's aspect ratio from recomposing sibling pages
     val aspectRatioCache = remember(state.currentChapter?.id) {
         ConcurrentHashMap<String, Float>()
     }
+    // Seed unmeasured pages with the chapter's typical aspect ratio so webtoon strips never jump 3x in height
+    val chapterSeedRatio = remember(state.currentChapter?.id) {
+        AtomicReference(0.70f)
+    }
+    val pageDimsCache = remember(state.currentChapter?.id) {
+        ConcurrentHashMap<String, Pair<Int, Int>>()
+    }
 
-    // Debounced Room progress persistence via snapshotFlow -> zero top-level recompositions on scroll!
+    // Debounced Room progress persistence via snapshotFlow -> zero top-level recompositions on scroll
     LaunchedEffect(settings.layout, state.pages.size, state.currentChapter?.id) {
         if (state.pages.isEmpty() || state.currentChapter == null) return@LaunchedEffect
         snapshotFlow {
@@ -184,14 +211,13 @@ fun MangaReaderScreen(
             }
         }
             .distinctUntilChanged()
-            .debounce(650L)
+            .debounce(800L)
             .collectLatest { pageIdx ->
                 viewModel.onPageChanged(pageIdx)
             }
     }
 
-    // High-speed Coil lookahead prefetcher driven by snapshotFlow (zero UI recompositions):
-    // pre-decodes next 4 pages into memory & disk cache for silky-smooth webtoon scrolling.
+    // High-speed Coil 3 lookahead prefetcher: pre-decodes next 6 pages into memory & disk cache
     LaunchedEffect(settings.layout, state.pages, screenWidthPx) {
         if (state.pages.isEmpty()) return@LaunchedEffect
         val loader = SingletonImageLoader.get(context)
@@ -204,7 +230,7 @@ fun MangaReaderScreen(
         }
             .distinctUntilChanged()
             .collectLatest { currentIdx ->
-                val endIdx = minOf(state.pages.lastIndex, currentIdx + 4)
+                val endIdx = minOf(state.pages.lastIndex, currentIdx + 6)
                 for (idx in currentIdx..endIdx) {
                     val p = state.pages.getOrNull(idx) ?: continue
                     val req = buildKestrelMangaPageImageRequest(
@@ -218,38 +244,39 @@ fun MangaReaderScreen(
             }
     }
 
-    // Debounced background translation prefetch: waits until fast flinging slows down so
-    // scrolling never launches dozens of competing OCR jobs or stalls the UI.
+    // Scroll-settled background translation lookahead: waits until scrolling completely stops
     LaunchedEffect(settings.layout, state.pages, state.currentChapter?.id, translateSettings, translateNonce) {
         if (!translateSettings.enabled || state.pages.isEmpty()) return@LaunchedEffect
         snapshotFlow {
-            if (settings.layout == MangaReadingLayout.CONTINUOUS) {
+            val idx = if (settings.layout == MangaReadingLayout.CONTINUOUS) {
                 listState.firstVisibleItemIndex
             } else {
                 pagerState.currentPage
             }
+            idx to isScrollingState.value
         }
             .distinctUntilChanged()
-            .debounce(360L)
-            .collectLatest { currentIdx ->
+            .debounce(420L)
+            .collectLatest { (currentIdx, scrolling) ->
+                if (scrolling) return@collectLatest
                 withContext(Dispatchers.IO) {
-                    for (offset in 1..2) {
-                        val nextIdx = currentIdx + offset
-                        val nextPage = state.pages.getOrNull(nextIdx) ?: continue
-                        val cachedFile = TranslateHttp.fetchPageFile(context, nextPage.imageUrl, nextPage.headers)
-                            ?: continue
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(cachedFile.absolutePath, bounds)
-                        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                            val pageKey = "${state.currentChapter?.id ?: "ch"}_${nextIdx}_${nextPage.imageUrl}"
-                            MangaTranslateRuntime.translatePage(
-                                pageKey = pageKey,
-                                file = cachedFile,
-                                imgW = bounds.outWidth,
-                                imgH = bounds.outHeight,
-                                st = translateSettings
-                            )
-                        }
+                    val nextIdx = currentIdx + 1
+                    val nextPage = state.pages.getOrNull(nextIdx) ?: return@withContext
+                    val pageKey = "${state.currentChapter?.id ?: "ch"}_${nextIdx}_${nextPage.imageUrl}"
+                    if (MangaTranslateRuntime.peekCachedPage(pageKey, translateSettings) != null) return@withContext
+                    val cachedFile = TranslateHttp.fetchPageFile(context, nextPage.imageUrl, nextPage.headers)
+                        ?: return@withContext
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(cachedFile.absolutePath, bounds)
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        pageDimsCache[nextPage.imageUrl] = bounds.outWidth to bounds.outHeight
+                        MangaTranslateRuntime.translatePage(
+                            pageKey = pageKey,
+                            file = cachedFile,
+                            imgW = bounds.outWidth,
+                            imgH = bounds.outHeight,
+                            st = translateSettings
+                        )
                     }
                 }
             }
@@ -311,6 +338,15 @@ fun MangaReaderScreen(
         }
     }
 
+    val zoomModifier = if (abs(zoomScale - 1f) > 0.01f) {
+        Modifier.graphicsLayer {
+            scaleX = zoomScale
+            scaleY = zoomScale
+        }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -338,13 +374,10 @@ fun MangaReaderScreen(
             settings.layout == MangaReadingLayout.CONTINUOUS -> {
                 LazyColumn(
                     state = listState,
-                    flingBehavior = smoothFling,
+                    flingBehavior = nativeFling,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = zoomScale
-                            scaleY = zoomScale
-                        },
+                        .then(zoomModifier),
                     verticalArrangement = Arrangement.spacedBy(if (settings.spacedPages) 14.dp else 0.dp)
                 ) {
                     itemsIndexed(
@@ -360,6 +393,9 @@ fun MangaReaderScreen(
                             fitToWidth = settings.fitToScreenWidth,
                             screenWidthPx = screenWidthPx,
                             aspectRatioCache = aspectRatioCache,
+                            chapterSeedRatio = chapterSeedRatio,
+                            pageDimsCache = pageDimsCache,
+                            isScrollingState = isScrollingState,
                             canvasColor = canvasColor,
                             colorFilter = colorFilter,
                             themeColors = themeColors,
@@ -372,13 +408,10 @@ fun MangaReaderScreen(
             else -> {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 1,
+                    beyondViewportPageCount = 2,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = zoomScale
-                            scaleY = zoomScale
-                        }
+                        .then(zoomModifier)
                 ) { pageIdx ->
                     val page = state.pages.getOrNull(pageIdx)
                     if (page != null) {
@@ -390,6 +423,9 @@ fun MangaReaderScreen(
                             fitToWidth = settings.fitToScreenWidth,
                             screenWidthPx = screenWidthPx,
                             aspectRatioCache = aspectRatioCache,
+                            chapterSeedRatio = chapterSeedRatio,
+                            pageDimsCache = pageDimsCache,
+                            isScrollingState = isScrollingState,
                             canvasColor = canvasColor,
                             colorFilter = colorFilter,
                             themeColors = themeColors,
@@ -508,6 +544,7 @@ fun MangaReaderScreen(
             isNovel = false,
             onUpdateSettings = { updated ->
                 translateSettings = updated
+                MangaTranslateRuntime.settings = updated
                 MangaTranslatePrefs.saveForSeries(context, seriesTranslateKey, updated)
                 translateNonce++
             },
@@ -768,6 +805,9 @@ private fun MangaReaderPageItem(
     fitToWidth: Boolean,
     screenWidthPx: Int,
     aspectRatioCache: ConcurrentHashMap<String, Float>,
+    chapterSeedRatio: AtomicReference<Float>,
+    pageDimsCache: ConcurrentHashMap<String, Pair<Int, Int>>,
+    isScrollingState: State<Boolean>,
     canvasColor: Color,
     colorFilter: ColorFilter?,
     themeColors: KestrelColorTokens,
@@ -777,9 +817,10 @@ private fun MangaReaderPageItem(
     val context = LocalContext.current
     var retryNonce by remember(page.imageUrl) { mutableIntStateOf(0) }
     var loadState by remember(page.imageUrl, retryNonce) { mutableIntStateOf(0) } // 0=loading, 1=ok, 2=err
-    // Local per-item aspect ratio state so measuring one page NEVER recomposes any sibling page!
+
+    // Seed unmeasured pages with the chapter's learned ratio so scrolling never jolts violently
     var localRatio by remember(page.imageUrl) {
-        mutableFloatStateOf(aspectRatioCache[page.imageUrl] ?: 0.70f)
+        mutableFloatStateOf(aspectRatioCache[page.imageUrl] ?: chapterSeedRatio.get())
     }
 
     val imageRequest = rememberKestrelMangaPageImageRequest(
@@ -789,38 +830,71 @@ private fun MangaReaderPageItem(
         retryNonce = retryNonce
     )
 
-    var translatedPage by remember(page.imageUrl, translateSettings, translateNonce) {
-        mutableStateOf<MangaTranslateRuntime.TLPage?>(null)
+    val pageKey = remember(chapterId, pageIndex, page.imageUrl) {
+        "${chapterId}_${pageIndex}_${page.imageUrl}"
     }
-    var pageDims by remember(page.imageUrl) { mutableStateOf(0 to 0) }
-    var isTranslating by remember(page.imageUrl, translateSettings, translateNonce) {
+
+    // Instant 0ms memory-cache lookup on compose so scrolling back across translated pages is instantaneous!
+    var translatedPage by remember(pageKey, translateSettings, translateNonce) {
+        mutableStateOf(
+            if (translateSettings.enabled) {
+                MangaTranslateRuntime.peekCachedPage(pageKey, translateSettings)
+            } else null
+        )
+    }
+    var pageDims by remember(page.imageUrl) {
+        mutableStateOf(pageDimsCache[page.imageUrl] ?: (0 to 0))
+    }
+    var isTranslating by remember(pageKey, translateSettings, translateNonce) {
         mutableStateOf(false)
     }
 
-    LaunchedEffect(page.imageUrl, translateSettings, translateNonce) {
+    // Wait for page image to finish loading AND for active fast scrolling to settle before firing OCR
+    LaunchedEffect(pageKey, loadState, translateSettings, translateNonce) {
         if (!translateSettings.enabled) {
             translatedPage = null
             isTranslating = false
             return@LaunchedEffect
         }
-        // Small settle delay prevents firing OCR on pages that fly past during a fast fling
-        delay(120L)
+        if (loadState != 1) return@LaunchedEffect
+
+        // Fast-path: already in memory cache
+        val memHit = MangaTranslateRuntime.peekCachedPage(pageKey, translateSettings)
+        if (memHit != null && pageDims.first > 0 && pageDims.second > 0) {
+            translatedPage = memHit
+            isTranslating = false
+            return@LaunchedEffect
+        }
+
+        // Wait until fast fling settles so scrolling stays 100% locked at 60-120 FPS
+        var settleWaits = 0
+        while (isScrollingState.value && settleWaits < 25) {
+            delay(80L)
+            settleWaits++
+        }
+        delay(90L)
+
         isTranslating = true
         val outcome = withContext(Dispatchers.IO) {
             val file = TranslateHttp.fetchPageFile(context, page.imageUrl, page.headers)
                 ?: return@withContext null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-            val pageKey = "${chapterId}_${pageIndex}_${page.imageUrl}"
+            val cachedDims = pageDimsCache[page.imageUrl]
+            val (w, h) = if (cachedDims != null && cachedDims.first > 0 && cachedDims.second > 0) {
+                cachedDims
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                (bounds.outWidth to bounds.outHeight).also { pageDimsCache[page.imageUrl] = it }
+            }
             val tl = MangaTranslateRuntime.translatePage(
                 pageKey = pageKey,
                 file = file,
-                imgW = bounds.outWidth,
-                imgH = bounds.outHeight,
+                imgW = w,
+                imgH = h,
                 st = translateSettings
             )
-            Triple(bounds.outWidth, bounds.outHeight, tl)
+            Triple(w, h, tl)
         }
         if (outcome != null) {
             pageDims = outcome.first to outcome.second
@@ -850,18 +924,25 @@ private fun MangaReaderPageItem(
             onState = { st ->
                 when (st) {
                     is AsyncImagePainter.State.Success -> {
-                        loadState = 1
+                        if (loadState != 1) loadState = 1
                         val sz = st.painter.intrinsicSize
                         if (sz.width > 1f && sz.height > 1f && sz.width.isFinite() && sz.height.isFinite()) {
                             val ratio = (sz.width / sz.height).coerceIn(0.14f, 2.5f)
+                            if (aspectRatioCache.size < 4) {
+                                chapterSeedRatio.set(ratio)
+                            }
                             if (abs(localRatio - ratio) > 0.015f) {
                                 aspectRatioCache[page.imageUrl] = ratio
                                 localRatio = ratio
                             }
                         }
                     }
-                    is AsyncImagePainter.State.Error -> loadState = 2
-                    else -> if (loadState != 1) loadState = 0
+                    is AsyncImagePainter.State.Error -> {
+                        if (loadState != 2) loadState = 2
+                    }
+                    else -> {
+                        if (loadState != 1 && loadState != 0) loadState = 0
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize()
@@ -915,33 +996,16 @@ private fun MangaReaderPageItem(
             }
         }
 
+        // Pure-Compose Zero-Allocation Translation Overlay (NO AndroidView inside LazyColumn!)
         val tl = translatedPage
         val (imgW, imgH) = pageDims
         if (loadState == 1 && translateSettings.enabled && tl != null && tl.boxes.isNotEmpty() && imgW > 0 && imgH > 0) {
-            AndroidView(
-                factory = { ctx -> TranslationOverlayView(ctx) },
-                update = { overlay ->
-                    val fillWidth = isContinuous && fitToWidth
-                    overlay.setContent(
-                        w = imgW.toFloat(),
-                        h = imgH.toFloat(),
-                        list = tl.boxes,
-                        loc = { ix, iy ->
-                            val vw = overlay.width.toFloat()
-                            val vh = overlay.height.toFloat()
-                            if (vw <= 0f || vh <= 0f) {
-                                null
-                            } else if (fillWidth) {
-                                PointF(ix * vw / imgW.toFloat(), iy * vh / imgH.toFloat())
-                            } else {
-                                val scale = min(vw / imgW.toFloat(), vh / imgH.toFloat())
-                                val dx = (vw - imgW * scale) * 0.5f
-                                val dy = (vh - imgH * scale) * 0.5f
-                                PointF(dx + ix * scale, dy + iy * scale)
-                            }
-                        }
-                    )
-                },
+            MangaTranslationCanvasOverlay(
+                boxes = tl.boxes,
+                imgW = imgW,
+                imgH = imgH,
+                fillWidth = isContinuous && fitToWidth,
+                settings = translateSettings,
                 modifier = Modifier.matchParentSize()
             )
         }
@@ -971,6 +1035,53 @@ private fun MangaReaderPageItem(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pure Compose Canvas renderer for translated speech bubbles.
+ * Computes all StaticLayouts & bubble contour Paths ONCE off the main thread on Dispatchers.Default,
+ * then paints directly onto nativeCanvas with 0 allocations per frame and 0 AndroidView overhead.
+ */
+@Composable
+private fun MangaTranslationCanvasOverlay(
+    boxes: List<com.kestrel.feature.manga.translate.TLBox>,
+    imgW: Int,
+    imgH: Int,
+    fillWidth: Boolean,
+    settings: MangaTranslateSettings,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val viewW = with(density) { maxWidth.toPx() }
+        val viewH = with(density) { maxHeight.toPx() }
+        var prepared by remember(boxes, imgW, imgH, fillWidth, settings) {
+            mutableStateOf<List<PreparedBubbleDraw>>(emptyList())
+        }
+
+        LaunchedEffect(boxes, imgW, imgH, viewW.toInt(), viewH.toInt(), fillWidth, settings) {
+            if (viewW <= 4f || viewH <= 4f) return@LaunchedEffect
+            prepared = withContext(Dispatchers.Default) {
+                MangaOverlayLayoutEngine.prepare(
+                    boxes = boxes,
+                    imgW = imgW,
+                    imgH = imgH,
+                    viewW = viewW,
+                    viewH = viewH,
+                    fillWidth = fillWidth,
+                    settings = settings
+                )
+            }
+        }
+
+        if (prepared.isNotEmpty()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawIntoCanvas { canvas ->
+                    MangaOverlayLayoutEngine.drawPrepared(canvas.nativeCanvas, prepared)
                 }
             }
         }

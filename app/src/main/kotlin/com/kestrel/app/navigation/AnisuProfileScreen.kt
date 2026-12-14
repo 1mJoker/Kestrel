@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -122,6 +123,7 @@ fun AnisuProfileScreen(
     onUpdateProfile: (id: String, name: String, avatarColorHex: Long, avatarUrl: String?) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenMusic: () -> Unit,
+    onOpenIptv: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenEntry: (LibraryEntry) -> Unit,
@@ -411,6 +413,12 @@ fun AnisuProfileScreen(
                             onClick = onOpenMusic,
                             modifier = Modifier.weight(1f)
                         )
+                        ProfileQuickActionButton(
+                            icon = Icons.Outlined.LiveTv,
+                            label = "IPTV",
+                            onClick = onOpenIptv,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
 
                     Spacer(Modifier.height(26.dp))
@@ -639,7 +647,7 @@ private fun ProfileQuickActionButton(
         Text(
             text = label,
             color = Color.White.copy(alpha = 0.88f),
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

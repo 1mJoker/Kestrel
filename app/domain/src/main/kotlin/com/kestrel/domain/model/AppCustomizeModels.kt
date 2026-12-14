@@ -341,6 +341,7 @@ data class AppCustomizeSettings(
     val tvEpisodeScale: Float = 1.5f,
     val tvEpisodeTextScale: Float = 1.3f,
     val tvPlayerUiStyle: TvPlayerUiStyle = TvPlayerUiStyle.CINEMA_DOCK,
+    val tvPlayerShowGlassBar: Boolean = true,
     val tvHomeHeaderStyle: TvHomeHeaderStyle = TvHomeHeaderStyle.CINEMATIC_HERO,
     val tvHeaderScale: Float = 1.3f,
     val tvClassicPlayerButtonScale: Float = 1.4f,

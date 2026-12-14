@@ -61,6 +61,9 @@ class TvHomeScreenManager(
     private var rapidScrollResetJob: Job? = null
     private var prefetchJob: Job? = null
 
+    /** Set to false when scrolled past the hero header so browsing posters causes ZERO hero recompositions. */
+    var isHeroVisible: Boolean = true
+
     fun onMediaFocused(
         item: MediaSummary,
         remainingMs: Long? = null,
@@ -73,19 +76,6 @@ class TvHomeScreenManager(
         val deltaMs = now - lastFocusUptimeMs
         lastFocusUptimeMs = now
 
-        val sameItem = focusedMedia?.id == item.id &&
-            focusedMedia?.providerId == item.providerId &&
-            focusedServiceBrand == null
-        if (sameItem && focusedRemainingMs == remainingMs) {
-            return
-        }
-
-        val rapid = deltaMs in 1L until RAPID_SCROLL_THRESHOLD_MS
-        userLockedHero = true
-        focusedServiceBrand = null
-        focusedMedia = item
-        focusedRemainingMs = remainingMs
-
         val direction = if (rowId != null && rowId == lastRowId && lastRowIndex >= 0 && itemIndex >= 0) {
             if (itemIndex >= lastRowIndex) 1 else -1
         } else {
@@ -93,6 +83,28 @@ class TvHomeScreenManager(
         }
         lastRowId = rowId
         lastRowIndex = itemIndex
+
+        val rapid = deltaMs in 1L until RAPID_SCROLL_THRESHOLD_MS
+
+        // PERF: When scrolled down into catalog rows, never mutate hero snapshot state or trigger
+        // hero backdrop decode storms — only run lightweight directional poster prefetch on settle!
+        if (!isHeroVisible) {
+            if (rowItems != null && itemIndex >= 0 && !rapid) {
+                scheduleDirectionalPrefetch(rowItems, itemIndex, direction, isLandscape)
+            }
+            return
+        }
+
+        val sameItem = focusedMedia?.id == item.id &&
+            focusedMedia?.providerId == item.providerId &&
+            focusedServiceBrand == null
+        if (sameItem && focusedRemainingMs == remainingMs) {
+            return
+        }
+
+        userLockedHero = true
+        focusedServiceBrand = null
+        focusedRemainingMs = remainingMs
 
         if (rapid) {
             isRapidScrolling = true
@@ -104,6 +116,7 @@ class TvHomeScreenManager(
             heroSettleJob?.cancel()
             heroSettleJob = scope.launch {
                 delay(HERO_RAPID_SETTLE_MS)
+                focusedMedia = item
                 settledHeroMedia = item
                 onRequestHeroDetails().invoke(item)
                 if (rowItems != null && itemIndex >= 0) {
@@ -113,16 +126,16 @@ class TvHomeScreenManager(
         } else {
             isRapidScrolling = false
             rapidScrollResetJob?.cancel()
-            // PERF: Debounce settledHeroMedia by 220ms so holding/tapping D-pad across TV catalog
-            // rows never triggers full-screen hero backdrop decode storms mid-scroll.
+            // PERF: Debounce hero update by 280ms so tapping/holding D-pad across TV rows stays 60 FPS.
             heroSettleJob?.cancel()
             heroSettleJob = scope.launch {
-                delay(220L)
+                delay(280L)
+                focusedMedia = item
                 settledHeroMedia = item
                 if (rowItems != null && itemIndex >= 0) {
                     scheduleDirectionalPrefetch(rowItems, itemIndex, direction, isLandscape)
                 }
-                delay((HERO_SINGLE_TAP_ENRICH_MS - 220L).coerceAtLeast(180L))
+                delay(220L)
                 onRequestHeroDetails().invoke(item)
             }
         }

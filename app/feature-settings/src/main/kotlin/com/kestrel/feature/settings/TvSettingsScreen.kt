@@ -785,19 +785,22 @@ fun TvSettingsScreen(
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Text(
-                                            text = "TV Player UI Style",
+                                            text = "Show Glass Bar in TV Player",
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = colors.textPrimary
                                         )
                                         Text(
-                                            text = "Choose between the default Classic Pill Bar HUD or Cinema Minimal Dock UI",
+                                            text = "Choose whether the Movie & Anime TV player wraps controls inside a frosted glass bar (default) or floats without a bar",
                                             fontSize = 12.sp,
                                             color = colors.textSecondary
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            TvPlayerUiStyle.entries.forEach { style ->
-                                                val selected = state.appCustomize.tvPlayerUiStyle == style
+                                            listOf(
+                                                Triple(true, "Glass Bar (Default)", "Frosted glass dock behind scrubber & buttons"),
+                                                Triple(false, "Borderless Minimal", "Clean floating controls with no glass bar")
+                                            ).forEach { (useGlass, label, desc) ->
+                                                val selected = state.appCustomize.tvPlayerShowGlassBar == useGlass
                                                 Column(
                                                     modifier = Modifier
                                                         .weight(1f)
@@ -808,18 +811,18 @@ fun TvSettingsScreen(
                                                             unfocusedBorderColor = if (selected) colors.accent else colors.borderSubtle,
                                                             focusedBackground = if (selected) colors.accentDim else colors.surfaceHigh,
                                                             unfocusedBackground = if (selected) colors.accentDim else colors.surfaceLow,
-                                                            onClick = { viewModel.setTvPlayerUiStyle(style) }
+                                                            onClick = { viewModel.setTvPlayerShowGlassBar(useGlass) }
                                                         )
                                                         .padding(12.dp),
                                                     verticalArrangement = Arrangement.spacedBy(3.dp)
                                                 ) {
                                                     Text(
-                                                        text = style.displayName,
+                                                        text = label,
                                                         fontWeight = FontWeight.Bold,
                                                         color = colors.textPrimary
                                                     )
                                                     Text(
-                                                        text = style.subtitle,
+                                                        text = desc,
                                                         fontSize = 11.sp,
                                                         color = colors.textSecondary
                                                     )

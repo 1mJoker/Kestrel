@@ -520,6 +520,7 @@ fun KestrelAppShell(
                             onOpenProviderPicker = { showProviderSheet = true },
                             onOpenNotificationTarget = handleNotificationTarget,
                             onOpenDownloads = { navigateToTopTab(KestrelRoute.Library.route) },
+                            onOpenIptv = { navController.navigate(KestrelRoute.LiveTv.route) },
                             onCheckForUpdates = {
                                 showUpdateDialogManually = true
                                 shellViewModel.checkForUpdates(manual = true)
@@ -617,7 +618,8 @@ fun KestrelAppShell(
                         IptvScreen(
                             viewModel = iptvViewModel,
                             onOpenChannel = { chId -> navController.navigate(iptvPlayerRoute(chId)) },
-                            onOpenManage = { navController.navigate("iptv_manage") }
+                            onOpenManage = { navController.navigate("iptv_manage") },
+                            onBack = if (isAnisuGlass) ({ navController.popBackStack() }) else null
                         )
                     }
                 }

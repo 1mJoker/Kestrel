@@ -259,6 +259,13 @@ class IptvViewModel @Inject constructor(
         return if (idx < 0) list.first() else list[(idx + 1) % list.size]
     }
 
+    fun prevChannelBefore(channelId: String): IptvChannel? {
+        val list = uiState.value.visibleChannels
+        if (list.isEmpty()) return null
+        val idx = list.indexOfFirst { it.id == channelId }
+        return if (idx < 0) list.last() else list[(idx - 1 + list.size) % list.size]
+    }
+
     private fun buildUiState(
         allChannels: List<IptvChannel>,
         prefs: IptvUserPreferences,

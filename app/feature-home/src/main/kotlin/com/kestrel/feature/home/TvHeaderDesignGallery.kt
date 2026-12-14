@@ -73,13 +73,13 @@ import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.TvHomeHeaderStyle
 import java.util.Locale
 
-private val KizakuDeepBackdrop = Color(0xFF090612)
-private val KizakuPlumGlow = Color(0xFF8B5CF6)
-private val KizakuLavenderRim = Color(0xFFD8C4FF)
-private val KizakuGlassFill = Color(0x99161126)
-private val KizakuGlassBorder = Color(0x40FFFFFF)
-private val KizakuCtaStart = Color(0xCC5B3FA8)
-private val KizakuCtaEnd = Color(0xCC2A1A52)
+private val KizakuDeepBackdrop = Color(0xFF0A0B0E)
+private val KizakuPlumGlow = Color(0xFFFFFFFF)
+private val KizakuLavenderRim = Color(0xFFFFFFFF)
+private val KizakuGlassFill = Color(0xA614161B)
+private val KizakuGlassBorder = Color(0x4DFFFFFF)
+private val KizakuCtaStart = Color(0xE6FFFFFF)
+private val KizakuCtaEnd = Color(0xCCDFDFE6)
 
 /**
  * Unified TV Home Header Gallery rendering all six ambient-glass TV header designs:
@@ -415,11 +415,11 @@ private fun CenteredCinemaFrameHeader(
                         }
                     } else false
                 }
-                .then(
-                    if (firstRowFocusRequester != null) {
-                        Modifier.focusProperties { down = firstRowFocusRequester }
-                    } else Modifier
-                )
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && firstRowFocusRequester != null) {
+                        runCatching { firstRowFocusRequester.requestFocus() }.isSuccess
+                    } else false
+                }
                 .glowingRimHalo(active = focused, cornerRadius = 24.dp)
                 .tvFocusable(
                     shape = shape,
@@ -461,7 +461,7 @@ private fun CenteredCinemaFrameHeader(
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
                                 0.58f to Color.Transparent,
-                                1f to Color(0xD6080611)
+                                1f to Color(0xD90B0C10)
                             )
                         )
                         .padding(horizontal = 24.dp, vertical = 18.dp),
@@ -550,9 +550,9 @@ private fun GlassSplitShowcaseHeader(
                 .clip(containerShape)
                 .background(
                     Brush.horizontalGradient(
-                        0f to Color(0xBD151024),
-                        0.68f to Color(0x88151024),
-                        1f to Color(0x45151024)
+                        0f to Color(0xC213151A),
+                        0.68f to Color(0x8813151A),
+                        1f to Color(0x4513151A)
                     )
                 )
                 .border(1.dp, KizakuGlassBorder, containerShape)
@@ -627,8 +627,8 @@ private fun FiveCardSpotlightDeckHeader(
                 .clip(infoCardShape)
                 .background(
                     Brush.verticalGradient(
-                        0f to Color(0xC2171228),
-                        1f to Color(0xAD0E0B1A)
+                        0f to Color(0xC414161B),
+                        1f to Color(0xB00C0E12)
                     )
                 )
                 .border(1.dp, KizakuGlassBorder, infoCardShape)
@@ -746,11 +746,11 @@ private fun WidePeekCarouselHeader(
                         }
                     } else false
                 }
-                .then(
-                    if (firstRowFocusRequester != null) {
-                        Modifier.focusProperties { down = firstRowFocusRequester }
-                    } else Modifier
-                )
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && firstRowFocusRequester != null) {
+                        runCatching { firstRowFocusRequester.requestFocus() }.isSuccess
+                    } else false
+                }
                 .glowingRimHalo(active = true, cornerRadius = 22.dp)
                 .tvFocusable(
                     shape = centerShape,
@@ -792,7 +792,7 @@ private fun WidePeekCarouselHeader(
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
                                 0.62f to Color.Transparent,
-                                1f to Color(0xD8090612)
+                                1f to Color(0xDB0B0C10)
                             )
                         )
                         .padding(horizontal = 22.dp, vertical = 16.dp),
@@ -867,7 +867,7 @@ private fun WidePeekSidePanel(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x660B0718))
+                .background(Color(0x700D0F14))
         )
     }
 }
@@ -926,9 +926,9 @@ private fun AmbientGlassStageHeader(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color(0x18090612),
-                        0.45f to Color(0x45090612),
-                        1f to Color(0xE6090612)
+                        0f to Color(0x180A0B0E),
+                        0.45f to Color(0x450A0B0E),
+                        1f to Color(0xE60A0B0E)
                     )
                 )
         )
@@ -940,7 +940,7 @@ private fun AmbientGlassStageHeader(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 14.dp)
                 .clip(dockShape)
-                .background(Color(0xC2140F24))
+                .background(Color(0xC814161C))
                 .border(1.dp, KizakuGlassBorder, dockShape)
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1049,33 +1049,28 @@ private fun AmbientHeroBackdrop(
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.background(KizakuDeepBackdrop)) {
-        Crossfade(
-            targetState = imageUrl,
-            animationSpec = tween(500),
-            label = "ambient_hero_bg"
-        ) { url ->
-            if (!url.isNullOrBlank()) {
-                val req = rememberKestrelTvImageRequest(url, headers, 640, 360)
-                AsyncImage(
-                    model = req,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(0.38f)
-                        .blur(26.dp)
-                )
-            }
+        // PERF: Use lightweight 240x135 bilinear-scaled backdrop instead of expensive Modifier.blur(26.dp)
+        // which drops Android TV GPUs to 12 FPS during D-pad scrolling.
+        if (!imageUrl.isNullOrBlank()) {
+            val req = rememberKestrelTvImageRequest(imageUrl, headers, 240, 135)
+            AsyncImage(
+                model = req,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(0.34f)
+            )
         }
-        // Subtle purple-plum ambient wash + smooth blend into Kizaku's rootBg below
+        // Clean neutral white-silver ambient spotlight wash + smooth blend into rootBg below
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        0f to KizakuPlumGlow.copy(alpha = 0.22f),
-                        0.68f to KizakuDeepBackdrop.copy(alpha = 0.72f),
-                        1f to KizakuDeepBackdrop.copy(alpha = 0.94f)
+                        0f to Color.White.copy(alpha = 0.08f),
+                        0.65f to KizakuDeepBackdrop.copy(alpha = 0.76f),
+                        1f to KizakuDeepBackdrop.copy(alpha = 0.96f)
                     )
                 )
         )
@@ -1176,7 +1171,7 @@ private fun HeroEyebrowPill(label: String) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color(0x881A142D))
+            .background(Color(0x33FFFFFF))
             .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
             .padding(horizontal = 11.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1271,38 +1266,25 @@ private fun HeroGlassWatchButton(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val colors = KestrelTheme.colors
 
     Row(
         modifier = Modifier
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown) {
-                    when (ev.key) {
-                        Key.DirectionLeft -> { onStepSpotlight(-1); true }
-                        else -> false
-                    }
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && firstRowFocusRequester != null) {
+                    runCatching { firstRowFocusRequester.requestFocus() }.isSuccess
                 } else false
             }
-            .then(
-                if (firstRowFocusRequester != null) {
-                    Modifier.focusProperties { down = firstRowFocusRequester }
-                } else Modifier
-            )
             .glowingRimHalo(active = focused, cornerRadius = 28.dp)
             .tvFocusable(
                 shape = CircleShape,
                 focusedScale = 1.05f,
                 focusedBorderColor = Color.White,
-                unfocusedBorderColor = KizakuLavenderRim.copy(alpha = 0.55f),
-                focusedBackground = colors.accent,
-                unfocusedBackground = KizakuCtaStart,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.45f),
+                focusedBackground = Color.White,
+                unfocusedBackground = Color.White.copy(alpha = 0.16f),
                 focusRequester = focusRequester,
                 onClick = onClick
-            )
-            .background(
-                if (focused) Brush.horizontalGradient(listOf(colors.accent, KizakuPlumGlow))
-                else Brush.horizontalGradient(listOf(KizakuCtaStart, KizakuCtaEnd))
             )
             .padding(
                 horizontal = if (compact) 18.dp else 26.dp,
@@ -1314,14 +1296,14 @@ private fun HeroGlassWatchButton(
         Icon(
             imageVector = Icons.Filled.PlayArrow,
             contentDescription = null,
-            tint = Color.White,
+            tint = if (focused) Color.Black else Color.White,
             modifier = Modifier.size(if (compact) 18.dp else 20.dp)
         )
         Text(
             text = "Watch Now",
             fontSize = if (compact) 13.sp else 14.5.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = if (focused) Color.Black else Color.White,
             maxLines = 1
         )
     }
@@ -1341,11 +1323,11 @@ private fun HeroCircularIconButton(
         modifier = Modifier
             .size(size)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .then(
-                if (firstRowFocusRequester != null) {
-                    Modifier.focusProperties { down = firstRowFocusRequester }
-                } else Modifier
-            )
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && firstRowFocusRequester != null) {
+                    runCatching { firstRowFocusRequester.requestFocus() }.isSuccess
+                } else false
+            }
             .tvFocusable(
                 shape = CircleShape,
                 focusedScale = 1.08f,
@@ -1394,11 +1376,11 @@ private fun GlowingPosterCard(
                     }
                 } else false
             }
-            .then(
-                if (firstRowFocusRequester != null) {
-                    Modifier.focusProperties { down = firstRowFocusRequester }
-                } else Modifier
-            )
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && firstRowFocusRequester != null) {
+                    runCatching { firstRowFocusRequester.requestFocus() }.isSuccess
+                } else false
+            }
             .glowingRimHalo(active = isActive || focused, cornerRadius = cornerRadius)
             .tvFocusable(
                 shape = shape,
@@ -1420,7 +1402,7 @@ private fun GlowingPosterCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0A0618).copy(alpha = dimAlpha))
+                    .background(Color(0xFF0A0B0E).copy(alpha = dimAlpha))
             )
         }
     }
@@ -1460,15 +1442,15 @@ private fun TvSpotlightPaginationDots(
 private fun Modifier.glowingRimHalo(active: Boolean, cornerRadius: Dp): Modifier =
     if (!active) this else this.drawBehind {
         val radiusPx = cornerRadius.toPx()
-        // Outer lavender-violet soft glow rings
+        // Crisp white soft focus glow ring
         drawRoundRect(
-            color = KizakuPlumGlow.copy(alpha = 0.28f),
-            cornerRadius = CornerRadius(radiusPx + 6f, radiusPx + 6f),
-            style = Stroke(width = 12f)
+            color = Color.White.copy(alpha = 0.22f),
+            cornerRadius = CornerRadius(radiusPx + 5f, radiusPx + 5f),
+            style = Stroke(width = 10f)
         )
         drawRoundRect(
-            color = KizakuLavenderRim.copy(alpha = 0.45f),
+            color = Color.White.copy(alpha = 0.72f),
             cornerRadius = CornerRadius(radiusPx + 2f, radiusPx + 2f),
-            style = Stroke(width = 5f)
+            style = Stroke(width = 4f)
         )
     }

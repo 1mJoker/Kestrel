@@ -15,7 +15,11 @@ import android.graphics.RectF
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.AttributeSet
+import android.os.Process
 import android.util.Base64
+import android.util.LruCache
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import android.view.View
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
@@ -397,8 +401,26 @@ object MangaTranslateRuntime {
     }
 
     private var dir: File? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /**
+     * Dedicated low-priority background dispatcher for CPU-heavy MLKit OCR, BitmapRegionDecoder,
+     * and pixel flood-fill bubble scanning so Compose UI & RenderThread stay locked at 60-120 FPS
+     * even during fast webtoon scrolling and rapid page flips.
+     */
+    private val ocrDispatcher = Executors.newSingleThreadExecutor { task ->
+        Thread(
+            {
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                task.run()
+            },
+            "kestrel-manga-ocr"
+        ).apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY + 1
+        }
+    }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inflight = ConcurrentHashMap<String, Deferred<TLPage>>()
+    private val memCache = object : LruCache<String, TLPage>(96) {}
     private val _modelRev = MutableStateFlow(0L)
     fun modelRev(): StateFlow<Long> = _modelRev.asStateFlow()
     private val downloadingModels = ConcurrentHashMap.newKeySet<String>()
@@ -406,18 +428,25 @@ object MangaTranslateRuntime {
 
     /** Force-clear cached translated pages (optionally all pages) and trigger refresh. */
     fun clearCache() {
+        memCache.evictAll()
         runCatching { dir?.listFiles()?.forEach { it.delete() } }
         notifyChanged()
     }
 
-    /** Point at the app's files dir once (the cache lives under it). */
+    /** Point at the app's files dir once (the cache lives under it). No eager 5-model OCR warmup! */
     fun configure(ctx: Context) {
         LocalGgufRuntime.configure(ctx)
         if (dir == null) {
             dir = File(ctx.applicationContext.filesDir, "manga_translate").apply { mkdirs() }
             scope.launchBlock { prune() }
-            scope.launchBlock { warmupEngines() }
         }
+    }
+
+    /** Instant 0ms memory-cache lookup so scrolling across translated pages never stutters. */
+    fun peekCachedPage(pageKey: String, st: MangaTranslateSettings = settings): TLPage? {
+        if (!st.enabled) return null
+        val hk = sha1("$pageKey|${st.cacheKeyTag()}|v12")
+        return memCache.get(hk)
     }
 
     private suspend fun warmupEngines() {
@@ -496,11 +525,16 @@ object MangaTranslateRuntime {
         }
         // v12: contour-eroded speech-bubble path masking, twin-bubble isolation, local GGUF AI models
         val hk = sha1("$pageKey|${st.cacheKeyTag()}|v12")
+        memCache.get(hk)?.let { hit ->
+            return hit
+        }
         val cacheFile = File(d, "$hk.json")
         val cached = withContext(Dispatchers.IO) { readCache(cacheFile) }
         if (cached != null) {
+            val page = TLPage(cached, TLStatus.OK, "")
+            memCache.put(hk, page)
             TranslateLog.log("Manga", "tl-page cache-hit boxes=" + cached.size)
-            return TLPage(cached, TLStatus.OK, "")
+            return page
         }
         val def = inflight.getOrPut(hk) {
             scope.async(Dispatchers.IO) {
@@ -511,6 +545,9 @@ object MangaTranslateRuntime {
         }
         return try {
             val result = def.await()
+            if (result.status == TLStatus.OK || result.status == TLStatus.BLANK_PAGE) {
+                memCache.put(hk, result)
+            }
             if (result.boxes.isNotEmpty()) {
                 withContext(Dispatchers.IO) { writeCache(cacheFile, result.boxes) }
             }
@@ -536,7 +573,9 @@ object MangaTranslateRuntime {
         onStatus("Reading…")
         val seriesKey = if ('/' in pageKey) pageKey.substringBeforeLast('/') else pageKey
         val (raw, downloading) = try {
-            ocrPage(seriesKey, file, imgW, imgH, st.orig, onStatus)
+            withContext(ocrDispatcher) {
+                ocrPage(seriesKey, file, imgW, imgH, st.orig, onStatus)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -598,16 +637,19 @@ object MangaTranslateRuntime {
                 }.awaitAll()
             }
         }
-        // Scan bubble contours first; only invoke measureRooms for boxes where contour flood-fill missed
-        val bubbles = detectBubbles(file, imgW, imgH, kept)
-        val missingRoomIndices = bubbles.indices.filter { bubbles[it].rect == null }
-        val partialRooms = if (missingRoomIndices.isNotEmpty()) {
-            val subBoxes = missingRoomIndices.map { kept[it] }
-            val scanned = measureRooms(file, imgW, imgH, subBoxes)
-            val map = HashMap<Int, Room>(missingRoomIndices.size)
-            missingRoomIndices.forEachIndexed { j, origIdx -> map[origIdx] = scanned[j] }
-            map
-        } else emptyMap()
+        // Scan bubble contours on low-priority background lane so scrolling stays locked at 60-120 FPS
+        val (bubbles, partialRooms) = withContext(ocrDispatcher) {
+            val scannedBubbles = detectBubbles(file, imgW, imgH, kept)
+            val missingRoomIndices = scannedBubbles.indices.filter { scannedBubbles[it].rect == null }
+            val roomsMap = if (missingRoomIndices.isNotEmpty()) {
+                val subBoxes = missingRoomIndices.map { kept[it] }
+                val scanned = measureRooms(file, imgW, imgH, subBoxes)
+                val map = HashMap<Int, Room>(missingRoomIndices.size)
+                missingRoomIndices.forEachIndexed { j, origIdx -> map[origIdx] = scanned[j] }
+                map
+            } else emptyMap()
+            scannedBubbles to roomsMap
+        }
         val done = kept.mapIndexedNotNull { i, b ->
             val raw = translated.getOrNull(i)?.trim().orEmpty()
             var t = cleanTrans(raw)
@@ -985,33 +1027,35 @@ object MangaTranslateRuntime {
      * the overlap fold is stable. Returns the boxes plus how many tiles
      * threw (a still-downloading model fails every tile it touches).
      */
+    private fun sharedRec(script: Script): TextRecognizer = when (script) {
+        Script.LATIN -> latinRec
+        Script.JA -> jaRec
+        Script.KO -> koRec
+        Script.ZH -> zhRec
+        Script.HI -> hiRec
+    }
+
+    /**
+     * Reuses the singleton MLKit recognizer for [script] sequentially on the low-priority
+     * background OCR lane — eliminating native MLKit client leaks (OOM crashes)
+     * and UI/RenderThread CPU starvation during fast manga scrolling.
+     */
     private suspend fun ocrTiles(
         tiles: List<Pair<Int, Bitmap>>,
         script: Script,
         sample: Int,
     ): Pair<List<RawBox>, Int> {
-        val sem = Semaphore(3)
-        val pool = List(3) { newRec(script) }
-        val parts = coroutineScope {
-            tiles.mapIndexed { i, (y0s, bmp) ->
-                async {
-                    sem.withPermit {
-                        val rec = pool[i % pool.size]
-                        try {
-                            Triple(i, ocrTile(rec, bmp, y0s, sample), false)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Triple(i, emptyList<RawBox>(), true)
-                        }
-                    }
-                }
-            }.awaitAll()
-        }.sortedBy { it.first }
+        val rec = sharedRec(script)
         val out = ArrayList<RawBox>()
         var failed = 0
-        for ((_, boxes, bad) in parts) {
-            if (bad) failed++ else out.addAll(boxes)
+        for ((y0s, bmp) in tiles) {
+            try {
+                out.addAll(ocrTile(rec, bmp, y0s, sample))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed++
+            }
         }
         return out to failed
     }
@@ -3143,5 +3187,360 @@ class TranslationOverlayView @JvmOverloads constructor(
         // Even 8px overflows (extreme): hand it back anyway — clamped oval,
         // centered, still inside the outline.
         return last?.let { Fitted(-it.width / 2f, 0f, it) }
+    }
+}
+
+
+// =============================================================================
+// High-Performance Pure-Compose Translation Renderer (Zero AndroidView, Zero Draw Allocations)
+// =============================================================================
+
+/**
+ * Immutable pre-computed draw instructions for a single translated speech bubble or SFX block.
+ * Built ONCE off the main thread on Dispatchers.Default when (boxes, viewSize, settings) change,
+ * then painted directly onto Compose's nativeCanvas with 0 StaticLayout / Path / Paint allocations!
+ */
+class PreparedBubbleDraw(
+    val isArt: Boolean,
+    val useDark: Boolean,
+    val contourPath: Path?,
+    val coverRect: RectF?,
+    val coverRadius: Float,
+    val pageClipRect: RectF,
+    val drawX: Float,
+    val drawY: Float,
+    val layout: StaticLayout,
+    val strokeLayout: StaticLayout? = null
+)
+
+object MangaOverlayLayoutEngine {
+    private val lightBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        alpha = 255
+        style = Paint.Style.FILL
+    }
+    private val darkBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF13161E.toInt()
+        alpha = 248
+        style = Paint.Style.FILL
+    }
+    private val darkBoxRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x44FFFFFF
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+    }
+
+    private fun baseTextPaint(useDark: Boolean, fontMode: Int): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (useDark) 0xFFF4F6FA.toInt() else AndroidColor.BLACK
+        textAlign = Paint.Align.LEFT
+        typeface = when (fontMode) {
+            1 -> android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+            2 -> android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
+            3 -> android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+            else -> android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+
+    /** Computes all bubble paths & StaticLayouts off the UI thread. */
+    fun prepare(
+        boxes: List<TLBox>,
+        imgW: Int,
+        imgH: Int,
+        viewW: Float,
+        viewH: Float,
+        fillWidth: Boolean,
+        settings: MangaTranslateSettings
+    ): List<PreparedBubbleDraw> {
+        if (boxes.isEmpty() || imgW <= 0 || imgH <= 0 || viewW <= 4f || viewH <= 4f) return emptyList()
+        val fImgW = imgW.toFloat()
+        val fImgH = imgH.toFloat()
+        val scale = if (fillWidth) viewW / fImgW else min(viewW / fImgW, viewH / fImgH)
+        val dx = if (fillWidth) 0f else (viewW - fImgW * scale) * 0.5f
+        val dy = if (fillWidth) 0f else (viewH - fImgH * scale) * 0.5f
+
+        fun mapX(ix: Float) = dx + ix * scale
+        fun mapY(iy: Float) = dy + iy * scale
+
+        val pgL = max(0f, mapX(0f))
+        val pgT = max(0f, mapY(0f))
+        val pgR = min(viewW, mapX(fImgW))
+        val pgB = min(viewH, mapY(fImgH))
+        val pageClip = RectF(pgL, pgT, pgR, pgB)
+        val pageSpanW = (pgR - pgL).coerceAtLeast(1f)
+        val pageSpanH = (pgB - pgT).coerceAtLeast(1f)
+        val scaleFactor = settings.overlayScale.coerceIn(0.75f, 1.45f)
+
+        val out = ArrayList<PreparedBubbleDraw>(boxes.size)
+        for (b in boxes) {
+            try {
+                val rawL = mapX(b.l); val rawT = mapY(b.t)
+                val rawR = mapX(b.r); val rawB = mapY(b.b)
+                val l = min(rawL, rawR); val t = min(rawT, rawB)
+                val r = max(rawL, rawR); val btm = max(rawT, rawB)
+                val w = r - l; val h = btm - t
+                if (w < 8f || h < 8f) continue
+
+                val displayTrans = when (settings.letterCase) {
+                    1 -> b.trans.uppercase()
+                    2 -> b.trans.lowercase().replaceFirstChar { it.uppercaseChar() }
+                    else -> b.trans
+                }
+                if (displayTrans.isBlank()) continue
+
+                val pad = max(3f, min(w, h) * 0.04f)
+                val el = l - pad; val et = t - pad
+                val er = r + pad; val eb = btm + pad
+                val srcW = (er - el).coerceAtLeast(12f)
+                val srcH = (eb - et).coerceAtLeast(12f)
+
+                if (b.art) {
+                    val startSz = (min(srcW * 0.35f, srcH * 0.60f).coerceAtLeast(10f) * scaleFactor).coerceIn(8f, 140f)
+                    val pair = fitStroked(displayTrans, srcW * 1.25f, srcH * 1.5f, startSz) ?: continue
+                    val acx = (el + er) * 0.5f
+                    val acy = (et + eb) * 0.5f
+                    out.add(
+                        PreparedBubbleDraw(
+                            isArt = true,
+                            useDark = false,
+                            contourPath = null,
+                            coverRect = null,
+                            coverRadius = 0f,
+                            pageClipRect = pageClip,
+                            drawX = acx - pair.first.width * 0.5f,
+                            drawY = acy - pair.first.height * 0.5f,
+                            layout = pair.first,
+                            strokeLayout = pair.second
+                        )
+                    )
+                    continue
+                }
+
+                val useDark = when (settings.letterColor) {
+                    1 -> false
+                    2 -> true
+                    else -> b.dark && settings.adaptiveBubble
+                }
+                val paint = baseTextPaint(useDark, settings.letterFont)
+
+                var roomW = 0f; var roomH = 0f
+                var roomL = 0f; var roomT = 0f; var roomR = 0f; var roomB = 0f
+                var hasRoom = false
+                if (b.br > b.bl && b.bb > b.bt) {
+                    val nl = min(mapX(b.bl), mapX(b.br))
+                    val nt = min(mapY(b.bt), mapY(b.bb))
+                    val nr = max(mapX(b.bl), mapX(b.br))
+                    val nb = max(mapY(b.bt), mapY(b.bb))
+                    val candW = nr - nl
+                    val candH = nb - nt
+                    val srcCx = (el + er) * 0.5f
+                    val srcCy = (et + eb) * 0.5f
+                    val candCx = (nl + nr) * 0.5f
+                    val candCy = (nt + nb) * 0.5f
+                    val aligned = abs(candCx - srcCx) <= srcW * 0.45f && abs(candCy - srcCy) <= srcH * 0.45f
+                    if (candW >= 12f && candH >= 12f &&
+                        candW <= srcW * 1.95f && candH <= srcH * 1.90f &&
+                        candW <= pageSpanW * 0.44f && candH <= pageSpanH * 0.34f &&
+                        (candW * candH) <= (srcW * srcH * 3.0f) && aligned
+                    ) {
+                        roomW = candW; roomH = candH
+                        roomL = nl; roomT = nt; roomR = nr; roomB = nb
+                        hasRoom = true
+                    }
+                }
+
+                var contourPath: Path? = null
+                var safeBoxW = if (hasRoom) min(roomW, srcW * 2.0f).coerceAtLeast(16f) else srcW
+                var safeBoxH = if (hasRoom) min(roomH, srcH * 2.1f).coerceAtLeast(16f) else srcH
+                var cx = if (hasRoom) (roomL + roomR) * 0.5f else (el + er) * 0.5f
+                var cy = if (hasRoom) (roomT + roomB) * 0.5f else (et + eb) * 0.5f
+
+                val mask = b.maskPts
+                if (hasRoom && mask != null && mask.size >= 8) {
+                    val steps = mask.size / 2
+                    val spanW = (roomR - roomL).coerceAtLeast(1f)
+                    val spanH = (roomB - roomT).coerceAtLeast(1f)
+                    val path = Path()
+                    var midSumL = 0f; var midSumR = 0f; var midCount = 0
+                    for (s in 0 until steps) {
+                        val y = roomT + (s.toFloat() / (steps - 1)) * spanH
+                        val lx = roomL + mask[s * 2] * spanW
+                        if (s == 0) path.moveTo(lx, y) else path.lineTo(lx, y)
+                        if (s in (steps / 4)..((steps * 3) / 4)) {
+                            midSumL += lx
+                            midSumR += roomL + mask[s * 2 + 1] * spanW
+                            midCount++
+                        }
+                    }
+                    for (s in (steps - 1) downTo 0) {
+                        val y = roomT + (s.toFloat() / (steps - 1)) * spanH
+                        val rx = roomL + mask[s * 2 + 1] * spanW
+                        path.lineTo(rx, y)
+                    }
+                    path.close()
+                    contourPath = path
+                    if (midCount > 0) {
+                        val avgL = midSumL / midCount
+                        val avgR = midSumR / midCount
+                        cx = (avgL + avgR) * 0.5f
+                        safeBoxW = ((avgR - avgL) * 0.86f).coerceIn(16f, srcW * 2.1f)
+                        safeBoxH = (spanH * 0.78f).coerceIn(16f, srcH * 2.1f)
+                    }
+                }
+
+                var layout = fitBinarySearch(displayTrans, safeBoxW, safeBoxH, paint, scaleFactor) ?: continue
+                if (layout.height + 6f > safeBoxH) {
+                    safeBoxH = if (hasRoom) min(roomH * 0.86f, srcH * 2.2f).coerceAtLeast(16f) else min(layout.height + 6f, srcH * 1.35f)
+                    fitBinarySearch(displayTrans, safeBoxW, safeBoxH, paint, scaleFactor)?.let { layout = it }
+                }
+
+                if (hasRoom) {
+                    val minCx = roomL + safeBoxW * 0.5f; val maxCx = roomR - safeBoxW * 0.5f
+                    cx = if (minCx <= maxCx) cx.coerceIn(minCx, maxCx) else (roomL + roomR) * 0.5f
+                    val minCy = roomT + safeBoxH * 0.5f; val maxCy = roomB - safeBoxH * 0.5f
+                    cy = if (minCy <= maxCy) cy.coerceIn(minCy, maxCy) else (roomT + roomB) * 0.5f
+                }
+                if (pageSpanW > 8f && pageSpanH > 8f) {
+                    val hw = min(safeBoxW, pageSpanW) * 0.5f
+                    val hh = min(safeBoxH, pageSpanH) * 0.5f
+                    val loX = pgL + hw; val hiX = pgR - hw
+                    cx = if (loX <= hiX) cx.coerceIn(loX, hiX) else (pgL + pgR) * 0.5f
+                    val loY = pgT + hh; val hiY = pgB - hh
+                    cy = if (loY <= hiY) cy.coerceIn(loY, hiY) else (pgT + pgB) * 0.5f
+                }
+
+                val coverRect = if (contourPath == null) {
+                    val covL = min(max(el + 1f, pgL), cx - safeBoxW * 0.5f).coerceAtLeast(pgL)
+                    val covT = min(max(et + 1f, pgT), cy - safeBoxH * 0.5f).coerceAtLeast(pgT)
+                    val covR = max(min(er - 1f, pgR), cx + safeBoxW * 0.5f).coerceAtMost(pgR)
+                    val covB = max(min(eb - 1f, pgB), cy + safeBoxH * 0.5f).coerceAtMost(pgB)
+                    RectF(covL, covT, covR, covB)
+                } else null
+                val coverRad = if (coverRect != null) min(coverRect.width(), coverRect.height()) * 0.36f else 0f
+
+                out.add(
+                    PreparedBubbleDraw(
+                        isArt = false,
+                        useDark = useDark,
+                        contourPath = contourPath,
+                        coverRect = coverRect,
+                        coverRadius = coverRad,
+                        pageClipRect = pageClip,
+                        drawX = cx - layout.width * 0.5f,
+                        drawY = cy - layout.height * 0.5f,
+                        layout = layout
+                    )
+                )
+            } catch (_: Exception) {
+            }
+        }
+        return out
+    }
+
+    /** Zero-allocation fast native Canvas draw pass called inside Compose Canvas. */
+    fun drawPrepared(canvas: Canvas, items: List<PreparedBubbleDraw>) {
+        for (i in items.indices) {
+            val item = items[i]
+            if (item.isArt) {
+                canvas.save()
+                canvas.translate(item.drawX, item.drawY)
+                item.strokeLayout?.draw(canvas)
+                item.layout.draw(canvas)
+                canvas.restore()
+                continue
+            }
+            val boxPaint = if (item.useDark) darkBoxPaint else lightBoxPaint
+            canvas.save()
+            canvas.clipRect(item.pageClipRect)
+            val contour = item.contourPath
+            if (contour != null) {
+                canvas.drawPath(contour, boxPaint)
+                canvas.clipPath(contour)
+            } else {
+                val rect = item.coverRect
+                if (rect != null && rect.width() > 4f && rect.height() > 4f) {
+                    canvas.drawRoundRect(rect, item.coverRadius, item.coverRadius, boxPaint)
+                    if (item.useDark) {
+                        canvas.drawRoundRect(rect, item.coverRadius, item.coverRadius, darkBoxRimPaint)
+                    }
+                    canvas.clipRect(rect)
+                }
+            }
+            canvas.translate(item.drawX, item.drawY)
+            item.layout.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    /** Binary-search font sizing: finds ideal StaticLayout in <= 6 iterations instead of 25+! */
+    private fun fitBinarySearch(
+        text: String,
+        w: Float,
+        h: Float,
+        basePaint: TextPaint,
+        scaleFactor: Float
+    ): StaticLayout? {
+        if (text.isBlank() || w < 12f || h < 12f) return null
+        val availW = (w * 0.94f).coerceAtLeast(8f).toInt()
+        val availH = (h * 0.94f).coerceAtLeast(8f)
+        var lo = 7f
+        var hi = (min(h * 0.52f, w * 0.34f) * scaleFactor).coerceIn(10f, 96f)
+        var best: StaticLayout? = null
+        repeat(6) {
+            val mid = (lo + hi) * 0.5f
+            val layout = buildLayout(text, mid, availW, basePaint)
+            if (layout.height <= availH) {
+                best = layout
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        return best ?: buildLayout(text, lo, availW, basePaint)
+    }
+
+    private fun fitStroked(text: String, w: Float, h: Float, startSize: Float): Pair<StaticLayout, StaticLayout>? {
+        if (text.isBlank() || w < 12f || h < 12f) return null
+        val availW = (w * 0.96f).coerceAtLeast(8f).toInt()
+        val availH = h.coerceAtLeast(8f)
+        val fillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.WHITE
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.LEFT
+        }
+        val strokePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.BLACK
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.LEFT
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
+        var lo = 8f
+        var hi = startSize.coerceIn(10f, 120f)
+        var bestSize = lo
+        repeat(5) {
+            val mid = (lo + hi) * 0.5f
+            val probe = buildLayout(text, mid, availW, fillPaint)
+            if (probe.height <= availH) {
+                bestSize = mid
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        strokePaint.strokeWidth = max(1.5f, bestSize * 0.14f)
+        return buildLayout(text, bestSize, availW, fillPaint) to buildLayout(text, bestSize, availW, strokePaint)
+    }
+
+    private fun buildLayout(text: String, size: Float, availW: Int, basePaint: TextPaint): StaticLayout {
+        val p = TextPaint(basePaint).apply { textSize = size }
+        val b = StaticLayout.Builder.obtain(text, 0, text.length, p, availW)
+            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            b.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE)
+            b.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE)
+        }
+        return b.build()
     }
 }

@@ -847,6 +847,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setTvPlayerShowGlassBar(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateAppCustomizeSettings { it.copy(tvPlayerShowGlassBar = enabled) }
+        }
+    }
+
     fun setTvSearchStyle(style: TvSearchStyle) {
         viewModelScope.launch {
             settingsRepository.updateAppCustomizeSettings { it.copy(tvSearchStyle = style) }
