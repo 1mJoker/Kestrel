@@ -113,7 +113,7 @@ object HindiDubPreferencesStore {
             hindiVoiceVolume = prefs.getFloat(KEY_HINDI_VOICE_VOL, 1.0f).coerceIn(0f, 1.5f),
             preserveBackgroundMusic = prefs.getBoolean(KEY_PRESERVE_BGM, true),
             preferLocalContextLlm = prefs.getBoolean(KEY_PREFER_LLM, true),
-            asrModelSize = asr
+            preferredAsrSize = asr
         )
     }
 
@@ -128,7 +128,7 @@ object HindiDubPreferencesStore {
             .putFloat(KEY_HINDI_VOICE_VOL, cfg.hindiVoiceVolume)
             .putBoolean(KEY_PRESERVE_BGM, cfg.preserveBackgroundMusic)
             .putBoolean(KEY_PREFER_LLM, cfg.preferLocalContextLlm)
-            .putString(KEY_ASR_SIZE, cfg.asrModelSize.name)
+            .putString(KEY_ASR_SIZE, cfg.preferredAsrSize.name)
             .apply()
     }
 

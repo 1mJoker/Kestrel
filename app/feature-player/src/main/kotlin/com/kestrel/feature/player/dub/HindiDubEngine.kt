@@ -63,7 +63,6 @@ class HindiDubEngine(
     }
 
     private val appContext = context.applicationContext
-    private val prefsStore = HindiDubPreferencesStore(appContext)
     private val dubDispatcher = Dispatchers.Default.limitedParallelism(2)
     private val engineScope = CoroutineScope(SupervisorJob() + dubDispatcher)
 
@@ -74,7 +73,7 @@ class HindiDubEngine(
     private var diarizer: HindiDubSpeakerDiarizer? = null
     private var asrSession: ReflectiveSherpaWhisper? = null
 
-    private val _uiState = MutableStateFlow(DubEngineUiState(config = prefsStore.load()))
+    private val _uiState = MutableStateFlow(DubEngineUiState(config = HindiDubPreferencesStore.ensureLoaded(appContext)))
     val uiState: StateFlow<DubEngineUiState> = _uiState.asStateFlow()
 
     private var activeMediaUrl: String = ""
@@ -180,17 +179,17 @@ class HindiDubEngine(
     }
 
     fun bindEpisode(
-        seriesId: String,
-        episodeId: String,
+        seriesKey: String,
+        episodeKey: String,
         streamUrl: String,
         headers: Map<String, String>
     ) {
-        val sameStream = streamUrl == activeMediaUrl && episodeId == activeEpisodeId
+        val sameStream = streamUrl == activeMediaUrl && episodeKey == activeEpisodeId
         if (sameStream) return
 
-        val seriesChanged = seriesId != activeSeriesId && activeSeriesId.isNotBlank()
-        activeSeriesId = seriesId
-        activeEpisodeId = episodeId
+        val seriesChanged = seriesKey != activeSeriesId && activeSeriesId.isNotBlank()
+        activeSeriesId = seriesKey
+        activeEpisodeId = episodeKey
         activeMediaUrl = streamUrl
         activeHeaders = headers
 
@@ -198,12 +197,15 @@ class HindiDubEngine(
             stopPipelineSafely()
             audioProcessor.clearTimeline()
             processedSegmentStarts.clear()
-            translator.resetEpisodeContext()
+            translator.clearContext()
             linesSynthesized.set(0)
             mediaProcessedMs.set(0L)
             if (seriesChanged) {
+                // The diarizer keeps per-series character voice memory, so a new series
+                // needs a fresh diarizer (created lazily with the new series key).
                 nativeLifecycleMutex.withLock {
-                    diarizer?.resetForNewSeries()
+                    runCatching { diarizer?.release() }
+                    diarizer = null
                 }
                 _uiState.update { it.copy(speakers = emptyList()) }
             }
@@ -231,8 +233,7 @@ class HindiDubEngine(
 
     fun updateConfig(transform: (HindiDubConfig) -> HindiDubConfig) {
         val oldCfg = _uiState.value.config
-        val newCfg = transform(oldCfg)
-        prefsStore.save(newCfg)
+        val newCfg = HindiDubPreferencesStore.update(appContext) { transform(oldCfg) }
         applyProcessorConfig(newCfg)
         _uiState.update { it.copy(config = newCfg) }
 
@@ -255,7 +256,7 @@ class HindiDubEngine(
                     if (oldCfg.hindiStyle != newCfg.hindiStyle) {
                         audioProcessor.clearTimeline()
                         processedSegmentStarts.clear()
-                        translator.resetEpisodeContext()
+                        translator.clearContext()
                     }
                     restartPipelineFrom(currentPlaybackMs.get())
                 } else {
@@ -282,7 +283,7 @@ class HindiDubEngine(
         }
         engineScope.launch {
             nativeLifecycleMutex.withLock {
-                diarizer?.reassignSpeaker(speakerId, voice)
+                diarizer?.reassignSpeakerVoice(speakerId, voice)
                 val updated = diarizer?.currentSpeakers()
                 if (updated != null) {
                     _uiState.update { it.copy(speakers = updated) }
@@ -492,7 +493,10 @@ class HindiDubEngine(
 
         val (asr, activeDiarizer) = nativeLifecycleMutex.withLock {
             val loadedAsr = ensureAsrLoadedLocked(cfg.preferredAsrSize)
-            val loadedDiarizer = diarizer ?: HindiDubSpeakerDiarizer(appContext).also { diarizer = it }
+            val loadedDiarizer = diarizer ?: HindiDubSpeakerDiarizer(appContext, activeSeriesId).also {
+                runCatching { it.initialize() }
+                diarizer = it
+            }
             loadedAsr to loadedDiarizer
         }
         if (asr == null) {
@@ -529,15 +533,15 @@ class HindiDubEngine(
                     if (batch.size >= targetBatch || speechQueue.isEmpty) {
                         val currentCfg = _uiState.value.config
                         val inputs = batch.map {
-                            HindiDubTranslator.UtteranceInput(
-                                speakerLabel = it.speaker.label,
+                            DialogueInputLine(
                                 sourceText = it.sourceText,
-                                sourceLanguage = it.detectedLang,
+                                sourceLangHint = it.detectedLang,
+                                speakerLabel = it.speaker.label,
                                 rmsEnergy = it.rmsEnergy
                             )
                         }
                         val results = translator.translateBatch(
-                            utterances = inputs,
+                            lines = inputs,
                             style = currentCfg.hindiStyle,
                             preferLocalLlm = currentCfg.preferLocalContextLlm
                         )
@@ -565,11 +569,11 @@ class HindiDubEngine(
                 if (batch.isNotEmpty()) {
                     val currentCfg = _uiState.value.config
                     val results = translator.translateBatch(
-                        utterances = batch.map {
-                            HindiDubTranslator.UtteranceInput(
-                                speakerLabel = it.speaker.label,
+                        lines = batch.map {
+                            DialogueInputLine(
                                 sourceText = it.sourceText,
-                                sourceLanguage = it.detectedLang,
+                                sourceLangHint = it.detectedLang,
+                                speakerLabel = it.speaker.label,
                                 rmsEnergy = it.rmsEnergy
                             )
                         },
@@ -1148,11 +1152,13 @@ internal class ReflectiveSherpaWhisper(
         }
     }
 
-    fun release() = synchronized(lock) {
-        if (isReleased) return
-        isReleased = true
-        runCatching { vRelease?.invoke(vad) }
-        runCatching { rRelease?.invoke(recognizer) }
+    fun release() {
+        synchronized(lock) {
+            if (isReleased) return
+            isReleased = true
+            runCatching { vRelease?.invoke(vad) }
+            runCatching { rRelease?.invoke(recognizer) }
+        }
     }
 
     companion object {

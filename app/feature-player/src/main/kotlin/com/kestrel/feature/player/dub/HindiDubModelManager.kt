@@ -416,7 +416,7 @@ object HindiDubModelManager {
             downloadingPacks.remove(packId)
             statusNotes.remove(packId)
             refreshInventory(app, error = result.exceptionOrNull()?.message)
-            result
+            result.map { }
         }
 
     suspend fun deletePack(context: Context, packId: DubModelPackId): Unit =

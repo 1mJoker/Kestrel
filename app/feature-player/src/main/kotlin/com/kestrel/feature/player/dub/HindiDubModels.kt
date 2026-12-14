@@ -85,20 +85,42 @@ enum class HindiDubVoice(
         genderTag = "ELDERLY"
     );
 
+    /** Short role text shown under the voice name in the Dub control sheet. */
+    val roleLabel: String
+        get() = roleSummary
+
     companion object {
         fun fromId(id: String?): HindiDubVoice =
             entries.firstOrNull { it.voiceId == id || it.name == id } ?: VOICE_1_FEMALE_NATURAL
     }
 }
 
-enum class HindiLanguageStyle(val displayName: String, val subtitle: String) {
-    SHUDDH("Shuddh Hindi (शुद्ध हिंदी)", "Formal, clean & grammatically pure Hindi"),
-    CONVERSATIONAL("Normal Hindi (बोलचाल)", "Natural everyday Hinglish & anime dialogue flow")
+enum class HindiLanguageStyle(
+    val displayName: String,
+    val nativeLabel: String,
+    val description: String
+) {
+    SHUDDH(
+        "Shuddh Hindi",
+        "शुद्ध हिंदी",
+        "Formal, clean & grammatically pure Hindi"
+    ),
+    CONVERSATIONAL(
+        "Normal Hindi",
+        "बोलचाल",
+        "Natural everyday Hinglish & anime dialogue flow"
+    );
+
+    val subtitle: String
+        get() = description
 }
 
 enum class DubAudioMode(val displayName: String) {
     ORIGINAL("Original Audio"),
-    HINDI_AI_DUB("Hindi AI Dub")
+    HINDI_AI_DUB("Hindi AI Dub");
+
+    val label: String
+        get() = displayName
 }
 
 enum class DubAsrModelSize(val id: String, val displayName: String, val approxMb: Int) {
@@ -169,7 +191,16 @@ enum class DubModelPackId(
         description = "Deep offline dialogue-context LLM (heavier RAM & slower; optional)",
         approxSizeMb = 806,
         required = false
-    )
+    );
+
+    val requiredForOffline: Boolean
+        get() = required
+
+    val subtitle: String
+        get() = description
+
+    val approxMb: Int
+        get() = approxSizeMb
 }
 
 @Immutable
@@ -189,16 +220,29 @@ data class DubModelInventory(
     val isOfflineReady: Boolean = false,
     val hasContextLlm: Boolean = false,
     val lastError: String? = null
-)
+) {
+    fun pack(id: DubModelPackId): DubModelPackState =
+        packs.firstOrNull { it.id == id } ?: DubModelPackState(id)
+}
+
+/** Real character gender / age class detected from the original voice (pitch + brightness). */
+enum class SpeakerGenderAge(val label: String) {
+    UNKNOWN("Unknown"),
+    FEMALE("Female"),
+    MALE("Male"),
+    CHILD("Child"),
+    ELDERLY_MALE("Old Man")
+}
 
 @Immutable
 data class DetectedSpeaker(
     val speakerId: String,
     val label: String,
+    val genderAge: SpeakerGenderAge = SpeakerGenderAge.UNKNOWN,
+    val medianPitchHz: Float = 0f,
     val assignedVoice: HindiDubVoice,
-    val estimatedPitchHz: Float,
-    val utteranceCount: Int,
-    val manualOverride: Boolean = false
+    val isManualOverride: Boolean = false,
+    val utteranceCount: Int = 1
 )
 
 /**
