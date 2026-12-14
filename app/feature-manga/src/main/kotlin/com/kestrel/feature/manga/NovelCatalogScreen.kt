@@ -305,7 +305,7 @@ fun NovelCatalogScreen(
             NovelWebViewSolverDialog(
                 initialUrl = targetUrl,
                 onDismiss = { webViewSolverUrl = null },
-                onDone = {
+                onDoneAndReload = {
                     webViewSolverUrl = null
                     viewModel.refresh()
                 }

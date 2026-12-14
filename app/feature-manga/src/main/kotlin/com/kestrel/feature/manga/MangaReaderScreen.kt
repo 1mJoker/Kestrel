@@ -712,10 +712,11 @@ private fun MangaReaderPageItem(
             }
         },
         success = {
+            val imageScope = this
             Box(
                 modifier = if (isContinuous) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
             ) {
-                SubcomposeAsyncImageContent(
+                imageScope.SubcomposeAsyncImageContent(
                     modifier = if (isContinuous) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
                 )
 

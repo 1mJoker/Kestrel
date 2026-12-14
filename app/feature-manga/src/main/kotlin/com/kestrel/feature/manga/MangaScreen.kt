@@ -49,7 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.GlassSearchField
-import com.kestrel.core.designsystem.LocalNavBarBottomClearance
+import com.kestrel.core.designsystem.kestrelNavClearance
 import com.kestrel.core.designsystem.rememberIsTvLayout
 import com.kestrel.domain.model.AppDeviceMode
 import com.kestrel.domain.model.MangaSummary
@@ -84,20 +84,22 @@ fun MangaScreen(
     modifier: Modifier = Modifier,
     viewModel: MangaViewModel = hiltViewModel()
 ) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     if (rememberIsTvLayout(appDeviceMode)) {
         TvMangaScreen(
+            state = state,
+            onSelectSource = viewModel::selectSource,
+            onSelectBrowseMode = viewModel::selectBrowseMode,
             onOpenMangaSourceSettings = onOpenMangaSourceSettings,
             onOpenManga = onOpenManga,
-            tvPosterScale = tvPosterScale,
-            modifier = modifier,
-            viewModel = viewModel
+            posterScale = tvPosterScale,
+            modifier = modifier
         )
         return
     }
 
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = rememberMangaThemeColors()
-    val navClearance = LocalNavBarBottomClearance.current
+    val navClearance = kestrelNavClearance()
     var showProviderSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(providerPickerNonce) {

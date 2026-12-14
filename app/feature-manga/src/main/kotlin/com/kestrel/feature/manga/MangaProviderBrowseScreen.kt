@@ -579,8 +579,8 @@ private fun ProviderMangaGrid(
                     val req = rememberKestrelImageRequest(
                         url = item.coverUrl,
                         headers = item.coverHeaders,
-                        widthPx = 300,
-                        heightPx = 440
+                        width = 300,
+                        height = 440
                     )
                     SubcomposeAsyncImage(
                         model = req,
