@@ -144,7 +144,7 @@ fun DetailsScreen(
 
     val isModernHub = state.appCustomize.detailPageStyle == DetailPageStyle.MODERN_HUB
     // Dynamic background: the whole screen takes its colour from the content's hero image.
-    val dynamicEnabled = state.appCustomize.dynamicBackground
+    val dynamicEnabled = state.appCustomize.dynamicBackground || state.appCustomize.anisuRedesign.dynamicPosterBackground
     val dynamicBgState = rememberDynamicBackdropColor(
         imageUrl = state.details?.let { it.backdropUrl ?: it.posterUrl },
         headers = state.details?.posterHeaders.orEmpty(),
@@ -370,7 +370,8 @@ fun DetailsScreen(
                         },
                         onOpenRecommendation = onOpenMedia,
                         onOpenCastPerson = viewModel::openCastFilmography,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        dynamicBackgroundEnabled = dynamicEnabled
                     )
                 } else if (isModernHub) {
                     // ==================== MODERN HUB DETAILS SCREEN ====================

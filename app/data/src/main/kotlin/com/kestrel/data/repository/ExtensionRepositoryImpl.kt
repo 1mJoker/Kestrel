@@ -24,18 +24,22 @@ import com.kestrel.pluginhost.PluginSandbox
 import com.kestrel.pluginhost.settings.ProviderSettingsStore
 import com.kestrel.pluginhost.stremio.StremioClient
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.flowOn
 import com.kestrel.data.util.throttleLatest
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
@@ -58,19 +62,22 @@ class ExtensionRepositoryImpl @Inject constructor(
 ) : ExtensionRepository {
 
     private val seedMutex = Mutex()
+    private val repoScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
-    // PERF: throttle + decode off the main thread (see throttleLatest).
+    // PERF: throttle + decode ONCE off the main thread and share hot replay across all collectors.
     override val repositories: Flow<List<RepoConfig>> =
         repoDao.observeAll()
             .throttleLatest(250L)
             .map { rows -> rows.map { it.toDomain(json) } }
             .flowOn(ioDispatcher)
+            .shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     override val plugins: Flow<List<PluginMetadata>> =
         pluginDao.observeAll()
             .throttleLatest(350L)
             .map { rows -> rows.map { it.toDomain(json) } }
             .flowOn(ioDispatcher)
+            .shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     override val configurablePluginIds: Flow<Set<String>> =
         runtimeLoader.configurablePluginIds
@@ -208,12 +215,10 @@ class ExtensionRepositoryImpl @Inject constructor(
         }
         val loadedCount = prepared.size
         require(loadedCount > 0) { "Failed to load repositories from CloudStream MegaRepo" }
-        // Single coalesced DB write pass -> prevents 50+ Room invalidation freezes on UI!
-        prepared.forEach { (childRepo, _) -> repoDao.upsert(childRepo.toEntity(json)) }
+        // Single coalesced transactional DB write -> 1 Room invalidation instead of 60+ UI stalls!
+        repoDao.upsertAll(prepared.map { it.first.toEntity(json) })
         val allMergedPlugins = prepared.flatMap { it.second }.distinctBy { it.id }
-        allMergedPlugins.chunked(350).forEach { batch ->
-            pluginDao.upsertAll(batch.map { it.toEntity(json) })
-        }
+        pluginDao.upsertAllInTransaction(allMergedPlugins.map { it.toEntity(json) })
         val now = System.currentTimeMillis()
         return RepoConfig(
             id = "cloudstream_megarepo",
@@ -267,6 +272,7 @@ class ExtensionRepositoryImpl @Inject constructor(
 
     override suspend fun installPlugin(pluginId: String): Result<PluginMetadata> =
         withContext(ioDispatcher) {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
             val existing = pluginDao.getById(pluginId)?.toDomain(json)
                 ?: return@withContext Result.failure(IllegalArgumentException("Plugin not found"))
 
@@ -276,8 +282,8 @@ class ExtensionRepositoryImpl @Inject constructor(
                 )
             }
 
-            pluginDao.upsert(existing.copy(installState = PluginInstallState.INSTALLING, lastError = null).toEntity(json))
-
+            // PERF: Skip redundant intermediate INSTALLING DB write — UI ViewModels already track
+            // busyPluginIds in memory, avoiding a double 2,000-row Room re-query on every install.
             runCatching {
                 val installedFile = installer.downloadAndVerify(existing)
                 val updated = existing.copy(
@@ -386,11 +392,9 @@ class ExtensionRepositoryImpl @Inject constructor(
         }
 
     override suspend fun reconcileMissingFiles() = withContext(ioDispatcher) {
-        val all = pluginDao.observeAll().first().map { it.toDomain(json) }
-        val repaired = all.mapNotNull { plugin ->
+        val installed = pluginDao.getInstalledOrUpdatable().map { it.toDomain(json) }
+        val repaired = installed.mapNotNull { plugin ->
             if (plugin.repoType != RepoType.STREMIO &&
-                (plugin.installState == PluginInstallState.INSTALLED ||
-                    plugin.installState == PluginInstallState.UPDATE_AVAILABLE) &&
                 !installer.isInstalledOnDisk(plugin)
             ) {
                 runtimeLoader.unloadPlugin(plugin.id)
@@ -405,7 +409,7 @@ class ExtensionRepositoryImpl @Inject constructor(
             }
         }
         if (repaired.isNotEmpty()) {
-            pluginDao.upsertAll(repaired)
+            pluginDao.upsertAllInTransaction(repaired)
         }
     }
 
@@ -499,9 +503,7 @@ class ExtensionRepositoryImpl @Inject constructor(
     ): RepoConfig {
         val (repo, merged) = prepareParsedRepo(parsed, existingRepo, preloadedExistingPlugins = null)
         repoDao.upsert(repo.toEntity(json))
-        merged.chunked(350).forEach { batch ->
-            pluginDao.upsertAll(batch.map { it.toEntity(json) })
-        }
+        pluginDao.upsertAllInTransaction(merged.map { it.toEntity(json) })
         return repo
     }
 

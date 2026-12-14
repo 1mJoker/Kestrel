@@ -131,6 +131,8 @@ class HomeViewModel @Inject constructor(
         val tvTypes: List<String>
     )
 
+    @Volatile
+    private var initialPluginSyncDone = false
     private var snapshotFallbackRows: List<CatalogRow> = emptyList()
     private val snapshotJson = Json {
         ignoreUnknownKeys = true
@@ -144,8 +146,14 @@ class HomeViewModel @Inject constructor(
         }
         if (KestrelPerfGuards.shouldRunHomeInitialSync()) {
             viewModelScope.launch(Dispatchers.IO) {
-                catalogRepository.syncEnabledPlugins(force = false)
+                try {
+                    catalogRepository.syncEnabledPlugins(force = false)
+                } finally {
+                    initialPluginSyncDone = true
+                }
             }
+        } else {
+            initialPluginSyncDone = true
         }
         viewModelScope.launch {
             val installedPluginMetaFlow = extensionRepository.plugins
@@ -224,16 +232,27 @@ class HomeViewModel @Inject constructor(
                     }
 
                     if (optionIds.isEmpty()) {
-                        allCachedRows = emptyList()
-                        allCachedErrors = emptyMap()
-                    explicitlyLoadedProviderIds.clear()
-                        lastLoadedProviderIds = emptySet()
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                rows = emptyList(),
-                                providerErrors = emptyList()
-                            )
+                        if (!initialPluginSyncDone) {
+                            // Cold-start providers are still booting on IO; keep cached disk snapshot visible.
+                            _uiState.update { state ->
+                                val preserved = state.rows.ifEmpty { snapshotFallbackRows }
+                                state.copy(
+                                    isLoading = preserved.isEmpty(),
+                                    rows = preserved
+                                )
+                            }
+                        } else {
+                            allCachedRows = emptyList()
+                            allCachedErrors = emptyMap()
+                            explicitlyLoadedProviderIds.clear()
+                            lastLoadedProviderIds = emptySet()
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    rows = emptyList(),
+                                    providerErrors = emptyList()
+                                )
+                            }
                         }
                     } else if (optionIds != lastLoadedProviderIds) {
                         lastLoadedProviderIds = optionIds

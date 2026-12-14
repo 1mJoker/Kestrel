@@ -92,8 +92,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberDynamicPosterColor
+import com.kestrel.core.designsystem.rememberKestrelFling
+import com.kestrel.core.designsystem.rememberKestrelImageRequest
 import com.kestrel.domain.model.CastFilmographyItem
 import com.kestrel.domain.model.CastPersonFilmography
 import com.kestrel.domain.model.ActorCredit
@@ -160,7 +163,8 @@ fun AnisuStreamingDetailsScreen(
     onOpenRelated: (String, String) -> Unit,
     onOpenRecommendation: (MediaSummary) -> Unit,
     onOpenCastPerson: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground
 ) {
     val isLight = settings.whiteYellowDetailsTheme
     val themeAccent = settings.colorSwatch.primaryColor()
@@ -216,67 +220,102 @@ fun AnisuStreamingDetailsScreen(
         }
     }
 
+    val effectiveDynamicBg = !isLight && (dynamicBackgroundEnabled || settings.dynamicPosterBackground)
     val dynamicPosterColor by rememberDynamicPosterColor(
         imageUrl = details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl,
-        enabled = !isLight && settings.dynamicPosterBackground,
-        fallback = Color.Transparent
+        enabled = effectiveDynamicBg,
+        fallback = Color.Transparent,
+        headers = details.posterHeaders,
+        fallbackImageUrl = details.backdropUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl
     )
+    val isDynamicActive = effectiveDynamicBg && dynamicPosterColor != Color.Transparent
+    val heroBlendColor = if (isDynamicActive) {
+        Color(
+            red = (bg.red * 0.48f + dynamicPosterColor.red * 0.52f).coerceIn(0f, 1f),
+            green = (bg.green * 0.48f + dynamicPosterColor.green * 0.52f).coerceIn(0f, 1f),
+            blue = (bg.blue * 0.48f + dynamicPosterColor.blue * 0.52f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    } else {
+        bg
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
     ) {
-        // Dynamic Poster Background tint matching the opened title's poster artwork
-        if (!isLight && settings.dynamicPosterBackground && dynamicPosterColor != Color.Transparent) {
+        // Full-screen Dynamic Poster Background synced to the opened title's poster/backdrop
+        if (isDynamicActive) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to dynamicPosterColor.copy(alpha = 0.62f),
-                                0.34f to dynamicPosterColor.copy(alpha = 0.34f),
-                                0.70f to dynamicPosterColor.copy(alpha = 0.14f),
-                                1.0f to bg
+                                0.0f to dynamicPosterColor.copy(alpha = 0.68f),
+                                0.36f to dynamicPosterColor.copy(alpha = 0.44f),
+                                0.72f to dynamicPosterColor.copy(alpha = 0.28f),
+                                1.0f to dynamicPosterColor.copy(alpha = 0.20f)
                             )
                         )
                     )
             )
-        }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 72.dp)
-        ) {
-            // 1. Full-Bleed Vertical Hero Artwork + Logo Overlay
-            item(key = "hero") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(380.dp)
-                ) {
-                    AsyncImage(
-                        model = details.backdropUrl ?: details.posterUrl,
-                        contentDescription = details.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                dynamicPosterColor.copy(alpha = 0.30f),
+                                Color.Transparent
+                            ),
+                            radius = 1200f
+                        )
                     )
-
+            )
+        }
+        WithoutPlatformOverscroll {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 72.dp),
+                flingBehavior = rememberKestrelFling(1.24f)
+            ) {
+                // 1. Full-Bleed Vertical Hero Artwork + Logo Overlay
+                item(key = "hero") {
+                    val heroImageReq = rememberKestrelImageRequest(
+                        url = details.backdropUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl,
+                        headers = details.posterHeaders,
+                        width = 1080,
+                        height = 1080
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Black.copy(alpha = 0.45f),
-                                        0.38f to Color.Transparent,
-                                        0.76f to bg.copy(alpha = 0.80f),
-                                        1.0f to bg
+                            .fillMaxWidth()
+                            .height(380.dp)
+                    ) {
+                        AsyncImage(
+                            model = heroImageReq,
+                            contentDescription = details.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to Color.Black.copy(alpha = 0.45f),
+                                            0.38f to Color.Transparent,
+                                            0.76f to heroBlendColor.copy(alpha = if (isDynamicActive) 0.74f else 0.80f),
+                                            1.0f to if (isDynamicActive) heroBlendColor.copy(alpha = 0.88f) else bg
+                                        )
                                     )
                                 )
-                            )
-                    )
+                        )
 
                     // Centered Title Logo / Display Title
                     Column(
@@ -1466,6 +1505,7 @@ fun AnisuStreamingDetailsScreen(
             }
         }
     }
+        }
 
 
         // Sticky Floating Top Header matching Screenshot 7: [ ← ]  [ Logo + Play ]  [ + ] [ ⋮ ]
@@ -1484,8 +1524,8 @@ fun AnisuStreamingDetailsScreen(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            bg.copy(alpha = stickyBgAlpha),
-                            bg.copy(alpha = stickyBgAlpha * 0.72f),
+                            heroBlendColor.copy(alpha = stickyBgAlpha),
+                            heroBlendColor.copy(alpha = stickyBgAlpha * 0.72f),
                             Color.Transparent
                         )
                     )

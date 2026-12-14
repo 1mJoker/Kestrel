@@ -68,14 +68,17 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.kestrel.domain.model.AnisuColorSwatch
 import com.kestrel.domain.model.AnisuNavBarSettings
 import com.kestrel.domain.model.AnisuUiRedesignSettings
@@ -133,15 +136,21 @@ fun AnisuAmbientCirclesBackground(
 
     Box(modifier = modifier.fillMaxSize().background(bgColor)) {
         if (dynamicTintColor != null && dynamicTintColor != Color.Transparent) {
+            // Full-screen atmospheric dynamic poster background extending cleanly from top to bottom
+            val topAlpha = if (settings.amoledBlack) 0.56f else 0.72f
+            val midAlpha = if (settings.amoledBlack) 0.36f else 0.50f
+            val lowAlpha = if (settings.amoledBlack) 0.24f else 0.36f
+            val bottomAlpha = if (settings.amoledBlack) 0.18f else 0.28f
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to dynamicTintColor.copy(alpha = if (settings.amoledBlack) 0.42f else 0.56f),
-                                0.45f to dynamicTintColor.copy(alpha = if (settings.amoledBlack) 0.18f else 0.28f),
-                                1.0f to bgColor
+                                0.0f to dynamicTintColor.copy(alpha = topAlpha),
+                                0.36f to dynamicTintColor.copy(alpha = midAlpha),
+                                0.72f to dynamicTintColor.copy(alpha = lowAlpha),
+                                1.0f to dynamicTintColor.copy(alpha = bottomAlpha)
                             )
                         )
                     )
@@ -490,35 +499,36 @@ fun AnisuFloatingGlassNavBar(
     hidden: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     val shouldHide = hidden && navSettings.hideOnScrollDown
     val translateY by animateDpAsState(
-        targetValue = if (shouldHide) 128.dp else 0.dp,
+        targetValue = if (shouldHide) 136.dp else 0.dp,
         animationSpec = spring(
-            dampingRatio = 0.78f,
+            dampingRatio = 0.72f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "aura_nav_hide_y"
     )
     val barAlpha by animateFloatAsState(
         targetValue = if (shouldHide) 0f else 1f,
-        animationSpec = tween(220),
+        animationSpec = tween(210),
         label = "aura_nav_hide_alpha"
     )
 
     val barScale = navSettings.barScale.coerceIn(0.75f, 1.35f)
-    val barHeightDp = (66f * barScale).dp
+    val barHeightDp = (64f * barScale).dp
     val iconSizeDp = (23f * barScale).dp
-    val cornerDp = (navSettings.roundnessPercent.coerceIn(0, 100) / 100f * 34f * barScale).dp
+    val cornerDp = (navSettings.roundnessPercent.coerceIn(0, 100) / 100f * 32f * barScale).dp
     val containerShape = RoundedCornerShape(cornerDp)
     val isBigBox = navSettings.bigBoxSlidingIndicator
     val indicatorCornerDp = if (isBigBox) {
-        (16f * barScale).coerceAtMost(cornerDp.value * 0.88f).dp
+        (22f * barScale).dp
     } else {
         (cornerDp.value * 0.85f).dp
     }
     val indicatorShape = RoundedCornerShape(indicatorCornerDp)
 
-    val containerAlpha = (navSettings.opacityPercent.coerceIn(20, 92) / 100f) * 0.78f
+    val containerAlpha = (navSettings.opacityPercent.coerceIn(22, 92) / 100f) * 0.76f
     val sheenAlpha = (blurSettings.topSpecularSheenPercent.coerceIn(6, 40) / 100f)
     val rimAlpha = (blurSettings.borderRimOpacityPercent.coerceIn(14, 55) / 100f)
     val accentColor = colorSwatch.primaryColor()
@@ -528,21 +538,23 @@ fun AnisuFloatingGlassNavBar(
     val safeCount = tabs.size.coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, safeCount - 1)
 
-    // Elastic dual-edge spring physics: leading edge & trailing edge animate with asymmetric stiffness
-    // so the sliding glass lens physically stretches during travel and bounces smoothly into place.
+    // Elastic dual-edge spring physics + Big Glass Box lift/expand lens during drag & tap!
     val leftEdge = remember { Animatable(clampedIndex.toFloat()) }
     val rightEdge = remember { Animatable((clampedIndex + 1).toFloat()) }
+    val lensExpand = remember { Animatable(0f) } // 0f = resting inside bar, 1f = Big Glass Box popped out
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(clampedIndex.toFloat()) }
+    var lastHoveredSlot by remember { mutableStateOf(clampedIndex) }
     val scope = rememberCoroutineScope()
 
+    // Smooth spring bounce when settling into target tab on tap or drag release
     LaunchedEffect(clampedIndex, isDragging) {
         if (!isDragging) {
             val targetLeft = clampedIndex.toFloat()
             val targetRight = (clampedIndex + 1).toFloat()
             val movingRight = targetLeft >= leftEdge.value
-            val fastSpec = spring<Float>(dampingRatio = 0.66f, stiffness = 420f)
-            val lagSpec = spring<Float>(dampingRatio = 0.58f, stiffness = 210f)
+            val fastSpec = spring<Float>(dampingRatio = 0.56f, stiffness = 440f)
+            val lagSpec = spring<Float>(dampingRatio = 0.48f, stiffness = 215f)
             if (movingRight) {
                 launch { rightEdge.animateTo(targetRight, fastSpec) }
                 launch { leftEdge.animateTo(targetLeft, lagSpec) }
@@ -550,8 +562,26 @@ fun AnisuFloatingGlassNavBar(
                 launch { leftEdge.animateTo(targetLeft, fastSpec) }
                 launch { rightEdge.animateTo(targetRight, lagSpec) }
             }
+            // Brief tactile glass pulse on tap, then spring back smoothly
+            if (isBigBox && abs(targetLeft - leftEdge.value) > 0.08f) {
+                launch {
+                    lensExpand.animateTo(0.72f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                    lensExpand.animateTo(0f, spring(dampingRatio = 0.50f, stiffness = 310f))
+                }
+            } else {
+                launch {
+                    lensExpand.animateTo(0f, spring(dampingRatio = 0.52f, stiffness = 320f))
+                }
+            }
         }
     }
+
+    // Whole-bar micro-bounce when releasing or switching tabs
+    val barBounceScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.025f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = 380f),
+        label = "aura_nav_bar_bounce"
+    )
 
     Box(
         modifier = modifier
@@ -560,80 +590,110 @@ fun AnisuFloatingGlassNavBar(
             .graphicsLayer {
                 translationY = translateY.toPx()
                 alpha = barAlpha
+                scaleX = barBounceScale
+                scaleY = barBounceScale
             }
     ) {
+        // Outer container is intentionally UNCLIPPED so the Big Glass Box sliding lens can
+        // expand smoothly above & below the bar edges during slide/drag just like iOS/Hikari glass!
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeightDp)
-                .shadow(
-                    elevation = 20.dp,
-                    shape = containerShape,
-                    ambientColor = accentColor.copy(alpha = 0.25f),
-                    spotColor = Color.Black.copy(alpha = 0.7f)
-                )
-                .clip(containerShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF1F242E).copy(alpha = (containerAlpha + 0.14f).coerceAtMost(0.88f)),
-                            Color(0xFF0E1117).copy(alpha = (containerAlpha + 0.24f).coerceAtMost(0.94f))
-                        )
-                    )
-                )
-                // Glass specular top highlight + chromatic frost sheen
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = sheenAlpha * 2.2f + 0.08f),
-                            0.35f to accentColor.copy(alpha = 0.06f),
-                            1.0f to Color.Transparent
-                        )
-                    )
-                )
-                .border(
-                    width = 1.25.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = rimAlpha * 1.9f + 0.14f),
-                            accentColor.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = rimAlpha * 0.6f)
-                        )
-                    ),
-                    shape = containerShape
-                )
         ) {
+            // Layer 1: Clipped Frosted Glass Pill Background
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .shadow(
+                        elevation = 22.dp,
+                        shape = containerShape,
+                        ambientColor = accentColor.copy(alpha = 0.24f),
+                        spotColor = Color.Black.copy(alpha = 0.72f)
+                    )
+                    .clip(containerShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF212632).copy(alpha = (containerAlpha + 0.14f).coerceAtMost(0.86f)),
+                                Color(0xFF0E1117).copy(alpha = (containerAlpha + 0.26f).coerceAtMost(0.94f))
+                            )
+                        )
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.White.copy(alpha = sheenAlpha * 2.4f + 0.09f),
+                                0.38f to accentColor.copy(alpha = 0.07f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.25.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = rimAlpha * 2.0f + 0.15f),
+                                accentColor.copy(alpha = 0.24f),
+                                Color.White.copy(alpha = rimAlpha * 0.65f)
+                            )
+                        ),
+                        shape = containerShape
+                    )
+            )
+
+            // Layer 2: Unclipped Gesture Surface + Big Glass Box Sliding Lens + Bouncing Icons
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(4.dp)
-                    .pointerInput(safeCount) {
+                    .pointerInput(safeCount, isBigBox) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
                                 isDragging = true
                                 val slotPx = (size.width.toFloat() / safeCount).coerceAtLeast(1f)
                                 val idxFloat = (offset.x / slotPx - 0.5f).coerceIn(0f, (safeCount - 1).toFloat())
                                 dragFraction = idxFloat
+                                lastHoveredSlot = (idxFloat + 0.5f).toInt().coerceIn(0, safeCount - 1)
                                 scope.launch {
-                                    leftEdge.snapTo(idxFloat)
-                                    rightEdge.snapTo(idxFloat + 1f)
+                                    launch {
+                                        lensExpand.animateTo(
+                                            if (isBigBox) 1f else 0.35f,
+                                            spring(dampingRatio = 0.56f, stiffness = 460f)
+                                        )
+                                    }
+                                    launch {
+                                        leftEdge.animateTo(idxFloat, spring(dampingRatio = 0.68f, stiffness = 700f))
+                                    }
+                                    launch {
+                                        rightEdge.animateTo(idxFloat + 1f, spring(dampingRatio = 0.68f, stiffness = 700f))
+                                    }
                                 }
                             },
-                            onHorizontalDrag = { change, _ ->
+                            onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
                                 val slotPx = (size.width.toFloat() / safeCount).coerceAtLeast(1f)
                                 val idxFloat = (change.position.x / slotPx - 0.5f).coerceIn(0f, (safeCount - 1).toFloat())
                                 dragFraction = idxFloat
+                                val hoveredSlot = (idxFloat + 0.5f).toInt().coerceIn(0, safeCount - 1)
+                                if (hoveredSlot != lastHoveredSlot) {
+                                    lastHoveredSlot = hoveredSlot
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                // Subtle velocity stretch so the big glass box feels liquid & elastic as you slide
+                                val stretch = (dragAmount / slotPx).coerceIn(-0.22f, 0.22f)
+                                val targetLeft = (idxFloat + min(0f, stretch)).coerceIn(0f, (safeCount - 1).toFloat())
+                                val targetRight = (idxFloat + 1f + max(0f, stretch)).coerceIn(0.85f, safeCount.toFloat())
                                 scope.launch {
-                                    leftEdge.snapTo(idxFloat)
-                                    rightEdge.snapTo(idxFloat + 1f)
+                                    leftEdge.snapTo(targetLeft)
+                                    rightEdge.snapTo(targetRight)
                                 }
                             },
                             onDragEnd = {
+                                val target = (dragFraction + 0.5f).toInt().coerceIn(0, safeCount - 1)
                                 isDragging = false
-                                val target = dragFraction.toInt().coerceIn(0, safeCount - 1)
-                                val rounded = (dragFraction + 0.5f).toInt().coerceIn(0, safeCount - 1)
-                                onSelectTab(rounded.coerceIn(0, safeCount - 1))
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectTab(target)
                             },
                             onDragCancel = {
                                 isDragging = false
@@ -643,50 +703,65 @@ fun AnisuFloatingGlassNavBar(
             ) {
                 val slotWidth: Dp = maxWidth / safeCount
                 val visualLeft = min(leftEdge.value, rightEdge.value - 0.5f).coerceIn(0f, (safeCount - 1).toFloat())
-                val visualRight = max(rightEdge.value, visualLeft + 0.85f).coerceIn(0.85f, safeCount.toFloat())
+                val visualRight = max(rightEdge.value, visualLeft + 0.88f).coerceIn(0.88f, safeCount.toFloat())
                 val pillStartDp = slotWidth * visualLeft
                 val pillWidthDp = slotWidth * (visualRight - visualLeft)
+                val expandProgress = lensExpand.value.coerceIn(0f, 1.25f)
 
-                // Elastic sliding indicator: Big Box rounded-rectangle glass tile OR minimal floating capsule
+                // Big Glass Box Sliding Lens: expands gracefully beyond the bar during slide/drag
+                // with liquid specular glass refraction, crisp luminous rim & soft colored glow!
+                val scaleXFactor = if (isBigBox) 1.0f + 0.22f * expandProgress else 1.0f + 0.08f * expandProgress
+                val scaleYFactor = if (isBigBox) 1.0f + 0.42f * expandProgress else 1.0f + 0.14f * expandProgress
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
+                        .zIndex(if (expandProgress > 0.12f) 2f else 0f)
                         .offset(x = if (isBigBox) pillStartDp + 2.dp else pillStartDp + 8.dp)
-                        .width((if (isBigBox) pillWidthDp - 4.dp else pillWidthDp - 16.dp).coerceAtLeast(28.dp))
+                        .width((if (isBigBox) pillWidthDp - 4.dp else pillWidthDp - 16.dp).coerceAtLeast(36.dp))
                         .then(
                             if (isBigBox) Modifier.fillMaxHeight().padding(vertical = 1.dp)
                             else Modifier.height((36f * barScale).dp)
                         )
+                        .graphicsLayer {
+                            scaleX = scaleXFactor
+                            scaleY = scaleYFactor
+                            shadowElevation = (6.dp + (18.dp * expandProgress)).toPx()
+                            shape = indicatorShape
+                            clip = false
+                        }
                         .clip(indicatorShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = if (colorSwatch == AnisuColorSwatch.WHITE) {
-                                    listOf(
-                                        Color.White.copy(alpha = if (isBigBox) 0.28f else 0.18f),
-                                        Color.White.copy(alpha = if (isBigBox) 0.16f else 0.10f)
-                                    )
-                                } else {
-                                    listOf(
-                                        accentColor.copy(alpha = if (isBigBox) 0.42f else 0.26f),
-                                        secondaryAccent.copy(alpha = if (isBigBox) 0.26f else 0.14f)
-                                    )
-                                }
-                            )
-                        )
+                        // Translucent frosted liquid glass body
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isBigBox) 0.26f else 0.14f),
-                                    Color.Transparent
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isBigBox) (0.34f + 0.14f * expandProgress) else 0.18f),
+                                    0.38f to (if (colorSwatch == AnisuColorSwatch.WHITE) Color.White else accentColor)
+                                        .copy(alpha = if (isBigBox) (0.28f + 0.12f * expandProgress) else 0.22f),
+                                    0.78f to (if (colorSwatch == AnisuColorSwatch.WHITE) Color(0xFFD8E4FF) else secondaryAccent)
+                                        .copy(alpha = if (isBigBox) (0.18f + 0.08f * expandProgress) else 0.14f),
+                                    1.0f to Color.White.copy(alpha = if (isBigBox) (0.14f + 0.10f * expandProgress) else 0.06f)
                                 )
                             )
                         )
+                        // Crisp specular top glass dome reflection
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isBigBox) (0.38f + 0.16f * expandProgress) else 0.16f),
+                                    0.45f to Color.Transparent,
+                                    1.0f to Color.White.copy(alpha = 0.08f * expandProgress)
+                                )
+                            )
+                        )
+                        // Luminous double-tone glass border rim
                         .border(
-                            width = if (isBigBox) 1.2.dp else 0.8.dp,
+                            width = if (isBigBox) (1.35f + 0.45f * expandProgress).dp else 0.9.dp,
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = if (isBigBox) 0.48f else 0.30f),
-                                    accentColor.copy(alpha = if (isBigBox) 0.34f else 0.20f)
+                                    Color.White.copy(alpha = if (isBigBox) (0.68f + 0.22f * expandProgress).coerceAtMost(0.95f) else 0.34f),
+                                    accentColor.copy(alpha = if (isBigBox) 0.44f else 0.22f),
+                                    Color.White.copy(alpha = if (isBigBox) 0.42f else 0.18f)
                                 )
                             ),
                             shape = indicatorShape
@@ -694,18 +769,30 @@ fun AnisuFloatingGlassNavBar(
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(3f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val activeFocusIndex = if (isDragging) lastHoveredSlot else clampedIndex
                     tabs.forEachIndexed { index, tab ->
-                        val selected = index == clampedIndex
+                        val selected = index == activeFocusIndex
                         val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.16f else 0.94f,
+                            targetValue = when {
+                                selected && isDragging -> 1.28f
+                                selected -> 1.18f
+                                else -> 0.94f
+                            },
                             animationSpec = spring(
-                                dampingRatio = 0.52f,
+                                dampingRatio = 0.46f,
                                 stiffness = Spring.StiffnessMedium
                             ),
                             label = "tab_scale_$index"
+                        )
+                        val iconOffsetY by animateDpAsState(
+                            targetValue = if (selected && isDragging) (-2).dp else 0.dp,
+                            animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f),
+                            label = "tab_lift_$index"
                         )
                         Box(
                             modifier = Modifier
@@ -714,19 +801,23 @@ fun AnisuFloatingGlassNavBar(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                    onClick = { onSelectTab(index) }
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectTab(index)
+                                    }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
-                                tint = if (selected) activeIconColor else Color.White.copy(alpha = 0.62f),
+                                tint = if (selected) activeIconColor else Color.White.copy(alpha = 0.64f),
                                 modifier = Modifier
                                     .size(iconSizeDp)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale
+                                        translationY = iconOffsetY.toPx()
                                     }
                             )
                         }

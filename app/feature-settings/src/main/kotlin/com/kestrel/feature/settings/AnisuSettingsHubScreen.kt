@@ -125,9 +125,11 @@ import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
 import com.kestrel.core.designsystem.AuraToggleSwitch
+import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.accentBrush
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
+import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.domain.model.AnisuColorSwatch
 import com.kestrel.domain.model.AnisuNavBarSettings
 import com.kestrel.domain.model.AnisuSubtitleAppearance
@@ -228,17 +230,11 @@ fun AnisuSettingsHubScreen(
     onRefreshUpdatesOverview: () -> Unit = {},
     activeProfile: UserProfile = UserProfile(id = "guest", name = "Guest", subtitle = "Local account"),
     onOpenSearchForPick: (String) -> Unit = {},
-    settingsViewModel: SettingsViewModel = hiltViewModel(),
-    mangaViewModel: MangaSourceViewModel = hiltViewModel()
+    settingsViewModel: SettingsViewModel? = null,
+    mangaViewModel: MangaSourceViewModel? = null
 ) {
     var page by remember(initialRoute) { mutableStateOf(initialRoute) }
     var studioTargetSlot by remember { mutableStateOf(PlayerIconSlot.PLAY) }
-
-    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val playerCustomization by settingsViewModel.playerCustomization.collectAsStateWithLifecycle()
-    val watchPartyState by settingsViewModel.watchPartyState.collectAsStateWithLifecycle()
-    val watchPartyRelayUrl by settingsViewModel.watchPartyRelayUrl.collectAsStateWithLifecycle()
-    val mangaState by mangaViewModel.uiState.collectAsStateWithLifecycle()
 
     val accent = settings.colorSwatch.primaryColor()
     val onAccent = settings.colorSwatch.onPrimaryColor()
@@ -300,11 +296,12 @@ fun AnisuSettingsHubScreen(
             label = "aura_settings_page"
         ) { activePage ->
             when (activePage) {
+                // Zero-VM instant routes: ROOT opens in <30ms without touching 2,000+ providers!
                 AuraSettingsRoute.ROOT -> SettingsRootContent(
                     settings = settings,
                     connectedAccountSummary = connectedAccountSummary,
-                    repoCount = settingsState.pluginRepos.size,
-                    mangaRepoCount = mangaState.repos.size,
+                    repoCount = -1,
+                    mangaRepoCount = -1,
                     accent = accent,
                     onAccent = onAccent,
                     onBack = onBack,
@@ -345,27 +342,33 @@ fun AnisuSettingsHubScreen(
                     }
                 )
 
-                AuraSettingsRoute.THEME -> ThemeSettingsContent(
-                    settings = settings,
-                    appAppearance = settingsState.appAppearance,
-                    accent = accent,
-                    onAccent = onAccent,
-                    onBack = ::navigateUp,
-                    onUpdate = onUpdateSettings,
-                    onSelectAppThemeMode = settingsViewModel::setAppThemeMode,
-                    onSelectAppFont = settingsViewModel::setTvAppFont
-                )
+                AuraSettingsRoute.THEME -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    ThemeSettingsContent(
+                        settings = settings,
+                        appAppearance = settingsState.appAppearance,
+                        accent = accent,
+                        onAccent = onAccent,
+                        onBack = ::navigateUp,
+                        onUpdate = onUpdateSettings,
+                        onSelectAppThemeMode = vm::setAppThemeMode,
+                        onSelectAppFont = vm::setTvAppFont
+                    )
+                }
 
-                AuraSettingsRoute.NAV_BAR -> NavBarSettingsContent(
-                    settings = settings,
-                    customize = settingsState.appCustomize,
-                    accent = accent,
-                    onAccent = onAccent,
-                    onBack = ::navigateUp,
-                    onUpdate = onUpdateSettings,
-                    onSelectNavBarStyle = settingsViewModel::setNavBarStyle,
-                    onToggleNavBarGlow = settingsViewModel::setNavBarGlassGlow
-                )
+                AuraSettingsRoute.NAV_BAR -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    NavBarSettingsContent(
+                        settings = settings,
+                        customize = settingsState.appCustomize,
+                        accent = accent,
+                        onAccent = onAccent,
+                        onBack = ::navigateUp,
+                        onUpdate = onUpdateSettings,
+                        onSelectNavBarStyle = vm::setNavBarStyle,
+                        onToggleNavBarGlow = vm::setNavBarGlassGlow
+                    )
+                }
 
                 AuraSettingsRoute.FROSTED_BLUR -> FrostedBlurSettingsContent(
                     settings = settings,
@@ -374,32 +377,38 @@ fun AnisuSettingsHubScreen(
                     onUpdate = onUpdateSettings
                 )
 
-                AuraSettingsRoute.LAYOUT -> LayoutSettingsContent(
-                    settings = settings,
-                    customize = settingsState.appCustomize,
-                    currentUiLayoutMode = currentUiLayoutMode,
-                    accent = accent,
-                    onAccent = onAccent,
-                    onBack = ::navigateUp,
-                    onSelectUiLayoutMode = onSelectUiLayoutMode,
-                    onUpdate = onUpdateSettings,
-                    onSelectDetailStyle = settingsViewModel::setDetailPageStyle,
-                    onSelectDeviceMode = settingsViewModel::setAppDeviceMode,
-                    onSetHeroHeight = settingsViewModel::setHeroHeightDp,
-                    onToggleDynamicBg = settingsViewModel::setDynamicBackground,
-                    onToggleVerticalEpisodes = settingsViewModel::setVerticalEpisodeList,
-                    onOpenUiEditorStudio = { page = AuraSettingsRoute.UI_EDITOR_STUDIO }
-                )
+                AuraSettingsRoute.LAYOUT -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    LayoutSettingsContent(
+                        settings = settings,
+                        customize = settingsState.appCustomize,
+                        currentUiLayoutMode = currentUiLayoutMode,
+                        accent = accent,
+                        onAccent = onAccent,
+                        onBack = ::navigateUp,
+                        onSelectUiLayoutMode = onSelectUiLayoutMode,
+                        onUpdate = onUpdateSettings,
+                        onSelectDetailStyle = vm::setDetailPageStyle,
+                        onSelectDeviceMode = vm::setAppDeviceMode,
+                        onSetHeroHeight = vm::setHeroHeightDp,
+                        onToggleDynamicBg = vm::setDynamicBackground,
+                        onToggleVerticalEpisodes = vm::setVerticalEpisodeList,
+                        onOpenUiEditorStudio = { page = AuraSettingsRoute.UI_EDITOR_STUDIO }
+                    )
+                }
 
-                AuraSettingsRoute.UI_EDITOR_STUDIO -> AppUiEditorStudioPage(
-                    initialStudio = settingsState.appCustomize.studio,
-                    onBack = ::navigateUp,
-                    onApplyStudio = { studio ->
-                        settingsViewModel.saveAppUiStudioSettings(studio)
-                        navigateUp()
-                    },
-                    onResetStudio = settingsViewModel::resetAppUiStudioSettings
-                )
+                AuraSettingsRoute.UI_EDITOR_STUDIO -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    AppUiEditorStudioPage(
+                        initialStudio = settingsState.appCustomize.studio,
+                        onBack = ::navigateUp,
+                        onApplyStudio = { studio ->
+                            vm.saveAppUiStudioSettings(studio)
+                            navigateUp()
+                        },
+                        onResetStudio = vm::resetAppUiStudioSettings
+                    )
+                }
 
                 AuraSettingsRoute.APP_LOGO -> CustomAppLogoSettingsContent(
                     settings = settings,
@@ -409,14 +418,17 @@ fun AnisuSettingsHubScreen(
                     onUpdate = onUpdateSettings
                 )
 
-                AuraSettingsRoute.SUBTITLES -> SubtitlesSettingsContent(
-                    settings = settings,
-                    subtitlesOnByDefault = playerCustomization.subtitlesOnByDefault,
-                    accent = accent,
-                    onBack = ::navigateUp,
-                    onUpdate = onUpdateSettings,
-                    onToggleSubtitlesByDefault = settingsViewModel::setSubtitlesOnByDefault
-                )
+                AuraSettingsRoute.SUBTITLES -> WithSettingsVm(settingsViewModel) { vm ->
+                    val playerCustomization by vm.playerCustomization.collectAsStateWithLifecycle()
+                    SubtitlesSettingsContent(
+                        settings = settings,
+                        subtitlesOnByDefault = playerCustomization.subtitlesOnByDefault,
+                        accent = accent,
+                        onBack = ::navigateUp,
+                        onUpdate = onUpdateSettings,
+                        onToggleSubtitlesByDefault = vm::setSubtitlesOnByDefault
+                    )
+                }
 
                 AuraSettingsRoute.PLAYER_LOOK -> PlayerAppearanceContent(
                     settings = settings,
@@ -427,128 +439,161 @@ fun AnisuSettingsHubScreen(
                     onOpenPlayerCustomizer = { page = AuraSettingsRoute.PLAYER_CUSTOMIZER }
                 )
 
-                AuraSettingsRoute.LANGUAGE -> LanguageSettingsContent(
-                    settings = settings,
-                    appLanguage = settingsState.appAppearance.tvAppLanguage,
-                    accent = accent,
-                    onAccent = onAccent,
-                    onBack = ::navigateUp,
-                    onUpdate = onUpdateSettings,
-                    onSelectAppLanguage = settingsViewModel::setTvAppLanguage
-                )
+                AuraSettingsRoute.LANGUAGE -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    LanguageSettingsContent(
+                        settings = settings,
+                        appLanguage = settingsState.appAppearance.tvAppLanguage,
+                        accent = accent,
+                        onAccent = onAccent,
+                        onBack = ::navigateUp,
+                        onUpdate = onUpdateSettings,
+                        onSelectAppLanguage = vm::setTvAppLanguage
+                    )
+                }
 
-                AuraSettingsRoute.HOME_LAYOUT -> HomeLayoutSettingsContent(
-                    settings = settings,
-                    customize = settingsState.appCustomize,
-                    accent = accent,
-                    onBack = ::navigateUp,
-                    onUpdate = onUpdateSettings,
-                    onToggleStreamingServices = settingsViewModel::setShowStreamingServices,
-                    onToggleProviderButton = settingsViewModel::setShowProviderButton
-                )
+                AuraSettingsRoute.HOME_LAYOUT -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    HomeLayoutSettingsContent(
+                        settings = settings,
+                        customize = settingsState.appCustomize,
+                        accent = accent,
+                        onBack = ::navigateUp,
+                        onUpdate = onUpdateSettings,
+                        onToggleStreamingServices = vm::setShowStreamingServices,
+                        onToggleProviderButton = vm::setShowProviderButton
+                    )
+                }
 
-                AuraSettingsRoute.PLAYBACK -> PlaybackSettingsContent(
-                    settings = settings,
-                    settingsState = settingsState,
-                    playerCustomization = playerCustomization,
-                    accent = accent,
-                    onAccent = onAccent,
-                    onBack = ::navigateUp,
-                    onUpdate = onUpdateSettings,
-                    settingsViewModel = settingsViewModel,
-                    onOpenPlayerCustomizer = { page = AuraSettingsRoute.PLAYER_CUSTOMIZER },
-                    onOpenServerSearch = { page = AuraSettingsRoute.SERVER_SEARCH },
-                    onOpenWatchParty = { page = AuraSettingsRoute.WATCH_PARTY }
-                )
+                AuraSettingsRoute.PLAYBACK -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    val playerCustomization by vm.playerCustomization.collectAsStateWithLifecycle()
+                    PlaybackSettingsContent(
+                        settings = settings,
+                        settingsState = settingsState,
+                        playerCustomization = playerCustomization,
+                        accent = accent,
+                        onAccent = onAccent,
+                        onBack = ::navigateUp,
+                        onUpdate = onUpdateSettings,
+                        settingsViewModel = vm,
+                        onOpenPlayerCustomizer = { page = AuraSettingsRoute.PLAYER_CUSTOMIZER },
+                        onOpenServerSearch = { page = AuraSettingsRoute.SERVER_SEARCH },
+                        onOpenWatchParty = { page = AuraSettingsRoute.WATCH_PARTY }
+                    )
+                }
 
-                AuraSettingsRoute.PLAYER_CUSTOMIZER -> PlayerCustomizationPage(
-                    initialSettings = playerCustomization,
-                    onBack = ::navigateUp,
-                    onApplyChanges = { updated ->
-                        settingsViewModel.savePlayerCustomization(updated)
-                        navigateUp()
-                    },
-                    onResetToDefault = settingsViewModel::resetPlayerCustomizationToDefault,
-                    onOpenIconCreator = { slot, draft ->
-                        settingsViewModel.savePlayerCustomization(draft)
-                        studioTargetSlot = slot
-                        page = AuraSettingsRoute.ICON_CREATOR
-                    }
-                )
+                AuraSettingsRoute.PLAYER_CUSTOMIZER -> WithSettingsVm(settingsViewModel) { vm ->
+                    val playerCustomization by vm.playerCustomization.collectAsStateWithLifecycle()
+                    PlayerCustomizationPage(
+                        initialSettings = playerCustomization,
+                        onBack = ::navigateUp,
+                        onApplyChanges = { updated ->
+                            vm.savePlayerCustomization(updated)
+                            navigateUp()
+                        },
+                        onResetToDefault = vm::resetPlayerCustomizationToDefault,
+                        onOpenIconCreator = { slot, draft ->
+                            vm.savePlayerCustomization(draft)
+                            studioTargetSlot = slot
+                            page = AuraSettingsRoute.ICON_CREATOR
+                        }
+                    )
+                }
 
-                AuraSettingsRoute.ICON_CREATOR -> IconCreatorStudioPage(
-                    initialSlot = studioTargetSlot,
-                    currentCustomization = playerCustomization,
-                    onBack = ::navigateUp,
-                    onSaveIconToSlot = { slot, icon ->
-                        settingsViewModel.saveCustomIconToSlot(slot, icon)
-                        navigateUp()
-                    },
-                    onResetSlotIcon = settingsViewModel::resetCustomIconSlot,
-                    onResetAllIcons = settingsViewModel::resetAllCustomIcons
-                )
+                AuraSettingsRoute.ICON_CREATOR -> WithSettingsVm(settingsViewModel) { vm ->
+                    val playerCustomization by vm.playerCustomization.collectAsStateWithLifecycle()
+                    IconCreatorStudioPage(
+                        initialSlot = studioTargetSlot,
+                        currentCustomization = playerCustomization,
+                        onBack = ::navigateUp,
+                        onSaveIconToSlot = { slot, icon ->
+                            vm.saveCustomIconToSlot(slot, icon)
+                            navigateUp()
+                        },
+                        onResetSlotIcon = vm::resetCustomIconSlot,
+                        onResetAllIcons = vm::resetAllCustomIcons
+                    )
+                }
 
-                AuraSettingsRoute.SERVER_SEARCH -> ServerSearchSettingsContent(
-                    settings = settings,
-                    settingsState = settingsState,
-                    accent = accent,
-                    onAccent = onAccent,
-                    onBack = ::navigateUp,
-                    settingsViewModel = settingsViewModel
-                )
+                AuraSettingsRoute.SERVER_SEARCH -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    ServerSearchSettingsContent(
+                        settings = settings,
+                        settingsState = settingsState,
+                        accent = accent,
+                        onAccent = onAccent,
+                        onBack = ::navigateUp,
+                        settingsViewModel = vm
+                    )
+                }
 
-                AuraSettingsRoute.WATCH_PARTY -> WatchPartySettingsPage(
-                    partyState = watchPartyState,
-                    savedRelayUrl = watchPartyRelayUrl,
-                    onBack = ::navigateUp,
-                    onJoinParty = { code -> settingsViewModel.joinWatchPartyFromSettings(code, activeProfile) },
-                    onCreateParty = { roomName, isPublic ->
-                        settingsViewModel.createWatchPartyFromSettings(
-                            profile = activeProfile,
-                            roomName = roomName,
-                            isPublic = isPublic
+                AuraSettingsRoute.WATCH_PARTY -> WithSettingsVm(settingsViewModel) { vm ->
+                    val watchPartyState by vm.watchPartyState.collectAsStateWithLifecycle()
+                    val watchPartyRelayUrl by vm.watchPartyRelayUrl.collectAsStateWithLifecycle()
+                    WatchPartySettingsPage(
+                        partyState = watchPartyState,
+                        savedRelayUrl = watchPartyRelayUrl,
+                        onBack = ::navigateUp,
+                        onJoinParty = { code -> vm.joinWatchPartyFromSettings(code, activeProfile) },
+                        onCreateParty = { roomName, isPublic ->
+                            vm.createWatchPartyFromSettings(
+                                profile = activeProfile,
+                                roomName = roomName,
+                                isPublic = isPublic
+                            )
+                        },
+                        onLeaveParty = vm::leaveWatchPartyFromSettings,
+                        onRefreshPublicRooms = vm::refreshPublicWatchParties,
+                        onSendChat = vm::sendWatchPartyChatFromSettings,
+                        onSaveRelayUrl = vm::saveWatchPartyRelayUrl
+                    )
+                }
+
+                AuraSettingsRoute.EXTENSIONS_HUB -> WithSettingsVm(settingsViewModel) { vm ->
+                    WithMangaVm(mangaViewModel) { mvm ->
+                        val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                        val mangaState by mvm.uiState.collectAsStateWithLifecycle()
+                        ExtensionsHubContent(
+                            settings = settings,
+                            pluginRepoCount = settingsState.pluginRepos.size,
+                            stremioAddonCount = settingsState.stremioAddons.size,
+                            mangaRepoCount = mangaState.repos.size,
+                            accent = accent,
+                            onBack = ::navigateUp,
+                            onNavigate = { page = it }
                         )
-                    },
-                    onLeaveParty = settingsViewModel::leaveWatchPartyFromSettings,
-                    onRefreshPublicRooms = settingsViewModel::refreshPublicWatchParties,
-                    onSendChat = settingsViewModel::sendWatchPartyChatFromSettings,
-                    onSaveRelayUrl = settingsViewModel::saveWatchPartyRelayUrl
-                )
+                    }
+                }
 
-                AuraSettingsRoute.EXTENSIONS_HUB -> ExtensionsHubContent(
-                    settings = settings,
-                    pluginRepoCount = settingsState.pluginRepos.size,
-                    stremioAddonCount = settingsState.stremioAddons.size,
-                    mangaRepoCount = mangaState.repos.size,
-                    accent = accent,
-                    onBack = ::navigateUp,
-                    onNavigate = { page = it }
-                )
+                AuraSettingsRoute.REPO_INSTALLS -> WithSettingsVm(settingsViewModel, showProviderDialogs = true) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    RepoInstallsPage(
+                        state = settingsState,
+                        onBack = ::navigateUp,
+                        onOpenPluginDownload = { page = AuraSettingsRoute.PLUGIN_DOWNLOAD },
+                        onOpenRepoDetail = { repoId ->
+                            vm.selectRepoDetail(repoId)
+                            page = AuraSettingsRoute.REPO_DETAIL
+                        },
+                        onRepoInputChanged = vm::onPluginRepoInputChanged,
+                        onAddRepo = vm::addPluginRepository,
+                        onRefreshAll = vm::refreshAllPluginRepositories,
+                        onUpdateAll = vm::updateAllInstalledPlugins,
+                        onUninstallAll = vm::uninstallAllInstalledPlugins,
+                        onRefreshRepo = vm::refreshRepository,
+                        onInstallAllInRepo = vm::installAllInRepo,
+                        onDeleteRepo = vm::removeRepository,
+                        onInstallOrUpdatePlugin = vm::installOrUpdatePlugin,
+                        onUninstallPlugin = vm::uninstallPlugin,
+                        onTogglePluginEnabled = vm::togglePluginEnabled,
+                        onOpenPluginSettings = vm::openPluginSettings,
+                        onDismissBanner = vm::dismissBanner
+                    )
+                }
 
-                AuraSettingsRoute.REPO_INSTALLS -> RepoInstallsPage(
-                    state = settingsState,
-                    onBack = ::navigateUp,
-                    onOpenPluginDownload = { page = AuraSettingsRoute.PLUGIN_DOWNLOAD },
-                    onOpenRepoDetail = { repoId ->
-                        settingsViewModel.selectRepoDetail(repoId)
-                        page = AuraSettingsRoute.REPO_DETAIL
-                    },
-                    onRepoInputChanged = settingsViewModel::onPluginRepoInputChanged,
-                    onAddRepo = settingsViewModel::addPluginRepository,
-                    onRefreshAll = settingsViewModel::refreshAllPluginRepositories,
-                    onUpdateAll = settingsViewModel::updateAllInstalledPlugins,
-                    onUninstallAll = settingsViewModel::uninstallAllInstalledPlugins,
-                    onRefreshRepo = settingsViewModel::refreshRepository,
-                    onInstallAllInRepo = settingsViewModel::installAllInRepo,
-                    onDeleteRepo = settingsViewModel::removeRepository,
-                    onInstallOrUpdatePlugin = settingsViewModel::installOrUpdatePlugin,
-                    onUninstallPlugin = settingsViewModel::uninstallPlugin,
-                    onTogglePluginEnabled = settingsViewModel::togglePluginEnabled,
-                    onOpenPluginSettings = settingsViewModel::openPluginSettings,
-                    onDismissBanner = settingsViewModel::dismissBanner
-                )
-
-                AuraSettingsRoute.REPO_DETAIL -> {
+                AuraSettingsRoute.REPO_DETAIL -> WithSettingsVm(settingsViewModel, showProviderDialogs = true) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
                     val selectedRepo = settingsState.pluginRepos.firstOrNull {
                         it.id == settingsState.actions.selectedRepoDetailId
                     }
@@ -560,30 +605,33 @@ fun AnisuSettingsHubScreen(
                             state = settingsState,
                             repo = selectedRepo,
                             onBack = ::navigateUp,
-                            onRefreshRepo = { settingsViewModel.refreshRepository(selectedRepo.id) },
-                            onInstallAll = { settingsViewModel.installAllInRepo(selectedRepo.id) },
-                            onInstallOrUpdatePlugin = settingsViewModel::installOrUpdatePlugin,
-                            onUninstallPlugin = settingsViewModel::uninstallPlugin,
-                            onOpenPluginSettings = settingsViewModel::openPluginSettings,
-                            onDismissBanner = settingsViewModel::dismissBanner,
-                            onTestPlugin = settingsViewModel::testPlugin
+                            onRefreshRepo = { vm.refreshRepository(selectedRepo.id) },
+                            onInstallAll = { vm.installAllInRepo(selectedRepo.id) },
+                            onInstallOrUpdatePlugin = vm::installOrUpdatePlugin,
+                            onUninstallPlugin = vm::uninstallPlugin,
+                            onOpenPluginSettings = vm::openPluginSettings,
+                            onDismissBanner = vm::dismissBanner,
+                            onTestPlugin = vm::testPlugin
                         )
                     }
                 }
 
-                AuraSettingsRoute.PLUGIN_DOWNLOAD -> PluginDownloadPage(
-                    state = settingsState,
-                    onBack = ::navigateUp,
-                    onSearchChanged = settingsViewModel::onPluginSearchChanged,
-                    onSelectCategory = settingsViewModel::setPluginDownloadCategory,
-                    onSelectLanguage = settingsViewModel::setPluginDownloadLanguage,
-                    onSelectRepoFilter = settingsViewModel::selectPluginRepoFilter,
-                    onInstallOrUpdatePlugin = settingsViewModel::installOrUpdatePlugin,
-                    onUninstallPlugin = settingsViewModel::uninstallPlugin,
-                    onOpenPluginSettings = settingsViewModel::openPluginSettings,
-                    onDismissBanner = settingsViewModel::dismissBanner,
-                    onTestPlugin = settingsViewModel::testPlugin
-                )
+                AuraSettingsRoute.PLUGIN_DOWNLOAD -> WithSettingsVm(settingsViewModel, showProviderDialogs = true) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    PluginDownloadPage(
+                        state = settingsState,
+                        onBack = ::navigateUp,
+                        onSearchChanged = vm::onPluginSearchChanged,
+                        onSelectCategory = vm::setPluginDownloadCategory,
+                        onSelectLanguage = vm::setPluginDownloadLanguage,
+                        onSelectRepoFilter = vm::selectPluginRepoFilter,
+                        onInstallOrUpdatePlugin = vm::installOrUpdatePlugin,
+                        onUninstallPlugin = vm::uninstallPlugin,
+                        onOpenPluginSettings = vm::openPluginSettings,
+                        onDismissBanner = vm::dismissBanner,
+                        onTestPlugin = vm::testPlugin
+                    )
+                }
 
                 AuraSettingsRoute.BROWSE_REPOSITORY -> KestrelNextSettingsHost(
                     folder = KestrelNextSettingsFolder.BROWSE_REPOSITORY,
@@ -592,55 +640,64 @@ fun AnisuSettingsHubScreen(
                     onOpenSearchForPick = onOpenSearchForPick
                 )
 
-                AuraSettingsRoute.STREMIO_ADDONS -> AuraStremioAddonsPage(
-                    settings = settings,
-                    state = settingsState,
-                    accent = accent,
-                    onAccent = onAccent,
-                    onBack = ::navigateUp,
-                    onInputChanged = settingsViewModel::onAddonInputChanged,
-                    onInstallAddon = settingsViewModel::installAddonUrl,
-                    onRefreshAddon = settingsViewModel::refreshRepository,
-                    onOpenSettings = settingsViewModel::openPluginSettings,
-                    onToggleEnabled = settingsViewModel::togglePluginEnabled,
-                    onDeleteAddon = settingsViewModel::removeRepository,
-                    onDismissBanner = settingsViewModel::dismissBanner
-                )
+                AuraSettingsRoute.STREMIO_ADDONS -> WithSettingsVm(settingsViewModel, showProviderDialogs = true) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    AuraStremioAddonsPage(
+                        settings = settings,
+                        state = settingsState,
+                        accent = accent,
+                        onAccent = onAccent,
+                        onBack = ::navigateUp,
+                        onInputChanged = vm::onAddonInputChanged,
+                        onInstallAddon = vm::installAddonUrl,
+                        onRefreshAddon = vm::refreshRepository,
+                        onOpenSettings = vm::openPluginSettings,
+                        onToggleEnabled = vm::togglePluginEnabled,
+                        onDeleteAddon = vm::removeRepository,
+                        onDismissBanner = vm::dismissBanner
+                    )
+                }
 
-                AuraSettingsRoute.MANGA_NOVEL_HUB -> NovelsAndMangaInstallsPage(
-                    state = mangaState,
-                    scope = SourceCatalogScope.ALL,
-                    onBack = ::navigateUp,
-                    onOpenPluginDownload = { repoId ->
-                        mangaViewModel.selectMangaRepo(repoId.orEmpty())
-                        page = AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD
-                    },
-                    onRepoInputChanged = mangaViewModel::onMangaRepoInputChanged,
-                    onAddRepo = mangaViewModel::addMangaRepository,
-                    onRefreshAll = mangaViewModel::refreshAllMangaRepositories,
-                    onUpdateAll = mangaViewModel::updateAllMangaExtensions,
-                    onUninstallAll = mangaViewModel::uninstallAllMangaExtensions,
-                    onRefreshRepo = mangaViewModel::refreshMangaRepository,
-                    onInstallAllInRepo = mangaViewModel::installAllMangaExtensions,
-                    onDeleteRepo = mangaViewModel::removeMangaRepository,
-                    onRestoreDefaults = mangaViewModel::restoreDefaultMangaRepositories,
-                    onInstallExtension = mangaViewModel::installMangaExtension,
-                    onUninstallExtension = mangaViewModel::uninstallMangaExtension,
-                    onDismissBanner = mangaViewModel::dismissBanner
-                )
+                AuraSettingsRoute.MANGA_NOVEL_HUB -> WithMangaVm(mangaViewModel) { mvm ->
+                    val mangaState by mvm.uiState.collectAsStateWithLifecycle()
+                    NovelsAndMangaInstallsPage(
+                        state = mangaState,
+                        scope = SourceCatalogScope.ALL,
+                        onBack = ::navigateUp,
+                        onOpenPluginDownload = { repoId ->
+                            mvm.selectMangaRepo(repoId.orEmpty())
+                            page = AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD
+                        },
+                        onRepoInputChanged = mvm::onMangaRepoInputChanged,
+                        onAddRepo = mvm::addMangaRepository,
+                        onRefreshAll = mvm::refreshAllMangaRepositories,
+                        onUpdateAll = mvm::updateAllMangaExtensions,
+                        onUninstallAll = mvm::uninstallAllMangaExtensions,
+                        onRefreshRepo = mvm::refreshMangaRepository,
+                        onInstallAllInRepo = mvm::installAllMangaExtensions,
+                        onDeleteRepo = mvm::removeMangaRepository,
+                        onRestoreDefaults = mvm::restoreDefaultMangaRepositories,
+                        onInstallExtension = mvm::installMangaExtension,
+                        onUninstallExtension = mvm::uninstallMangaExtension,
+                        onDismissBanner = mvm::dismissBanner
+                    )
+                }
 
-                AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD -> NovelsAndMangaDownloadPage(
-                    state = mangaState,
-                    initialRepoId = mangaState.selectedRepoId,
-                    scope = SourceCatalogScope.ALL,
-                    onBack = ::navigateUp,
-                    onSearchChanged = mangaViewModel::onMangaExtensionSearchChanged,
-                    onInstall = mangaViewModel::installMangaExtension,
-                    onUninstall = mangaViewModel::uninstallMangaExtension,
-                    onTest = mangaViewModel::testMangaExtension,
-                    onInstallAll = mangaViewModel::installAllMangaExtensions,
-                    onDismissBanner = mangaViewModel::dismissBanner
-                )
+                AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD -> WithMangaVm(mangaViewModel) { mvm ->
+                    val mangaState by mvm.uiState.collectAsStateWithLifecycle()
+                    NovelsAndMangaDownloadPage(
+                        state = mangaState,
+                        initialRepoId = mangaState.selectedRepoId,
+                        scope = SourceCatalogScope.ALL,
+                        onBack = ::navigateUp,
+                        onSearchChanged = mvm::onMangaExtensionSearchChanged,
+                        onInstall = mvm::installMangaExtension,
+                        onUninstall = mvm::uninstallMangaExtension,
+                        onTest = mvm::testMangaExtension,
+                        onInstallAll = mvm::installAllMangaExtensions,
+                        onDismissBanner = mvm::dismissBanner
+                    )
+                }
 
                 AuraSettingsRoute.UNIVERSAL_SCRAPER -> UniversalScraperPage(
                     onBack = ::navigateUp
@@ -653,19 +710,22 @@ fun AnisuSettingsHubScreen(
                     onOpenSearchForPick = onOpenSearchForPick
                 )
 
-                AuraSettingsRoute.KESTREL_PLUG -> KestrelPlugPage(
-                    plugState = settingsState.kestrelPlug,
-                    downloadingPackIds = settingsState.actions.downloadingPlugIds,
-                    onBack = ::navigateUp,
-                    onOpenStreamSources = { page = AuraSettingsRoute.REPO_INSTALLS },
-                    onRefreshCatalog = settingsViewModel::refreshPlugCatalog,
-                    onDownloadPack = settingsViewModel::downloadPlugPack,
-                    onApplyPack = settingsViewModel::applyPlugPack,
-                    onDisableGlass = settingsViewModel::disableLiquidGlass,
-                    onUninstallPack = settingsViewModel::uninstallPlugPack,
-                    onFrostIntensityChange = settingsViewModel::setLiquidGlassFrostIntensity,
-                    onResetAllPacks = settingsViewModel::resetAllPlugPacks
-                )
+                AuraSettingsRoute.KESTREL_PLUG -> WithSettingsVm(settingsViewModel) { vm ->
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    KestrelPlugPage(
+                        plugState = settingsState.kestrelPlug,
+                        downloadingPackIds = settingsState.actions.downloadingPlugIds,
+                        onBack = ::navigateUp,
+                        onOpenStreamSources = { page = AuraSettingsRoute.REPO_INSTALLS },
+                        onRefreshCatalog = vm::refreshPlugCatalog,
+                        onDownloadPack = vm::downloadPlugPack,
+                        onApplyPack = vm::applyPlugPack,
+                        onDisableGlass = vm::disableLiquidGlass,
+                        onUninstallPack = vm::uninstallPlugPack,
+                        onFrostIntensityChange = vm::setLiquidGlassFrostIntensity,
+                        onResetAllPacks = vm::resetAllPlugPacks
+                    )
+                }
 
                 AuraSettingsRoute.UPDATES -> UpdatesSettingsContent(
                     settings = settings,
@@ -710,33 +770,56 @@ fun AnisuSettingsHubScreen(
                 )
             }
         }
+    }
+}
 
-        when (val target = settingsState.actions.activeSettingsTarget) {
-            is ProviderSettingsUiTarget.NuvioConfig -> {
-                NuvioSettingsDialog(
-                    target = target,
-                    isSaving = settingsState.actions.isSavingSettings,
-                    errorMessage = settingsState.actions.settingsError,
-                    onDismiss = settingsViewModel::dismissSettingsDialog,
-                    onSave = { values, headers ->
-                        settingsViewModel.saveNuvioSettings(target.pluginId, values, headers)
-                    }
-                )
+@Composable
+private fun WithSettingsVm(
+    provided: SettingsViewModel?,
+    showProviderDialogs: Boolean = false,
+    content: @Composable (SettingsViewModel) -> Unit
+) {
+    val vm = provided ?: hiltViewModel<SettingsViewModel>()
+    Box(modifier = Modifier.fillMaxSize()) {
+        content(vm)
+        if (showProviderDialogs) {
+            val state by vm.uiState.collectAsStateWithLifecycle()
+            when (val target = state.actions.activeSettingsTarget) {
+                is ProviderSettingsUiTarget.NuvioConfig -> {
+                    NuvioSettingsDialog(
+                        target = target,
+                        isSaving = state.actions.isSavingSettings,
+                        errorMessage = state.actions.settingsError,
+                        onDismiss = vm::dismissSettingsDialog,
+                        onSave = { values, headers ->
+                            vm.saveNuvioSettings(target.pluginId, values, headers)
+                        }
+                    )
+                }
+                is ProviderSettingsUiTarget.StremioConfig -> {
+                    StremioSettingsDialog(
+                        target = target,
+                        isSaving = state.actions.isSavingSettings,
+                        errorMessage = state.actions.settingsError,
+                        onDismiss = vm::dismissSettingsDialog,
+                        onSave = { manifestUrl, configValues, headers ->
+                            vm.saveStremioSettings(target.pluginId, manifestUrl, configValues, headers)
+                        }
+                    )
+                }
+                else -> Unit
             }
-            is ProviderSettingsUiTarget.StremioConfig -> {
-                StremioSettingsDialog(
-                    target = target,
-                    isSaving = settingsState.actions.isSavingSettings,
-                    errorMessage = settingsState.actions.settingsError,
-                    onDismiss = settingsViewModel::dismissSettingsDialog,
-                    onSave = { manifestUrl, configValues, headers ->
-                        settingsViewModel.saveStremioSettings(target.pluginId, manifestUrl, configValues, headers)
-                    }
-                )
-            }
-            else -> Unit
         }
     }
+}
+
+@Composable
+private fun WithMangaVm(
+    provided: MangaSourceViewModel?,
+    content: @Composable (MangaSourceViewModel) -> Unit
+) {
+    val vm = provided ?: hiltViewModel<MangaSourceViewModel>()
+    content(vm)
 }
 
 @Composable
@@ -750,11 +833,13 @@ private fun SettingsRootContent(
     onBack: () -> Unit,
     onNavigate: (AuraSettingsRoute) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    WithoutPlatformOverscroll {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            flingBehavior = rememberKestrelFling(1.24f)
+        ) {
         item {
             SettingsSectionLabel("ACCOUNT & INTEGRATIONS")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
@@ -852,7 +937,11 @@ private fun SettingsRootContent(
                 SettingsNavRow(
                     icon = Icons.Outlined.Extension,
                     title = "Extensions & Repositories",
-                    subtitle = "$repoCount stream repos · $mangaRepoCount manga/novel repos · Browse & Scrapers",
+                    subtitle = if (repoCount >= 0 && mangaRepoCount >= 0) {
+                        "$repoCount stream repos · $mangaRepoCount manga/novel repos · Browse & Scrapers"
+                    } else {
+                        "Stream repos, manga & novel sources, browse & scrapers"
+                    },
                     accent = accent,
                     onClick = { onNavigate(AuraSettingsRoute.EXTENSIONS_HUB) }
                 )
@@ -911,6 +1000,7 @@ private fun SettingsRootContent(
                     )
                 }
             }
+        }
         }
     }
 

@@ -11,13 +11,17 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 object NovelTranslateRuntime {
     private var dir: File? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inflight = ConcurrentHashMap<String, Deferred<List<String>?>>()
 
     /** Point at the app's files dir once (the cache lives under it). */
@@ -42,11 +46,15 @@ object NovelTranslateRuntime {
         val d = dir ?: return null
         val hk = sha1("$pageKey|${st.cacheKeyTag()}|v4")
         val cacheFile = File(d, "$hk.json")
-        readCache(cacheFile, paras.size)?.let { return it }
+        // Always perform disk cache read off the main thread
+        val cached = withContext(Dispatchers.IO) { readCache(cacheFile, paras.size) }
+        if (cached != null) return cached
         val def = inflight.getOrPut(hk) { scope.async { runTranslate(paras, st) } }
         return try {
             val result = def.await()
-            if (result != null) writeCache(cacheFile, result)
+            if (result != null) {
+                withContext(Dispatchers.IO) { writeCache(cacheFile, result) }
+            }
             result
         } catch (e: CancellationException) {
             throw e
@@ -61,33 +69,50 @@ object NovelTranslateRuntime {
         paras: List<String>,
         st: MangaTranslateSettings,
     ): List<String>? = withContext(Dispatchers.IO) {
-        val out = ArrayList<String>(paras.size)
-        var anyTranslated = false
         val chunkSize = when (st.engine) {
-            MangaTranslateEngine.GOOGLE -> 6
+            MangaTranslateEngine.GOOGLE -> 8
             MangaTranslateEngine.LOCAL_LLM -> 8
             else -> 40
         }
-        for (chunk in paras.chunked(chunkSize)) {
-            val tr = try {
-                MangaTranslateRuntime.translateTexts(chunk, st)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
-            if (tr == null) {
-                out.addAll(chunk)
-                continue
-            }
-            for (i in chunk.indices) {
-                val t = tr.getOrNull(i)?.trim().orEmpty()
-                if (t.isBlank()) out.add(chunk[i])
-                else {
-                    out.add(t)
-                    anyTranslated = true
+        val chunks = paras.chunked(chunkSize)
+        val concurrency = if (st.engine == MangaTranslateEngine.LOCAL_LLM) 1 else 3
+        val sem = Semaphore(concurrency)
+        val translatedChunks = coroutineScope {
+            chunks.map { chunk ->
+                async {
+                    sem.withPermit {
+                        val tr = try {
+                            MangaTranslateRuntime.translateTexts(chunk, st)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (tr == null) {
+                            chunk to false
+                        } else {
+                            var chunkTranslated = false
+                            val merged = ArrayList<String>(chunk.size)
+                            for (i in chunk.indices) {
+                                val t = tr.getOrNull(i)?.trim().orEmpty()
+                                if (t.isBlank()) {
+                                    merged.add(chunk[i])
+                                } else {
+                                    merged.add(t)
+                                    chunkTranslated = true
+                                }
+                            }
+                            merged to chunkTranslated
+                        }
+                    }
                 }
-            }
+            }.awaitAll()
+        }
+        val out = ArrayList<String>(paras.size)
+        var anyTranslated = false
+        for ((chunkOut, ok) in translatedChunks) {
+            out.addAll(chunkOut)
+            if (ok) anyTranslated = true
         }
         if (!anyTranslated) null else out
     }

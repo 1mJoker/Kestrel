@@ -108,7 +108,7 @@ class CatalogRepositoryImpl @Inject constructor(
         if (!force && syncedOnce) return@withContext
         syncMutex.withLock {
             if (!force && syncedOnce) return@withContext
-            val allPlugins = pluginDao.observeAll().first().map { it.toDomain(json) }
+            val allPlugins = pluginDao.getInstalledOrUpdatable().map { it.toDomain(json) }
             val activeIds = runtimeLoader.activeProviders.first().mapTo(HashSet()) { it.pluginId }
             val toLoad = mutableListOf<com.kestrel.domain.model.PluginMetadata>()
             allPlugins.forEach { plugin ->

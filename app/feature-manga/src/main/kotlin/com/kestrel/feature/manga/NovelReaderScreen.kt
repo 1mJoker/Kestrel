@@ -29,12 +29,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -46,12 +45,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
-import com.kestrel.feature.manga.translate.NovelTranslateRuntime
-import com.kestrel.feature.manga.translate.MangaTranslateSheet
-import com.kestrel.feature.manga.translate.MangaTranslateRuntime
-import com.kestrel.feature.manga.translate.MangaTranslatePrefs
-import com.kestrel.feature.manga.translate.LocalGgufRuntime
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,10 +61,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,13 +83,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.domain.model.NovelFontFamily
-import com.kestrel.domain.model.NovelReaderSettings
 import com.kestrel.domain.model.NovelReaderTheme
+import com.kestrel.feature.manga.translate.LocalGgufRuntime
+import com.kestrel.feature.manga.translate.MangaTranslatePrefs
+import com.kestrel.feature.manga.translate.MangaTranslateRuntime
+import com.kestrel.feature.manga.translate.MangaTranslateSheet
+import com.kestrel.feature.manga.translate.NovelTranslateRuntime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun NovelReaderScreen(
     onBack: () -> Unit,
@@ -115,7 +122,10 @@ fun NovelReaderScreen(
     val panelColor = Color(theme.panelHex)
     val secondaryText = textColor.copy(alpha = 0.68f)
 
-    val scrollState = rememberScrollState()
+    // Virtualized LazyListState: renders ONLY visible paragraphs instead of eagerly shaping
+    // 200+ complex-script (Bengali/Arabic/CJK) paragraphs on every scroll frame!
+    val listState = rememberLazyListState()
+    val smoothFling = rememberKestrelFling(velocityBoost = 1.22f)
     val scope = rememberCoroutineScope()
 
     var showOverlay by remember { mutableStateOf(true) }
@@ -136,10 +146,12 @@ fun NovelReaderScreen(
     var isTranslatingChapter by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        MangaTranslatePrefs.configure(context)
-        MangaTranslateRuntime.configure(context)
-        NovelTranslateRuntime.configure(context)
-        LocalGgufRuntime.configure(context)
+        withContext(Dispatchers.IO) {
+            MangaTranslatePrefs.configure(context)
+            MangaTranslateRuntime.configure(context)
+            NovelTranslateRuntime.configure(context)
+            LocalGgufRuntime.configure(context)
+        }
     }
 
     LaunchedEffect(state.currentChapter?.id, state.chapterContent, translateSettings, translateNonce) {
@@ -158,6 +170,7 @@ fun NovelReaderScreen(
         )
         isTranslatingChapter = false
     }
+
     DisposableEffect(settings.keepScreenOn) {
         val window = (context as? Activity)?.window
         if (settings.keepScreenOn) {
@@ -170,20 +183,23 @@ fun NovelReaderScreen(
 
     // Reset scroll to top whenever chapter changes
     LaunchedEffect(state.currentChapter?.id) {
-        scrollState.scrollTo(0)
+        listState.scrollToItem(0)
     }
 
-    val readProgress by remember {
-        derivedStateOf {
-            val max = scrollState.maxValue
-            if (max <= 0) 0f else (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+    // Debounced read progress persistence via snapshotFlow -> ZERO scroll recompositions!
+    LaunchedEffect(state.currentChapter?.id, state.chapterContent) {
+        snapshotFlow {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total <= 1) 0f
+            else (listState.firstVisibleItemIndex.toFloat() / (total - 1).toFloat()).coerceIn(0f, 1f)
         }
-    }
-
-    LaunchedEffect(scrollState.isScrollInProgress) {
-        if (!scrollState.isScrollInProgress && scrollState.maxValue > 0) {
-            viewModel.saveReadProgress(readProgress)
-        }
+            .distinctUntilChanged()
+            .debounce(700L)
+            .collectLatest { progress ->
+                if (state.chapterContent != null) {
+                    viewModel.saveReadProgress(progress)
+                }
+            }
     }
 
     val activeFontFamily = remember(settings.fontFamily) {
@@ -193,6 +209,10 @@ fun NovelReaderScreen(
             NovelFontFamily.MONO -> FontFamily.Monospace
         }
     }
+
+    val bodyTextColor = remember(textColor) { textColor.copy(alpha = 0.92f) }
+    val bodyFontSize = settings.fontSizeSp.sp
+    val bodyLineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp
 
     Box(
         modifier = Modifier
@@ -261,227 +281,225 @@ fun NovelReaderScreen(
                     originalParagraphs
                 }
 
-                Column(
+                LazyColumn(
+                    state = listState,
+                    flingBehavior = smoothFling,
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .statusBarsPadding()
-                        .padding(
-                            start = settings.horizontalPaddingDp.dp,
-                            end = (settings.horizontalPaddingDp + 10).dp,
-                            top = 34.dp,
-                            bottom = 240.dp
-                        ),
+                        .statusBarsPadding(),
+                    contentPadding = PaddingValues(
+                        start = settings.horizontalPaddingDp.dp,
+                        end = (settings.horizontalPaddingDp + 10).dp,
+                        top = 34.dp,
+                        bottom = 240.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp)
                 ) {
-                    // Chapter header matching Screenshot_2026_1204_230607_d143f1a9.jpg:
-                    // delicate horizontal hairlines flanking chapter number
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(0.76f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    // Chapter header
+                    item(key = "novel_chapter_header", contentType = "header") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(1.dp)
-                                    .background(textColor.copy(alpha = 0.14f))
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(0.76f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(1.dp)
+                                        .background(textColor.copy(alpha = 0.14f))
+                                )
+                                Text(
+                                    text = chapterNumLabel,
+                                    color = accentColor,
+                                    fontFamily = activeFontFamily,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(1.dp)
+                                        .background(textColor.copy(alpha = 0.14f))
+                                )
+                            }
+
                             Text(
-                                text = chapterNumLabel,
-                                color = accentColor,
-                                fontFamily = activeFontFamily,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
+                                text = chapterTitle,
+                                color = textColor,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = (settings.fontSizeSp + 10).sp,
+                                lineHeight = (settings.fontSizeSp + 16).sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
                             )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(1.dp)
-                                    .background(textColor.copy(alpha = 0.14f))
-                            )
-                        }
 
-                        Text(
-                            text = chapterTitle,
-                            color = textColor,
-                            fontFamily = FontFamily.Serif,
-                            fontSize = (settings.fontSizeSp + 10).sp,
-                            lineHeight = (settings.fontSizeSp + 16).sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-
-                        // Centered star ornament divider
-                        Row(
-                            modifier = Modifier.fillMaxWidth(0.45f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(1.dp)
-                                    .background(textColor.copy(alpha = 0.14f))
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.Star,
-                                contentDescription = null,
-                                tint = secondaryText.copy(alpha = 0.65f),
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(1.dp)
-                                    .background(textColor.copy(alpha = 0.14f))
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(0.45f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(1.dp)
+                                        .background(textColor.copy(alpha = 0.14f))
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = null,
+                                    tint = secondaryText.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(1.dp)
+                                        .background(textColor.copy(alpha = 0.14f))
+                                )
+                            }
                         }
                     }
 
                     if (translateSettings.enabled) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(panelColor)
-                                .border(1.dp, textColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        item(key = "novel_translate_banner", contentType = "banner") {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(panelColor)
+                                    .border(1.dp, textColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                if (isTranslatingChapter) {
-                                    CircularProgressIndicator(
-                                        color = accentColor,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Translate,
-                                        contentDescription = null,
-                                        tint = accentColor,
-                                        modifier = Modifier.size(15.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (isTranslatingChapter) {
+                                        CircularProgressIndicator(
+                                            color = accentColor,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Translate,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = when {
+                                            isTranslatingChapter -> "Translating to ${translateSettings.target.label}..."
+                                            showOriginalNovelText -> "Showing original text"
+                                            else -> "Translated to ${translateSettings.target.label} (${translateSettings.engine.title})"
+                                        },
+                                        color = secondaryText,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Text(
-                                    text = when {
-                                        isTranslatingChapter -> "Translating to ${translateSettings.target.label}..."
-                                        showOriginalNovelText -> "Showing original text"
-                                        else -> "Translated to ${translateSettings.target.label} (${translateSettings.engine.title})"
-                                    },
-                                    color = secondaryText,
+                                    text = if (showOriginalNovelText) "Translated" else "Original",
+                                    color = accentColor,
                                     fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clickable { showOriginalNovelText = !showOriginalNovelText }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
-                            Text(
-                                text = if (showOriginalNovelText) "Translated" else "Original",
-                                color = accentColor,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clickable { showOriginalNovelText = !showOriginalNovelText }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
                         }
                     }
 
-                    // Body paragraphs
-                    paragraphs.forEach { paragraph ->
+                    // Virtualized body paragraphs — only visible paragraphs are laid out & shaped!
+                    itemsIndexed(
+                        items = paragraphs,
+                        key = { idx, _ -> "p_${state.currentChapter?.id}_${showOriginalNovelText}_$idx" },
+                        contentType = { _, _ -> "novel_paragraph" }
+                    ) { _, paragraph ->
                         Text(
                             text = paragraph,
-                            color = textColor.copy(alpha = 0.92f),
+                            color = bodyTextColor,
                             fontFamily = activeFontFamily,
-                            fontSize = settings.fontSizeSp.sp,
-                            lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp
+                            fontSize = bodyFontSize,
+                            lineHeight = bodyLineHeight,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
                     // End-of-chapter quick navigation buttons
-                    Spacer(Modifier.height(18.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (state.currentChapterIndex > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(panelColor)
-                                    .border(1.dp, textColor.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                                    .clickable { viewModel.previousChapter() }
-                                    .padding(vertical = 14.dp),
-                                contentAlignment = Alignment.Center
+                    item(key = "novel_footer_nav", contentType = "footer") {
+                        Column {
+                            Spacer(Modifier.height(18.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = "Previous Chapter",
-                                    color = textColor,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        if (state.currentChapterIndex < state.chapters.lastIndex) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(accentColor)
-                                    .clickable { viewModel.nextChapter() }
-                                    .padding(vertical = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Next Chapter",
-                                    color = Color.White,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                if (state.currentChapterIndex > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(panelColor)
+                                            .border(1.dp, textColor.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                                            .clickable { viewModel.previousChapter() }
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Previous Chapter",
+                                            color = textColor,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                if (state.currentChapterIndex < state.chapters.lastIndex) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(accentColor)
+                                            .clickable { viewModel.nextChapter() }
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Next Chapter",
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Right-edge vertical reading progress rail with purple dot indicator
-                Box(
+                // Isolated right-edge reading progress rail — reads LazyListState only in Draw/its own scope
+                NovelProgressRail(
+                    listState = listState,
+                    textColor = textColor,
+                    accentColor = accentColor,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = 9.dp)
                         .width(16.dp)
                         .height(210.dp)
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val cx = size.width / 2f
-                        drawLine(
-                            color = textColor.copy(alpha = 0.16f),
-                            start = Offset(cx, 8f),
-                            end = Offset(cx, size.height - 8f),
-                            strokeWidth = 3.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        val dotY = 8f + (size.height - 16f) * readProgress
-                        drawCircle(
-                            color = accentColor,
-                            radius = 5.5.dp.toPx(),
-                            center = Offset(cx, dotY)
-                        )
-                    }
-                }
+                )
             }
         }
 
@@ -546,7 +564,7 @@ fun NovelReaderScreen(
             }
         }
 
-        // Floating Moon Quick Theme Toggle + Bottom Control Card (exact match to Screenshot_2026_1204_230607_d143f1a9.jpg)
+        // Floating Moon Quick Theme Toggle + Bottom Control Card
         AnimatedVisibility(
             visible = showOverlay,
             enter = fadeIn() + slideInVertically { it },
@@ -558,7 +576,6 @@ fun NovelReaderScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
             ) {
-                // Quick Dark/Sepia Moon FAB positioned just above right edge of bottom panel
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -608,7 +625,6 @@ fun NovelReaderScreen(
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Subtle handle
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
@@ -618,45 +634,21 @@ fun NovelReaderScreen(
                             .background(textColor.copy(alpha = 0.16f))
                     )
 
-                    // Row 1: ToC icon + Reading Progress Slider + %
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        IconButton(
-                            onClick = { showTocSheet = true },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.List,
-                                contentDescription = "Table of Contents",
-                                tint = secondaryText,
-                                modifier = Modifier.size(21.dp)
-                            )
+                    // Row 1: Isolated ToC icon + Reading Progress Slider + %
+                    NovelProgressSliderRow(
+                        listState = listState,
+                        accentColor = accentColor,
+                        textColor = textColor,
+                        secondaryText = secondaryText,
+                        onOpenToc = { showTocSheet = true },
+                        onSeekFraction = { fraction ->
+                            val total = listState.layoutInfo.totalItemsCount
+                            if (total > 1) {
+                                val targetIdx = ((total - 1) * fraction).roundToInt().coerceIn(0, total - 1)
+                                scope.launch { listState.scrollToItem(targetIdx) }
+                            }
                         }
-                        Slider(
-                            value = readProgress,
-                            onValueChange = { fraction ->
-                                val targetY = (scrollState.maxValue * fraction).roundToInt()
-                                scope.launch { scrollState.scrollTo(targetY) }
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = accentColor,
-                                activeTrackColor = accentColor,
-                                inactiveTrackColor = textColor.copy(alpha = 0.15f)
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${(readProgress * 100).roundToInt()}%",
-                            color = secondaryText,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.width(38.dp),
-                            textAlign = TextAlign.End
-                        )
-                    }
+                    )
 
                     // Row 2: A- | 18 | A+ Font Size Control Bar
                     val subSurface = bgColor.copy(alpha = 0.58f)
@@ -753,7 +745,6 @@ fun NovelReaderScreen(
                             }
                         }
 
-                        // "..." button for full typography & margins sheet
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
@@ -880,7 +871,6 @@ fun NovelReaderScreen(
         }
     }
 
-    // Typography & Spacing Settings Modal Sheet
     if (showTranslateSheet) {
         MangaTranslateSheet(
             settings = translateSettings,
@@ -919,7 +909,6 @@ fun NovelReaderScreen(
                     fontWeight = FontWeight.Bold
                 )
 
-                // Font family picker
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(text = "Font Family", color = secondaryText, fontSize = 12.5.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -952,7 +941,6 @@ fun NovelReaderScreen(
                     }
                 }
 
-                // Line spacing
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -960,7 +948,7 @@ fun NovelReaderScreen(
                     ) {
                         Text(text = "Line Height", color = secondaryText, fontSize = 12.5.sp)
                         Text(
-                            text = String.format("%.2fx", settings.lineHeightMultiplier),
+                            text = String.format(Locale.US, "%.2fx", settings.lineHeightMultiplier),
                             color = accentColor,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold
@@ -979,7 +967,6 @@ fun NovelReaderScreen(
                     )
                 }
 
-                // Page margins
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1006,7 +993,6 @@ fun NovelReaderScreen(
                     )
                 }
 
-                // Keep screen on
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1025,6 +1011,93 @@ fun NovelReaderScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NovelProgressRail(
+    listState: LazyListState,
+    textColor: Color,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val progressState = remember(listState) {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total <= 1) 0f
+            else (listState.firstVisibleItemIndex.toFloat() / (total - 1).toFloat()).coerceIn(0f, 1f)
+        }
+    }
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            drawLine(
+                color = textColor.copy(alpha = 0.16f),
+                start = Offset(cx, 8f),
+                end = Offset(cx, size.height - 8f),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            val dotY = 8f + (size.height - 16f) * progressState.value
+            drawCircle(
+                color = accentColor,
+                radius = 5.5.dp.toPx(),
+                center = Offset(cx, dotY)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NovelProgressSliderRow(
+    listState: LazyListState,
+    accentColor: Color,
+    textColor: Color,
+    secondaryText: Color,
+    onOpenToc: () -> Unit,
+    onSeekFraction: (Float) -> Unit
+) {
+    val readProgress by remember(listState) {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total <= 1) 0f
+            else (listState.firstVisibleItemIndex.toFloat() / (total - 1).toFloat()).coerceIn(0f, 1f)
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        IconButton(
+            onClick = onOpenToc,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.List,
+                contentDescription = "Table of Contents",
+                tint = secondaryText,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+        Slider(
+            value = readProgress,
+            onValueChange = onSeekFraction,
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = textColor.copy(alpha = 0.15f)
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "${(readProgress * 100).roundToInt()}%",
+            color = secondaryText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(38.dp),
+            textAlign = TextAlign.End
+        )
     }
 }
 

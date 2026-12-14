@@ -366,13 +366,18 @@ fun buildKestrelMangaPageImageRequest(
     retryNonce: Int = 0
 ): ImageRequest? {
     val cleanUrl = KestrelImageLoading.normalizeImageUrl(url) ?: return null
-    val clampedWidth = targetWidthPx.coerceIn(720, 1440)
+    val clampedWidth = targetWidthPx.coerceIn(720, 1280)
+    // Cap decoded height to 4096px (safe across all Android GPUs' GL_MAX_TEXTURE_SIZE)
+    // so ultra-tall webtoon strips never trigger GPU stalls, black tiles, or OOM crashes.
+    val maxSafeHeight = 4096
     return ImageRequest.Builder(context)
         .data(cleanUrl)
-        .size(Size(clampedWidth, Dimension.Undefined))
+        .size(Size(clampedWidth, maxSafeHeight))
+        .precision(Precision.INEXACT)
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.ENABLED)
         .allowHardware(true)
+        .allowRgb565(true)
         .crossfade(false)
         .memoryCacheKey("${cleanUrl}_${clampedWidth}_$retryNonce")
         .apply {

@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -14,11 +15,17 @@ interface RepoDao {
     @Query("SELECT * FROM repositories ORDER BY addedAtEpochMs DESC")
     fun observeAll(): Flow<List<RepoEntity>>
 
+    @Query("SELECT COUNT(*) FROM repositories")
+    fun observeCount(): Flow<Int>
+
     @Query("SELECT * FROM repositories WHERE id = :repoId LIMIT 1")
     suspend fun getById(repoId: String): RepoEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: RepoEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<RepoEntity>)
 
     @Query("DELETE FROM repositories WHERE id = :repoId")
     suspend fun deleteById(repoId: String)
@@ -28,6 +35,9 @@ interface RepoDao {
 interface PluginDao {
     @Query("SELECT * FROM plugins ORDER BY displayName ASC")
     fun observeAll(): Flow<List<PluginEntity>>
+
+    @Query("SELECT * FROM plugins WHERE installState IN ('INSTALLED', 'UPDATE_AVAILABLE')")
+    suspend fun getInstalledOrUpdatable(): List<PluginEntity>
 
     @Query("SELECT * FROM plugins WHERE repoId = :repoId")
     suspend fun getByRepo(repoId: String): List<PluginEntity>
@@ -40,6 +50,13 @@ interface PluginDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<PluginEntity>)
+
+    @Transaction
+    suspend fun upsertAllInTransaction(entities: List<PluginEntity>) {
+        entities.chunked(350).forEach { batch ->
+            upsertAll(batch)
+        }
+    }
 
     @Query("DELETE FROM plugins WHERE repoId = :repoId")
     suspend fun deleteByRepo(repoId: String)

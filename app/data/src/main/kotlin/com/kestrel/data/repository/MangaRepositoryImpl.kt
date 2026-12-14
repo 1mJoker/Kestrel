@@ -45,15 +45,19 @@ import com.kestrel.pluginhost.anymex.AnymeXMangaNovelAdapter
 import com.kestrel.pluginhost.legado.LegadoNovelProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import android.os.Process
 import com.kestrel.data.util.throttleLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -93,23 +97,26 @@ class MangaRepositoryImpl @Inject constructor(
 
     private val seedMutex = Mutex()
     private val loadMutex = Mutex()
+    private val repoScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val summaryCache = ConcurrentHashMap<String, MangaSummary>()
     private val anymeXMangaProviders = ConcurrentHashMap<String, MangaSourceProvider>()
     private val scriptNovelProviders = ConcurrentHashMap<String, MangaSourceProvider>()
     private val failedLoadCooldownUntil = ConcurrentHashMap<String, Long>()
 
-    // PERF: Throttle burst DB emissions and decode 1,500+ extension JSON rows strictly off Main Thread
+    // PERF: Throttle burst DB emissions, decode 2,000+ extension rows ONCE off Main Thread, and share across collectors.
     override val repositories: Flow<List<MangaRepoConfig>> =
         mangaRepoDao.observeAll()
             .throttleLatest(280L)
             .map { list -> list.map { it.toDomain() } }
             .flowOn(ioDispatcher)
+            .shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     override val extensions: Flow<List<MangaExtensionMetadata>> =
         mangaExtensionDao.observeAll()
             .throttleLatest(380L)
             .map { list -> list.map { it.toDomain(json) } }
             .flowOn(ioDispatcher)
+            .shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     override val readerSettings: Flow<MangaReaderSettings> =
         appPreferences.mangaReaderSettings
@@ -121,28 +128,34 @@ class MangaRepositoryImpl @Inject constructor(
         mangaLibraryDao.observeAll()
             .throttleLatest(250L)
             .map { list ->
-            list.map { entity ->
-                val readIds = runCatching {
-                    json.decodeFromString<List<String>>(entity.readChapterIdsJson)
-                }.getOrDefault(emptyList()).toSet()
-                MangaProgressInfo(
-                    mangaId = entity.mangaId,
-                    extensionId = entity.extensionId,
-                    sourceId = entity.sourceId,
-                    sourceName = entity.sourceName,
-                    title = entity.title,
-                    url = entity.url,
-                    coverUrl = entity.coverUrl,
-                    isFavorite = entity.isFavorite,
-                    lastChapterId = entity.lastChapterId,
-                    lastChapterName = entity.lastChapterName,
-                    lastPageRead = entity.lastPageRead,
-                    totalPages = entity.totalPages,
-                    readChapterIds = readIds,
-                    updatedAtEpochMs = entity.updatedAtEpochMs
-                )
+                list.map { entity ->
+                    val readIds = if (entity.readChapterIdsJson.length <= 2) {
+                        emptySet()
+                    } else {
+                        runCatching {
+                            json.decodeFromString<List<String>>(entity.readChapterIdsJson)
+                        }.getOrDefault(emptyList()).toSet()
+                    }
+                    MangaProgressInfo(
+                        mangaId = entity.mangaId,
+                        extensionId = entity.extensionId,
+                        sourceId = entity.sourceId,
+                        sourceName = entity.sourceName,
+                        title = entity.title,
+                        url = entity.url,
+                        coverUrl = entity.coverUrl,
+                        isFavorite = entity.isFavorite,
+                        lastChapterId = entity.lastChapterId,
+                        lastChapterName = entity.lastChapterName,
+                        lastPageRead = entity.lastPageRead,
+                        totalPages = entity.totalPages,
+                        readChapterIds = readIds,
+                        updatedAtEpochMs = entity.updatedAtEpochMs
+                    )
+                }
             }
-        }
+            .flowOn(ioDispatcher)
+            .shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     override suspend fun ensureDefaultMangaRepositoriesSeeded() = withContext(ioDispatcher) {
         seedMutex.withLock {
@@ -274,12 +287,12 @@ class MangaRepositoryImpl @Inject constructor(
                 ext
             }
         }
-        if (isKotatsu && existingEntities.isNotEmpty() && existingEntities.size < merged.size) {
-            mangaExtensionDao.deleteByRepo(parsed.repo.id)
-        }
         val entities = merged.map { it.toEntity(json) }
-        entities.chunked(350).forEach { batch ->
-            mangaExtensionDao.upsertAll(batch)
+        // Single SQLite transaction -> 1 Room invalidation even for 2,000+ extensions (zero UI freeze!)
+        if (isKotatsu && existingEntities.isNotEmpty() && existingEntities.size < merged.size) {
+            mangaExtensionDao.replaceRepoExtensions(parsed.repo.id, entities)
+        } else {
+            mangaExtensionDao.upsertAllInTransaction(entities)
         }
         return parsed.repo
     }
@@ -333,13 +346,12 @@ class MangaRepositoryImpl @Inject constructor(
 
     override suspend fun installExtension(extensionId: String): Result<MangaExtensionMetadata> =
         withContext(ioDispatcher) {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
             val entity = mangaExtensionDao.getById(extensionId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Extension not found"))
             val current = entity.toDomain(json)
-            mangaExtensionDao.upsert(
-                current.copy(installState = MangaExtensionInstallState.INSTALLING, lastError = null)
-                    .toEntity(json)
-            )
+            // PERF: Skip redundant intermediate INSTALLING DB write — ViewModel busyIds already shows
+            // the spinner immediately without triggering a double 2,000-row Room invalidation.
             runCatching {
                 when (current.pluginKind) {
                     MangaPluginKind.LNREADER -> installLnReaderPlugin(current)
@@ -1673,9 +1685,7 @@ class MangaRepositoryImpl @Inject constructor(
 
     private suspend fun ensureInstalledExtensionsLoadedInternal(): Result<MangaCatalogPage>? =
         loadMutex.withLock {
-            val installed = mangaExtensionDao.observeAll().first()
-                .map { it.toDomain(json) }
-                .filter { it.installState == MangaExtensionInstallState.INSTALLED }
+            val installed = mangaExtensionDao.getInstalled().map { it.toDomain(json) }
             val now = System.currentTimeMillis()
             var lastError: Throwable? = null
             for (ext in installed) {

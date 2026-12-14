@@ -76,7 +76,11 @@ internal fun RepoEntity.toDomain(json: Json): RepoConfig = RepoConfig(
     type = RepoType.valueOf(type),
     iconUrl = iconUrl,
     manifestVersion = manifestVersion,
-    pluginListUrls = runCatching { json.decodeFromString<List<String>>(pluginListUrlsJson) }.getOrDefault(emptyList()),
+    pluginListUrls = if (pluginListUrlsJson.length <= 2) {
+        emptyList()
+    } else {
+        runCatching { json.decodeFromString<List<String>>(pluginListUrlsJson) }.getOrDefault(emptyList())
+    },
     addedAtEpochMs = addedAtEpochMs,
     lastCheckedEpochMs = lastCheckedEpochMs,
     isHealthy = isHealthy,
@@ -117,10 +121,18 @@ internal fun PluginEntity.toDomain(json: Json): PluginMetadata = PluginMetadata(
     apiVersion = apiVersion,
     status = status,
     language = language,
-    authors = runCatching { json.decodeFromString<List<String>>(authorsJson) }.getOrDefault(emptyList()),
+    authors = if (authorsJson.length <= 2) {
+        emptyList()
+    } else {
+        runCatching { json.decodeFromString<List<String>>(authorsJson) }.getOrDefault(emptyList())
+    },
     description = description,
     iconUrl = iconUrl,
-    tvTypes = runCatching { json.decodeFromString<List<String>>(tvTypesJson) }.getOrDefault(emptyList()),
+    tvTypes = if (tvTypesJson.length <= 2) {
+        emptyList()
+    } else {
+        runCatching { json.decodeFromString<List<String>>(tvTypesJson) }.getOrDefault(emptyList())
+    },
     fileSizeBytes = fileSizeBytes,
     repositoryUrl = repositoryUrl,
     localFilePath = localFilePath,

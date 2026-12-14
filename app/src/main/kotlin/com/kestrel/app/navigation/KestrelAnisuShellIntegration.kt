@@ -174,7 +174,9 @@ fun KestrelAnisuShellHost(
     onCreateBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
     onClearDetailsCache: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground,
+    searchTabContent: (@Composable (onOpenExtensions: () -> Unit) -> Unit)? = null
 ) {
     // rememberSaveable so the selected tab survives opening a Details page and coming back.
     var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Reader, 3=Schedule, 4=Profile
@@ -271,26 +273,34 @@ fun KestrelAnisuShellHost(
                     isLoading = isCatalogLoading,
                     providerErrors = catalogErrors,
                     onRetryCatalog = onRetryCatalog,
-                    onPlayMedia = onPlayMedia
+                    onPlayMedia = onPlayMedia,
+                    dynamicBackgroundEnabled = dynamicBackgroundEnabled
                 )
-                1 -> AnisuSearchScreen(
-                    uiState = searchUiState,
-                    settings = settings,
-                    onQueryChange = onSearchQueryChange,
-                    onSelectCategory = onSelectSearchCategory,
-                    onSearchSubmit = onSearchSubmit,
-                    onOpenDetails = onOpenDetails,
-                    onToggleProviderFilter = onToggleSearchProviderFilter,
-                    onClearProviderFilters = onClearSearchProviderFilters,
-                    onOpenGenre = onOpenSearchGenre,
-                    onCloseGenre = onCloseSearchGenre,
-                    onClearRecentSearches = onClearRecentSearches,
-                    onRemoveRecentSearch = onRemoveRecentSearch,
-                    onOpenExtensions = {
+                1 -> {
+                    val openExtensionsFromSearch = {
                         settingsInitialRouteName = AuraSettingsRoute.EXTENSIONS_HUB.name
                         showingSettings = true
                     }
-                )
+                    if (searchTabContent != null) {
+                        searchTabContent(openExtensionsFromSearch)
+                    } else {
+                        AnisuSearchScreen(
+                            uiState = searchUiState,
+                            settings = settings,
+                            onQueryChange = onSearchQueryChange,
+                            onSelectCategory = onSelectSearchCategory,
+                            onSearchSubmit = onSearchSubmit,
+                            onOpenDetails = onOpenDetails,
+                            onToggleProviderFilter = onToggleSearchProviderFilter,
+                            onClearProviderFilters = onClearSearchProviderFilters,
+                            onOpenGenre = onOpenSearchGenre,
+                            onCloseGenre = onCloseSearchGenre,
+                            onClearRecentSearches = onClearRecentSearches,
+                            onRemoveRecentSearch = onRemoveRecentSearch,
+                            onOpenExtensions = openExtensionsFromSearch
+                        )
+                    }
+                }
                 2 -> AuraReaderHubScreen(
                     settings = settings,
                     onOpenSources = {

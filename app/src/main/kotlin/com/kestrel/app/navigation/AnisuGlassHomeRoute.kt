@@ -11,21 +11,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.KestrelImageLoading
+import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.AppCustomizeSettings
-import com.kestrel.domain.model.MangaSummary
 import com.kestrel.domain.model.LibraryEntry
+import com.kestrel.domain.model.MangaSummary
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.UiLayoutMode
 import com.kestrel.domain.model.UserProfile
 import com.kestrel.feature.home.HomeViewModel
 import com.kestrel.feature.library.LibraryViewModel
+import com.kestrel.feature.search.AnisuSearchScreen
+import com.kestrel.feature.search.SearchUiState
 import com.kestrel.feature.search.SearchViewModel
 import java.util.Locale
 
 /**
  * Default phone Home route for Aura Glass (`uiLayoutMode == UiLayoutMode.ANISU_GLASS`).
- * Connects Home / Library / Search / AuraShell view models with lazy Schedule loading
- * so cold start remains instant and lag-free.
+ * Connects Home / Library / AuraShell view models while deferring [SearchViewModel]
+ * creation strictly until the user opens the Search tab so cold launch stays instant.
  */
 @Composable
 fun AnisuGlassHomeRoute(
@@ -49,22 +52,16 @@ fun AnisuGlassHomeRoute(
     onCheckForUpdates: () -> Unit,
     onOpenSearchForPick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    anisuViewModel: AnisuShellViewModel = hiltViewModel(),
-    searchViewModel: SearchViewModel = hiltViewModel()
+    anisuViewModel: AnisuShellViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
-    val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val scheduleItems by anisuViewModel.scheduleItems.collectAsStateWithLifecycle()
     val notificationPreferences by anisuViewModel.notificationPreferences.collectAsStateWithLifecycle()
     val notificationHistory by anisuViewModel.notificationHistory.collectAsStateWithLifecycle()
     val updatesOverview by anisuViewModel.updatesOverview.collectAsStateWithLifecycle()
     val isLoadingUpdatesOverview by anisuViewModel.isLoadingUpdatesOverview.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        searchViewModel.configureScope(false, null)
-    }
 
     val heroItems = remember(homeState.rows) {
         val richRow = homeState.rows.firstOrNull { row ->
@@ -86,6 +83,8 @@ fun AnisuGlassHomeRoute(
         libraryState.favorites.filter { it.mediaId !in startedIds }
     }
 
+    val dynamicBgEnabled = customize.dynamicBackground || customize.anisuRedesign.dynamicPosterBackground
+
     KestrelAnisuShellHost(
         settings = customize.anisuRedesign,
         currentUiLayoutMode = UiLayoutMode.ANISU_GLASS,
@@ -94,7 +93,7 @@ fun AnisuGlassHomeRoute(
         catalogRows = homeState.rows,
         isCatalogLoading = homeState.isLoading,
         catalogErrors = homeState.providerErrors,
-        searchUiState = searchState,
+        searchUiState = SearchUiState(),
         scheduleItems = scheduleItems,
         profileName = activeProfile.name,
         activeProfile = activeProfile,
@@ -124,15 +123,15 @@ fun AnisuGlassHomeRoute(
         onClearNotifications = anisuViewModel::clearNotifications,
         onOpenNotificationTarget = onOpenNotificationTarget,
         onEnsureScheduleLoaded = anisuViewModel::ensureScheduleLoaded,
-        onSearchQueryChange = searchViewModel::onPhoneQueryChanged,
-        onSelectSearchCategory = searchViewModel::selectCategory,
-        onSearchSubmit = { overrideQuery -> searchViewModel.submitPhoneSearch(overrideQuery) },
-        onToggleSearchProviderFilter = searchViewModel::toggleProviderFilterSelection,
-        onClearSearchProviderFilters = searchViewModel::clearProviderFilterSelection,
-        onOpenSearchGenre = searchViewModel::openGenre,
-        onCloseSearchGenre = searchViewModel::closeGenre,
-        onClearRecentSearches = searchViewModel::clearRecentSearches,
-        onRemoveRecentSearch = searchViewModel::removeRecentSearch,
+        onSearchQueryChange = {},
+        onSelectSearchCategory = {},
+        onSearchSubmit = {},
+        onToggleSearchProviderFilter = {},
+        onClearSearchProviderFilters = {},
+        onOpenSearchGenre = {},
+        onCloseSearchGenre = {},
+        onClearRecentSearches = {},
+        onRemoveRecentSearch = {},
         onOpenManga = onOpenManga,
         onOpenNovel = onOpenNovel,
         onOpenMangaProvider = onOpenMangaProvider,
@@ -154,6 +153,42 @@ fun AnisuGlassHomeRoute(
             val mb = freed / (1024.0 * 1024.0)
             Toast.makeText(context, String.format(Locale.US, "Cleared %.1f MB of cache", mb), Toast.LENGTH_SHORT).show()
         },
-        modifier = modifier
+        modifier = modifier,
+        dynamicBackgroundEnabled = dynamicBgEnabled,
+        searchTabContent = { onOpenExtensions ->
+            LazyAnisuSearchTab(
+                settings = customize.anisuRedesign,
+                onOpenDetails = onOpenDetails,
+                onOpenExtensions = onOpenExtensions
+            )
+        }
+    )
+}
+
+@Composable
+private fun LazyAnisuSearchTab(
+    settings: AnisuUiRedesignSettings,
+    onOpenDetails: (MediaSummary) -> Unit,
+    onOpenExtensions: () -> Unit,
+    searchViewModel: SearchViewModel = hiltViewModel()
+) {
+    val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        searchViewModel.configureScope(false, null)
+    }
+    AnisuSearchScreen(
+        uiState = searchState,
+        settings = settings,
+        onQueryChange = searchViewModel::onPhoneQueryChanged,
+        onSelectCategory = searchViewModel::selectCategory,
+        onSearchSubmit = { overrideQuery -> searchViewModel.submitPhoneSearch(overrideQuery) },
+        onOpenDetails = onOpenDetails,
+        onToggleProviderFilter = searchViewModel::toggleProviderFilterSelection,
+        onClearProviderFilters = searchViewModel::clearProviderFilterSelection,
+        onOpenGenre = searchViewModel::openGenre,
+        onCloseGenre = searchViewModel::closeGenre,
+        onClearRecentSearches = searchViewModel::clearRecentSearches,
+        onRemoveRecentSearch = searchViewModel::removeRecentSearch,
+        onOpenExtensions = onOpenExtensions
     )
 }

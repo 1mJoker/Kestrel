@@ -67,21 +67,20 @@ class KestrelApplication : HikariApp() {
             Http.init(this@KestrelApplication, client)
             InjektRegistry.ensureInitialized(this@KestrelApplication, client)
 
-            // Wait for cold-start UI & first Home frame to finish before seeding/classloading extensions.
-            delay(1_450L)
+            // Wait for cold-start UI & first Home catalog frames to settle before background repo seeding.
+            // Installed manga/novel extensions are loaded lazily on demand when the user opens Reader.
+            delay(3_200L)
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST) }
             runCatching { extensionRepository.get().ensureDefaultRepositoriesSeeded() }
 
-            delay(650L)
+            delay(1_800L)
             runCatching {
-                val mangaRepo = mangaRepository.get()
-                mangaRepo.ensureDefaultMangaRepositoriesSeeded()
-                mangaRepo.ensureInstalledExtensionsLoaded()
+                mangaRepository.get().ensureDefaultMangaRepositoriesSeeded()
             }
 
-            delay(2_400L)
+            delay(3_000L)
             runCatching { smartNotificationRepository.get().scheduleDailySync() }
-            delay(1_200L)
+            delay(1_500L)
             runCatching { smartNotificationRepository.get().runAutoCheckIfDue() }
         }
     }

@@ -76,14 +76,21 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
+import com.kestrel.core.designsystem.POSTER_REQUEST_HEIGHT
+import com.kestrel.core.designsystem.POSTER_REQUEST_WIDTH
+import com.kestrel.core.designsystem.WithoutPlatformOverscroll
+import com.kestrel.core.designsystem.kestrelPressScale
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
+import com.kestrel.core.designsystem.rememberKestrelFling
+import com.kestrel.core.designsystem.rememberKestrelImageRequest
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.MediaDetails
@@ -118,12 +125,42 @@ fun AnisuHomeScreen(
     isLoading: Boolean = false,
     providerErrors: List<String> = emptyList(),
     onRetryCatalog: () -> Unit = {},
-    onPlayMedia: (MediaSummary) -> Unit = onOpenDetails
+    onPlayMedia: (MediaSummary) -> Unit = onOpenDetails,
+    dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground
 ) {
     var expandedCategoryRow by remember { mutableStateOf<CatalogRow?>(null) }
 
+    val heroSlice = remember(heroItems) { heroItems.take(8) }
+    var activeHeroMedia by remember(heroSlice) { mutableStateOf(heroSlice.firstOrNull()) }
+    var activeHeroPosterUrl by remember(heroSlice) {
+        mutableStateOf(
+            heroSlice.firstOrNull()?.let {
+                it.posterUrl?.takeIf { u -> u.isNotBlank() } ?: it.backdropUrl
+            }
+        )
+    }
+    val activeHeroFallbackUrl = activeHeroMedia?.backdropUrl?.takeIf { it.isNotBlank() }
+        ?: activeHeroMedia?.posterUrl?.takeIf { it.isNotBlank() }
+        ?: heroSlice.firstOrNull()?.backdropUrl
+    val activeHeroHeaders = activeHeroMedia?.posterHeaders ?: heroSlice.firstOrNull()?.posterHeaders.orEmpty()
+    val effectiveDynamicBg = dynamicBackgroundEnabled || settings.dynamicPosterBackground
+    val dynamicBgColor by rememberDynamicPosterColor(
+        imageUrl = activeHeroPosterUrl ?: heroSlice.firstOrNull()?.let { it.posterUrl ?: it.backdropUrl },
+        enabled = effectiveDynamicBg,
+        fallback = Color.Transparent,
+        headers = activeHeroHeaders,
+        fallbackImageUrl = activeHeroFallbackUrl
+    )
+
     Box(modifier = modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(settings = settings)
+        AnisuAmbientCirclesBackground(
+            settings = settings,
+            dynamicTintColor = if (effectiveDynamicBg && dynamicBgColor != Color.Transparent) {
+                dynamicBgColor
+            } else {
+                null
+            }
+        )
 
         if (expandedCategoryRow != null) {
             AnisuCategoryGridScreen(
@@ -160,36 +197,10 @@ fun AnisuHomeScreen(
 
         val accent = settings.colorSwatch.primaryColor()
         val onAccent = settings.colorSwatch.onPrimaryColor()
-        val heroSlice = remember(heroItems) { heroItems.take(8) }
-        var activeHeroPosterUrl by remember { mutableStateOf<String?>(null) }
-        val defaultBg = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
-        val dynamicBgColor by rememberDynamicPosterColor(
-            imageUrl = activeHeroPosterUrl ?: heroSlice.firstOrNull()?.let { it.posterUrl ?: it.backdropUrl },
-            enabled = settings.dynamicPosterBackground,
-            fallback = Color.Transparent
-        )
         val pullRefreshState = rememberPullToRefreshState()
         val posterWidthDp = (122f * settings.posterSizeScale.coerceIn(0.75f, 1.40f)).dp
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // Smooth Dynamic Poster Background synced to the active Hero poster color
-            if (settings.dynamicPosterBackground && dynamicBgColor != Color.Transparent) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to dynamicBgColor.copy(alpha = if (settings.amoledBlack) 0.46f else 0.60f),
-                                    0.42f to dynamicBgColor.copy(alpha = if (settings.amoledBlack) 0.22f else 0.34f),
-                                    0.78f to dynamicBgColor.copy(alpha = if (settings.amoledBlack) 0.10f else 0.16f),
-                                    1.0f to defaultBg
-                                )
-                            )
-                        )
-                )
-            }
-
             PullToRefreshBox(
                 isRefreshing = isLoading && orderedRows.isNotEmpty(),
                 onRefresh = onRetryCatalog,
@@ -208,28 +219,34 @@ fun AnisuHomeScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 120.dp)
-                ) {
-                    item(key = "aura_hero_banner", contentType = "hero") {
-                        AnisuHeroCarouselBanner(
-                            items = heroSlice,
-                            heroDetails = heroDetails,
-                            favoriteIds = favoriteIds,
-                            settings = settings,
-                            dynamicTintColor = dynamicBgColor,
-                            activeProviderName = activeProviderName,
-                            unreadNotificationCount = unreadNotificationCount,
-                            onActiveHeroImageChanged = { url -> activeHeroPosterUrl = url },
-                            onRequestHeroDetails = onRequestHeroDetails,
-                            onOpenDetails = onOpenDetails,
-                            onPlayMedia = onPlayMedia,
-                            onToggleFavorite = onToggleFavorite,
-                            onOpenNotifications = onOpenNotifications,
-                            onOpenProviderPicker = onOpenProviderPicker
-                        )
-                    }
+                WithoutPlatformOverscroll {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 120.dp),
+                        flingBehavior = rememberKestrelFling(1.26f)
+                    ) {
+                        item(key = "aura_hero_banner", contentType = "hero") {
+                            AnisuHeroCarouselBanner(
+                                items = heroSlice,
+                                heroDetails = heroDetails,
+                                favoriteIds = favoriteIds,
+                                settings = settings,
+                                dynamicBackgroundEnabled = effectiveDynamicBg,
+                                dynamicTintColor = dynamicBgColor,
+                                activeProviderName = activeProviderName,
+                                unreadNotificationCount = unreadNotificationCount,
+                                onActiveHeroChanged = { media, url ->
+                                    activeHeroMedia = media
+                                    activeHeroPosterUrl = url
+                                },
+                                onRequestHeroDetails = onRequestHeroDetails,
+                                onOpenDetails = onOpenDetails,
+                                onPlayMedia = onPlayMedia,
+                                onToggleFavorite = onToggleFavorite,
+                                onOpenNotifications = onOpenNotifications,
+                                onOpenProviderPicker = onOpenProviderPicker
+                            )
+                        }
 
             if (orderedRows.isEmpty()) {
                 item(key = "aura_home_empty_state") {
@@ -344,7 +361,8 @@ fun AnisuHomeScreen(
                     )
                 }
             }
-        }
+                    }
+                }
             }
         }
     }
@@ -356,10 +374,11 @@ private fun AnisuHeroCarouselBanner(
     heroDetails: Map<String, MediaDetails>,
     favoriteIds: Set<String>,
     settings: AnisuUiRedesignSettings,
+    dynamicBackgroundEnabled: Boolean,
     dynamicTintColor: Color,
     activeProviderName: String?,
     unreadNotificationCount: Int,
-    onActiveHeroImageChanged: (String?) -> Unit,
+    onActiveHeroChanged: (MediaSummary, String?) -> Unit,
     onRequestHeroDetails: (MediaSummary) -> Unit,
     onOpenDetails: (MediaSummary) -> Unit,
     onPlayMedia: (MediaSummary) -> Unit,
@@ -428,7 +447,9 @@ private fun AnisuHeroCarouselBanner(
         MediaType.MOVIE -> "Movie"
         else -> currentItem.type.name.lowercase(Locale.US).replaceFirstChar { it.uppercase() }
     }
-    val qualityText = currentItem.qualityLabel?.takeIf { it.isNotBlank() } ?: "HD"
+    val qualityText = currentItem.qualityLabel
+        ?.trim()
+        ?.takeIf { it.isNotBlank() && !it.equals("HD", ignoreCase = true) }
     val statusBadgeLabel = when {
         enriched?.showStatus?.contains("air", ignoreCase = true) == true ||
             enriched?.showStatus?.contains("ongoing", ignoreCase = true) == true -> "ONGOING SERIES"
@@ -440,8 +461,8 @@ private fun AnisuHeroCarouselBanner(
         ?: enriched?.posterUrl?.takeIf { it.isNotBlank() }
         ?: enriched?.backdropUrl?.takeIf { it.isNotBlank() }
         ?: currentItem.backdropUrl
-    LaunchedEffect(activePosterForColor) {
-        onActiveHeroImageChanged(activePosterForColor)
+    LaunchedEffect(currentItem.id, activePosterForColor) {
+        onActiveHeroChanged(currentItem, activePosterForColor)
     }
 
     val scaledHeroHeightDp = (565f * settings.heroHeaderScale.coerceIn(0.75f, 1.35f)).dp
@@ -453,6 +474,7 @@ private fun AnisuHeroCarouselBanner(
     ) {
         HorizontalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val media = items[page]
@@ -460,21 +482,28 @@ private fun AnisuHeroCarouselBanner(
             val imageModel = slideDetails?.backdropUrl?.takeIf { it.isNotBlank() }
                 ?: media.backdropUrl?.takeIf { it.isNotBlank() }
                 ?: media.posterUrl
+            val heroRequest = rememberKestrelImageRequest(
+                url = imageModel,
+                headers = media.posterHeaders,
+                width = 1080,
+                height = 1440
+            )
             AsyncImage(
-                model = imageModel,
+                model = heroRequest,
                 contentDescription = media.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Deep atmospheric gradient fade blending into dynamic poster color or AMOLED canvas
+        // Deep atmospheric gradient fade blending smoothly into full-screen dynamic poster background
         val baseCanvas = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
-        val bottomCanvas = if (settings.dynamicPosterBackground && dynamicTintColor != Color.Transparent) {
+        val isDynamic = dynamicBackgroundEnabled && dynamicTintColor != Color.Transparent
+        val bottomCanvas = if (isDynamic) {
             Color(
-                red = (baseCanvas.red * 0.58f + dynamicTintColor.red * 0.42f).coerceIn(0f, 1f),
-                green = (baseCanvas.green * 0.58f + dynamicTintColor.green * 0.42f).coerceIn(0f, 1f),
-                blue = (baseCanvas.blue * 0.58f + dynamicTintColor.blue * 0.42f).coerceIn(0f, 1f),
+                red = (baseCanvas.red * 0.42f + dynamicTintColor.red * 0.58f).coerceIn(0f, 1f),
+                green = (baseCanvas.green * 0.42f + dynamicTintColor.green * 0.58f).coerceIn(0f, 1f),
+                blue = (baseCanvas.blue * 0.42f + dynamicTintColor.blue * 0.58f).coerceIn(0f, 1f),
                 alpha = 1f
             )
         } else {
@@ -486,11 +515,11 @@ private fun AnisuHeroCarouselBanner(
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.44f),
-                            0.22f to Color.Transparent,
-                            0.46f to bottomCanvas.copy(alpha = 0.34f),
-                            0.74f to bottomCanvas.copy(alpha = 0.88f),
-                            1.0f to bottomCanvas
+                            0.0f to Color.Black.copy(alpha = 0.42f),
+                            0.24f to Color.Transparent,
+                            0.50f to bottomCanvas.copy(alpha = if (isDynamic) 0.30f else 0.36f),
+                            0.78f to bottomCanvas.copy(alpha = if (isDynamic) 0.72f else 0.88f),
+                            1.0f to if (isDynamic) bottomCanvas.copy(alpha = 0.88f) else bottomCanvas
                         )
                     )
                 )
@@ -585,7 +614,7 @@ private fun AnisuHeroCarouselBanner(
 
             Spacer(Modifier.height(10.dp))
 
-            // Compact Metadata Line: [HD] Type • Genre1 • Genre2 • Year (• ★ Rating)
+            // Compact Metadata Line: Type • Genre1 • Genre2 • Year (• ★ Rating)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
@@ -593,20 +622,22 @@ private fun AnisuHeroCarouselBanner(
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = qualityText,
-                        color = Color.White,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                if (qualityText != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = qualityText,
+                            color = Color.White,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Spacer(Modifier.width(7.dp))
                 }
-                Spacer(Modifier.width(7.dp))
                 val metaParts = buildList {
                     add(typeLabel)
                     resolvedGenres.forEach { add(it) }
@@ -868,20 +899,23 @@ private fun AnisuHomePosterRow(
             )
         }
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            itemsIndexed(
-                items = row.items,
-                key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" },
-                contentType = { _, _ -> "poster_card" }
-            ) { _, item ->
-                AnisuPosterCard(
-                    item = item,
-                    modifier = Modifier.width(posterWidthDp),
-                    onClick = { onOpenDetails(item) }
-                )
+        WithoutPlatformOverscroll {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                flingBehavior = rememberKestrelFling(1.26f)
+            ) {
+                itemsIndexed(
+                    items = row.items,
+                    key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" },
+                    contentType = { _, _ -> "poster_card" }
+                ) { _, item ->
+                    AnisuPosterCard(
+                        item = item,
+                        modifier = Modifier.width(posterWidthDp),
+                        onClick = { onOpenDetails(item) }
+                    )
+                }
             }
         }
     }
@@ -893,8 +927,21 @@ fun AnisuPosterCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val imageRequest = rememberKestrelImageRequest(
+        url = item.posterUrl,
+        headers = item.posterHeaders,
+        width = POSTER_REQUEST_WIDTH,
+        height = POSTER_REQUEST_HEIGHT
+    )
     Column(
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier
+            .kestrelPressScale(interactionSource = interactionSource, pressedScale = 0.94f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
     ) {
         Box(
             modifier = Modifier
@@ -904,28 +951,31 @@ fun AnisuPosterCard(
                 .background(Color(0xFF181B22))
         ) {
             AsyncImage(
-                model = item.posterUrl,
+                model = imageRequest,
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            val badge = item.qualityLabel?.takeIf { it.isNotBlank() }
-                ?: item.rating?.takeIf { it > 0.0 }?.let { "★ ${String.format(Locale.US, "%.1f", it)}" }
-                ?: "HD"
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(7.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.68f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = badge,
-                    color = if (badge.startsWith("★")) Color(0xFFFACC15) else Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+            // Clean poster art: no "HD" badge; only display a subtle star rating when available
+            val ratingBadge = item.rating
+                ?.takeIf { it > 0.0 }
+                ?.let { "★ ${String.format(Locale.US, "%.1f", it)}" }
+            if (ratingBadge != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = ratingBadge,
+                        color = Color(0xFFFACC15),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -957,23 +1007,30 @@ fun AnisuCategoryGridScreen(
             settings.posterSizeScale <= 0.84f -> 4
             else -> 3
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(gridCols),
-            contentPadding = PaddingValues(
-                top = 96.dp,
-                start = 14.dp,
-                end = 14.dp,
-                bottom = 112.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            gridItemsIndexed(row.items, key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" }) { _, item ->
-                AnisuPosterCard(
-                    item = item,
-                    onClick = { onOpenDetails(item) }
-                )
+        WithoutPlatformOverscroll {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridCols),
+                contentPadding = PaddingValues(
+                    top = 96.dp,
+                    start = 14.dp,
+                    end = 14.dp,
+                    bottom = 112.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                flingBehavior = rememberKestrelFling(1.26f),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                gridItemsIndexed(
+                    row.items,
+                    key = { idx, item -> "${row.providerId}_${row.id}_${item.id}_$idx" },
+                    contentType = { _, _ -> "poster_card" }
+                ) { _, item ->
+                    AnisuPosterCard(
+                        item = item,
+                        onClick = { onOpenDetails(item) }
+                    )
+                }
             }
         }
 

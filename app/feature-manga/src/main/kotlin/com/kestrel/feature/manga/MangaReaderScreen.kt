@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.manga
 
+import android.graphics.BitmapFactory
+import android.graphics.PointF
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,9 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,22 +38,9 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import kotlin.math.min
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import com.kestrel.feature.manga.translate.TranslationOverlayView
-import com.kestrel.feature.manga.translate.TranslateHttp
-import com.kestrel.feature.manga.translate.MangaTranslateSheet
-import com.kestrel.feature.manga.translate.MangaTranslateSettings
-import com.kestrel.feature.manga.translate.MangaTranslateRuntime
-import com.kestrel.feature.manga.translate.MangaTranslatePrefs
-import com.kestrel.feature.manga.translate.LocalGgufRuntime
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.material.icons.outlined.Translate
-import android.graphics.PointF
-import android.graphics.BitmapFactory
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +49,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,33 +69,47 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import com.kestrel.core.designsystem.EmptyStateView
 import com.kestrel.core.designsystem.KestrelColorTokens
 import com.kestrel.core.designsystem.buildKestrelMangaPageImageRequest
+import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelMangaPageImageRequest
-import com.kestrel.core.designsystem.EmptyStateView
-import com.kestrel.core.designsystem.KestrelTheme
-import com.kestrel.core.designsystem.rememberKestrelOriginalImageRequest
 import com.kestrel.domain.model.MangaPage
 import com.kestrel.domain.model.MangaReaderBackground
 import com.kestrel.domain.model.MangaReadingLayout
+import com.kestrel.feature.manga.translate.LocalGgufRuntime
+import com.kestrel.feature.manga.translate.MangaTranslatePrefs
+import com.kestrel.feature.manga.translate.MangaTranslateRuntime
+import com.kestrel.feature.manga.translate.MangaTranslateSettings
+import com.kestrel.feature.manga.translate.MangaTranslateSheet
+import com.kestrel.feature.manga.translate.TranslateHttp
+import com.kestrel.feature.manga.translate.TranslationOverlayView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.min
 
+@OptIn(FlowPreview::class)
 @Composable
 fun MangaReaderScreen(
     onBack: () -> Unit,
@@ -128,9 +135,11 @@ fun MangaReaderScreen(
     }
 
     LaunchedEffect(Unit) {
-        MangaTranslatePrefs.configure(context)
-        MangaTranslateRuntime.configure(context)
-        LocalGgufRuntime.configure(context)
+        withContext(Dispatchers.IO) {
+            MangaTranslatePrefs.configure(context)
+            MangaTranslateRuntime.configure(context)
+            LocalGgufRuntime.configure(context)
+        }
     }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
@@ -138,85 +147,120 @@ fun MangaReaderScreen(
 
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { maxOf(1, state.pages.size) })
+    val smoothFling = rememberKestrelFling(velocityBoost = 1.24f)
 
     LaunchedEffect(settings.autoScroll) {
         autoScrolling = settings.autoScroll
     }
 
+    // Reset scroll cleanly when chapter changes
+    LaunchedEffect(state.currentChapter?.id) {
+        listState.scrollToItem(0)
+        if (pagerState.currentPage != 0) {
+            pagerState.scrollToPage(0)
+        }
+    }
+
     val themeColors = rememberMangaThemeColors()
     val density = LocalDensity.current
     val screenWidthPx = with(density) {
-        LocalConfiguration.current.screenWidthDp.dp.roundToPx().coerceIn(720, 1440)
-    }
-    val aspectRatioCache = remember(state.currentChapter?.id) {
-        mutableStateMapOf<String, Float>()
+        LocalConfiguration.current.screenWidthDp.dp.roundToPx().coerceIn(720, 1280)
     }
 
-    val currentPageIndex by remember(settings.layout) {
-        derivedStateOf {
+    // Non-snapshot ConcurrentHashMap prevents measuring one page's aspect ratio from
+    // invalidating the entire LazyColumn and recomposing sibling pages during scroll!
+    val aspectRatioCache = remember(state.currentChapter?.id) {
+        ConcurrentHashMap<String, Float>()
+    }
+
+    // Debounced Room progress persistence via snapshotFlow -> zero top-level recompositions on scroll!
+    LaunchedEffect(settings.layout, state.pages.size, state.currentChapter?.id) {
+        if (state.pages.isEmpty() || state.currentChapter == null) return@LaunchedEffect
+        snapshotFlow {
             if (settings.layout == MangaReadingLayout.CONTINUOUS) {
                 listState.firstVisibleItemIndex
             } else {
                 pagerState.currentPage
             }
         }
+            .distinctUntilChanged()
+            .debounce(650L)
+            .collectLatest { pageIdx ->
+                viewModel.onPageChanged(pageIdx)
+            }
     }
 
-    LaunchedEffect(currentPageIndex, state.pages.size, state.currentChapter?.id) {
-        if (state.pages.isNotEmpty() && state.currentChapter != null) {
-            viewModel.onPageChanged(currentPageIndex)
-        }
-    }
-
-    // High-speed Coil lookahead prefetcher: pre-decodes next 5 pages into memory & disk cache
-    // so fast webtoon/manga scrolling never stalls or waits on network/decode!
-    LaunchedEffect(currentPageIndex, state.pages, screenWidthPx) {
+    // High-speed Coil lookahead prefetcher driven by snapshotFlow (zero UI recompositions):
+    // pre-decodes next 4 pages into memory & disk cache for silky-smooth webtoon scrolling.
+    LaunchedEffect(settings.layout, state.pages, screenWidthPx) {
         if (state.pages.isEmpty()) return@LaunchedEffect
         val loader = SingletonImageLoader.get(context)
-        val endIdx = minOf(state.pages.lastIndex, currentPageIndex + 5)
-        for (idx in currentPageIndex..endIdx) {
-            val p = state.pages.getOrNull(idx) ?: continue
-            val req = buildKestrelMangaPageImageRequest(
-                context = context,
-                url = p.imageUrl,
-                headers = p.headers,
-                targetWidthPx = screenWidthPx
-            ) ?: continue
-            loader.enqueue(req)
-        }
-    }
-
-    // Background prefetch next 2 pages when translation is active (Hikari streaming pattern)
-    LaunchedEffect(currentPageIndex, state.pages, translateSettings, translateNonce) {
-        if (!translateSettings.enabled || state.pages.isEmpty()) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            for (offset in 1..2) {
-                val nextIdx = currentPageIndex + offset
-                val nextPage = state.pages.getOrNull(nextIdx) ?: continue
-                val cachedFile = TranslateHttp.fetchPageFile(context, nextPage.imageUrl, nextPage.headers)
-                    ?: continue
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(cachedFile.absolutePath, bounds)
-                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                    val pageKey = "${state.currentChapter?.id ?: "ch"}_${nextIdx}_${nextPage.imageUrl}"
-                    MangaTranslateRuntime.translatePage(
-                        pageKey = pageKey,
-                        file = cachedFile,
-                        imgW = bounds.outWidth,
-                        imgH = bounds.outHeight,
-                        st = translateSettings
-                    )
-                }
+        snapshotFlow {
+            if (settings.layout == MangaReadingLayout.CONTINUOUS) {
+                listState.firstVisibleItemIndex
+            } else {
+                pagerState.currentPage
             }
         }
+            .distinctUntilChanged()
+            .collectLatest { currentIdx ->
+                val endIdx = minOf(state.pages.lastIndex, currentIdx + 4)
+                for (idx in currentIdx..endIdx) {
+                    val p = state.pages.getOrNull(idx) ?: continue
+                    val req = buildKestrelMangaPageImageRequest(
+                        context = context,
+                        url = p.imageUrl,
+                        headers = p.headers,
+                        targetWidthPx = screenWidthPx
+                    ) ?: continue
+                    loader.enqueue(req)
+                }
+            }
+    }
+
+    // Debounced background translation prefetch: waits until fast flinging slows down so
+    // scrolling never launches dozens of competing OCR jobs or stalls the UI.
+    LaunchedEffect(settings.layout, state.pages, state.currentChapter?.id, translateSettings, translateNonce) {
+        if (!translateSettings.enabled || state.pages.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            if (settings.layout == MangaReadingLayout.CONTINUOUS) {
+                listState.firstVisibleItemIndex
+            } else {
+                pagerState.currentPage
+            }
+        }
+            .distinctUntilChanged()
+            .debounce(360L)
+            .collectLatest { currentIdx ->
+                withContext(Dispatchers.IO) {
+                    for (offset in 1..2) {
+                        val nextIdx = currentIdx + offset
+                        val nextPage = state.pages.getOrNull(nextIdx) ?: continue
+                        val cachedFile = TranslateHttp.fetchPageFile(context, nextPage.imageUrl, nextPage.headers)
+                            ?: continue
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(cachedFile.absolutePath, bounds)
+                        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                            val pageKey = "${state.currentChapter?.id ?: "ch"}_${nextIdx}_${nextPage.imageUrl}"
+                            MangaTranslateRuntime.translatePage(
+                                pageKey = pageKey,
+                                file = cachedFile,
+                                imgW = bounds.outWidth,
+                                imgH = bounds.outHeight,
+                                st = translateSettings
+                            )
+                        }
+                    }
+                }
+            }
     }
 
     LaunchedEffect(autoScrolling, settings.layout, settings.autoScrollSpeed) {
         val speed = settings.autoScrollSpeed.coerceIn(0.4f, 3.0f)
         while (autoScrolling) {
             if (settings.layout == MangaReadingLayout.CONTINUOUS) {
-                delay(28L)
-                listState.dispatchRawDelta(5f * speed)
+                delay(16L)
+                listState.dispatchRawDelta(3.2f * speed)
             } else {
                 val intervalMs = (2400f / speed).toLong().coerceAtLeast(650L)
                 delay(intervalMs)
@@ -240,29 +284,31 @@ fun MangaReaderScreen(
     val colorFilter = remember(
         settings.grayscale,
         settings.invertColors,
-        settings.enhanceColors,
-        settings.customBrightness,
-        settings.brightnessLevel
+        settings.enhanceColors
     ) {
-        val matrix = ColorMatrix()
-        if (settings.grayscale) {
-            matrix.setToSaturation(0f)
-        } else if (settings.enhanceColors) {
-            matrix.setToSaturation(1.22f)
-        }
-        if (settings.invertColors) {
-            matrix.timesAssign(
-                ColorMatrix(
-                    floatArrayOf(
-                        -1f, 0f, 0f, 0f, 255f,
-                        0f, -1f, 0f, 0f, 255f,
-                        0f, 0f, -1f, 0f, 255f,
-                        0f, 0f, 0f, 1f, 0f
+        if (!settings.grayscale && !settings.invertColors && !settings.enhanceColors) {
+            null
+        } else {
+            val matrix = ColorMatrix()
+            if (settings.grayscale) {
+                matrix.setToSaturation(0f)
+            } else if (settings.enhanceColors) {
+                matrix.setToSaturation(1.22f)
+            }
+            if (settings.invertColors) {
+                matrix.timesAssign(
+                    ColorMatrix(
+                        floatArrayOf(
+                            -1f, 0f, 0f, 0f, 255f,
+                            0f, -1f, 0f, 0f, 255f,
+                            0f, 0f, -1f, 0f, 255f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
                     )
                 )
-            )
+            }
+            ColorFilter.colorMatrix(matrix)
         }
-        ColorFilter.colorMatrix(matrix)
     }
 
     Box(
@@ -276,7 +322,7 @@ fun MangaReaderScreen(
         when {
             state.isLoadingPages -> {
                 CircularProgressIndicator(
-                    color = rememberMangaThemeColors().accent,
+                    color = themeColors.accent,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
@@ -292,6 +338,7 @@ fun MangaReaderScreen(
             settings.layout == MangaReadingLayout.CONTINUOUS -> {
                 LazyColumn(
                     state = listState,
+                    flingBehavior = smoothFling,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -312,8 +359,7 @@ fun MangaReaderScreen(
                             isContinuous = true,
                             fitToWidth = settings.fitToScreenWidth,
                             screenWidthPx = screenWidthPx,
-                            cachedAspectRatio = aspectRatioCache[page.imageUrl],
-                            onAspectRatioMeasured = { ratio -> aspectRatioCache[page.imageUrl] = ratio },
+                            aspectRatioCache = aspectRatioCache,
                             canvasColor = canvasColor,
                             colorFilter = colorFilter,
                             themeColors = themeColors,
@@ -326,6 +372,7 @@ fun MangaReaderScreen(
             else -> {
                 HorizontalPager(
                     state = pagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -342,8 +389,7 @@ fun MangaReaderScreen(
                             isContinuous = false,
                             fitToWidth = settings.fitToScreenWidth,
                             screenWidthPx = screenWidthPx,
-                            cachedAspectRatio = aspectRatioCache[page.imageUrl],
-                            onAspectRatioMeasured = { ratio -> aspectRatioCache[page.imageUrl] = ratio },
+                            aspectRatioCache = aspectRatioCache,
                             canvasColor = canvasColor,
                             colorFilter = colorFilter,
                             themeColors = themeColors,
@@ -355,7 +401,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Top Floating Controls: Back | Chapter Pill | Settings Gear
+        // Top Floating Controls — isolated composable so reading currentPageIndex NEVER recomposes LazyColumn
         AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(),
@@ -365,154 +411,25 @@ fun MangaReaderScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(rememberMangaThemeColors().surfaceLow.copy(alpha = 0.92f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                            .clickable(onClick = onBack),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
-                    }
-
-                    val progressFraction = if (state.pages.isNotEmpty()) {
-                        (currentPageIndex + 1).toFloat() / state.pages.size.toFloat()
-                    } else 0f
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(rememberMangaThemeColors().surfaceLow.copy(alpha = 0.92f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
-                            .clickable { showChaptersSheet = true }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val ringColor = rememberMangaThemeColors().accent
-                        Canvas(modifier = Modifier.size(22.dp)) {
-                            drawArc(
-                                color = Color.White.copy(alpha = 0.18f),
-                                startAngle = -90f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                            drawArc(
-                                color = ringColor,
-                                startAngle = -90f,
-                                sweepAngle = 360f * progressFraction.coerceIn(0f, 1f),
-                                useCenter = false,
-                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = state.currentChapter?.name ?: state.mangaTitle.ifBlank { "Chapter" },
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Chapter ${state.currentChapterIndex + 1} of ${maxOf(1, state.chapters.size)}",
-                                color = rememberMangaThemeColors().textSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 1
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = "Select chapter",
-                            tint = rememberMangaThemeColors().textSecondary
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xEB13161E))
-                            .border(
-                                width = if (translateSettings.enabled) 1.5.dp else 1.dp,
-                                color = if (translateSettings.enabled) themeColors.accent
-                                else Color.White.copy(alpha = 0.16f),
-                                shape = CircleShape
-                            )
-                            .clickable { showTranslateSheet = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Translate,
-                            contentDescription = "Translate manga",
-                            tint = if (translateSettings.enabled) themeColors.accent else Color.White
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (autoScrolling) rememberMangaThemeColors().accent.copy(alpha = 0.22f)
-                                else rememberMangaThemeColors().surfaceLow.copy(alpha = 0.92f)
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (autoScrolling) rememberMangaThemeColors().accent
-                                else Color.White.copy(alpha = 0.12f),
-                                shape = CircleShape
-                            )
-                            .clickable { showSettingsSheet = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Reader settings",
-                            tint = if (autoScrolling) rememberMangaThemeColors().accent else Color.White
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(rememberMangaThemeColors().surfaceLow.copy(alpha = 0.9f))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 5.dp)
-                ) {
-                    val pageIndicatorText = buildString {
-                        append("Page ${minOf(currentPageIndex + 1, maxOf(1, state.pages.size))} of ${maxOf(1, state.pages.size)}")
-                        if (autoScrolling) append("  •  Auto-Scrolling")
-                    }
-                    Text(
-                        text = pageIndicatorText,
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+            MangaReaderTopOverlay(
+                layout = settings.layout,
+                listState = listState,
+                pagerState = pagerState,
+                totalPages = state.pages.size,
+                chapterName = state.currentChapter?.name ?: state.mangaTitle.ifBlank { "Chapter" },
+                chapterIndex = state.currentChapterIndex,
+                totalChapters = state.chapters.size,
+                autoScrolling = autoScrolling,
+                translateEnabled = translateSettings.enabled,
+                themeColors = themeColors,
+                onBack = onBack,
+                onOpenChapters = { showChaptersSheet = true },
+                onOpenTranslate = { showTranslateSheet = true },
+                onOpenSettings = { showSettingsSheet = true }
+            )
         }
 
-        // Bottom Floating Scrubber + Chapter Navigation Capsule
+        // Bottom Floating Scrubber — isolated composable so scrolling never invalidates the page list
         AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(),
@@ -522,53 +439,26 @@ fun MangaReaderScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(rememberMangaThemeColors().surfaceLow.copy(alpha = 0.95f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                IconButton(
-                    onClick = viewModel::previousChapter,
-                    enabled = state.currentChapterIndex > 0
-                ) {
-                    Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous chapter", tint = Color.White)
-                }
-
-                val maxIdx = maxOf(1, state.pages.size - 1)
-                Slider(
-                    value = currentPageIndex.toFloat().coerceIn(0f, maxIdx.toFloat()),
-                    onValueChange = { target ->
-                        val pageIdx = target.toInt().coerceIn(0, maxIdx)
-                        scope.launch {
-                            if (settings.layout == MangaReadingLayout.CONTINUOUS) {
-                                listState.scrollToItem(pageIdx)
-                            } else {
-                                pagerState.scrollToPage(pageIdx)
-                            }
+            MangaReaderBottomOverlay(
+                layout = settings.layout,
+                listState = listState,
+                pagerState = pagerState,
+                totalPages = state.pages.size,
+                canGoPrev = state.currentChapterIndex > 0,
+                canGoNext = state.currentChapterIndex + 1 < state.chapters.size,
+                themeColors = themeColors,
+                onPrevChapter = viewModel::previousChapter,
+                onNextChapter = viewModel::nextChapter,
+                onSeekPage = { pageIdx ->
+                    scope.launch {
+                        if (settings.layout == MangaReadingLayout.CONTINUOUS) {
+                            listState.scrollToItem(pageIdx)
+                        } else {
+                            pagerState.scrollToPage(pageIdx)
                         }
-                    },
-                    valueRange = 0f..maxIdx.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = rememberMangaThemeColors().accent,
-                        activeTrackColor = rememberMangaThemeColors().accent,
-                        inactiveTrackColor = rememberMangaThemeColors().surfaceHigh
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-
-                IconButton(
-                    onClick = viewModel::nextChapter,
-                    enabled = state.currentChapterIndex + 1 < state.chapters.size
-                ) {
-                    Icon(Icons.Outlined.SkipNext, contentDescription = "Next chapter", tint = Color.White)
+                    }
                 }
-            }
+            )
         }
     }
 
@@ -631,6 +521,245 @@ fun MangaReaderScreen(
 }
 
 @Composable
+private fun MangaReaderTopOverlay(
+    layout: MangaReadingLayout,
+    listState: LazyListState,
+    pagerState: PagerState,
+    totalPages: Int,
+    chapterName: String,
+    chapterIndex: Int,
+    totalChapters: Int,
+    autoScrolling: Boolean,
+    translateEnabled: Boolean,
+    themeColors: KestrelColorTokens,
+    onBack: () -> Unit,
+    onOpenChapters: () -> Unit,
+    onOpenTranslate: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val currentPageIndex by remember(layout) {
+        derivedStateOf {
+            if (layout == MangaReadingLayout.CONTINUOUS) {
+                listState.firstVisibleItemIndex
+            } else {
+                pagerState.currentPage
+            }
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(themeColors.surfaceLow.copy(alpha = 0.92f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                    contentDescription = "Back",
+                    tint = Color.White
+                )
+            }
+
+            val progressFraction = if (totalPages > 0) {
+                (currentPageIndex + 1).toFloat() / totalPages.toFloat()
+            } else 0f
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(themeColors.surfaceLow.copy(alpha = 0.92f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                    .clickable(onClick = onOpenChapters)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val ringColor = themeColors.accent
+                Canvas(modifier = Modifier.size(22.dp)) {
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.18f),
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progressFraction.coerceIn(0f, 1f),
+                        useCenter = false,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = chapterName,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Chapter ${chapterIndex + 1} of ${maxOf(1, totalChapters)}",
+                        color = themeColors.textSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = "Select chapter",
+                    tint = themeColors.textSecondary
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xEB13161E))
+                    .border(
+                        width = if (translateEnabled) 1.5.dp else 1.dp,
+                        color = if (translateEnabled) themeColors.accent
+                        else Color.White.copy(alpha = 0.16f),
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = onOpenTranslate),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Translate,
+                    contentDescription = "Translate manga",
+                    tint = if (translateEnabled) themeColors.accent else Color.White
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (autoScrolling) themeColors.accent.copy(alpha = 0.22f)
+                        else themeColors.surfaceLow.copy(alpha = 0.92f)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (autoScrolling) themeColors.accent
+                        else Color.White.copy(alpha = 0.12f),
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Reader settings",
+                    tint = if (autoScrolling) themeColors.accent else Color.White
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(themeColors.surfaceLow.copy(alpha = 0.9f))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 5.dp)
+        ) {
+            val pageIndicatorText = buildString {
+                append("Page ${minOf(currentPageIndex + 1, maxOf(1, totalPages))} of ${maxOf(1, totalPages)}")
+                if (autoScrolling) append("  •  Auto-Scrolling")
+            }
+            Text(
+                text = pageIndicatorText,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun MangaReaderBottomOverlay(
+    layout: MangaReadingLayout,
+    listState: LazyListState,
+    pagerState: PagerState,
+    totalPages: Int,
+    canGoPrev: Boolean,
+    canGoNext: Boolean,
+    themeColors: KestrelColorTokens,
+    onPrevChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onSeekPage: (Int) -> Unit
+) {
+    val currentPageIndex by remember(layout) {
+        derivedStateOf {
+            if (layout == MangaReadingLayout.CONTINUOUS) {
+                listState.firstVisibleItemIndex
+            } else {
+                pagerState.currentPage
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(themeColors.surfaceLow.copy(alpha = 0.95f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        IconButton(
+            onClick = onPrevChapter,
+            enabled = canGoPrev
+        ) {
+            Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous chapter", tint = Color.White)
+        }
+
+        val maxIdx = maxOf(1, totalPages - 1)
+        Slider(
+            value = currentPageIndex.toFloat().coerceIn(0f, maxIdx.toFloat()),
+            onValueChange = { target ->
+                onSeekPage(target.toInt().coerceIn(0, maxIdx))
+            },
+            valueRange = 0f..maxIdx.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = themeColors.accent,
+                activeTrackColor = themeColors.accent,
+                inactiveTrackColor = themeColors.surfaceHigh
+            ),
+            modifier = Modifier.weight(1f)
+        )
+
+        IconButton(
+            onClick = onNextChapter,
+            enabled = canGoNext
+        ) {
+            Icon(Icons.Outlined.SkipNext, contentDescription = "Next chapter", tint = Color.White)
+        }
+    }
+}
+
+@Composable
 private fun MangaReaderPageItem(
     page: MangaPage,
     pageIndex: Int,
@@ -638,10 +767,9 @@ private fun MangaReaderPageItem(
     isContinuous: Boolean,
     fitToWidth: Boolean,
     screenWidthPx: Int,
-    cachedAspectRatio: Float?,
-    onAspectRatioMeasured: (Float) -> Unit,
+    aspectRatioCache: ConcurrentHashMap<String, Float>,
     canvasColor: Color,
-    colorFilter: ColorFilter,
+    colorFilter: ColorFilter?,
     themeColors: KestrelColorTokens,
     translateSettings: MangaTranslateSettings,
     translateNonce: Int
@@ -649,6 +777,10 @@ private fun MangaReaderPageItem(
     val context = LocalContext.current
     var retryNonce by remember(page.imageUrl) { mutableIntStateOf(0) }
     var loadState by remember(page.imageUrl, retryNonce) { mutableIntStateOf(0) } // 0=loading, 1=ok, 2=err
+    // Local per-item aspect ratio state so measuring one page NEVER recomposes any sibling page!
+    var localRatio by remember(page.imageUrl) {
+        mutableFloatStateOf(aspectRatioCache[page.imageUrl] ?: 0.70f)
+    }
 
     val imageRequest = rememberKestrelMangaPageImageRequest(
         url = page.imageUrl,
@@ -671,6 +803,8 @@ private fun MangaReaderPageItem(
             isTranslating = false
             return@LaunchedEffect
         }
+        // Small settle delay prevents firing OCR on pages that fly past during a fast fling
+        delay(120L)
         isTranslating = true
         val outcome = withContext(Dispatchers.IO) {
             val file = TranslateHttp.fetchPageFile(context, page.imageUrl, page.headers)
@@ -695,8 +829,7 @@ private fun MangaReaderPageItem(
         isTranslating = false
     }
 
-    // Lock aspect ratio per page URL so LazyColumn NEVER collapses or jumps while scrolling!
-    val effectiveRatio = (cachedAspectRatio ?: 0.70f).coerceIn(0.12f, 2.5f)
+    val effectiveRatio = localRatio.coerceIn(0.14f, 2.5f)
     val containerModifier = if (isContinuous) {
         Modifier
             .fillMaxWidth()
@@ -720,9 +853,10 @@ private fun MangaReaderPageItem(
                         loadState = 1
                         val sz = st.painter.intrinsicSize
                         if (sz.width > 1f && sz.height > 1f && sz.width.isFinite() && sz.height.isFinite()) {
-                            val ratio = (sz.width / sz.height).coerceIn(0.12f, 2.5f)
-                            if (cachedAspectRatio == null || kotlin.math.abs(cachedAspectRatio - ratio) > 0.015f) {
-                                onAspectRatioMeasured(ratio)
+                            val ratio = (sz.width / sz.height).coerceIn(0.14f, 2.5f)
+                            if (abs(localRatio - ratio) > 0.015f) {
+                                aspectRatioCache[page.imageUrl] = ratio
+                                localRatio = ratio
                             }
                         }
                     }
@@ -785,11 +919,7 @@ private fun MangaReaderPageItem(
         val (imgW, imgH) = pageDims
         if (loadState == 1 && translateSettings.enabled && tl != null && tl.boxes.isNotEmpty() && imgW > 0 && imgH > 0) {
             AndroidView(
-                factory = { ctx ->
-                    TranslationOverlayView(ctx).apply {
-                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.invalidate() }
-                    }
-                },
+                factory = { ctx -> TranslationOverlayView(ctx) },
                 update = { overlay ->
                     val fillWidth = isContinuous && fitToWidth
                     overlay.setContent(

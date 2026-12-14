@@ -470,6 +470,8 @@ object MangaTranslateRuntime {
     /** One page's translation result (see [TLStatus]). */
     data class TLPage(val boxes: List<TLBox>, val status: TLStatus, val note: String)
 
+    private val pageTranslateSem = Semaphore(2)
+
     suspend fun translatePage(
         pageKey: String,
         file: File,
@@ -479,8 +481,6 @@ object MangaTranslateRuntime {
         onStatus: (String) -> Unit = {},
     ): TLPage {
         if (!st.enabled || imgW <= 0 || imgH <= 0) {
-            // Enabled but dimension-less is a caller bug, not a blank page:
-            // say so instead of stamping "No text found" on it.
             if (st.enabled) TranslateLog.log("Manga", "tl-page skip img=" + imgW + "x" + imgH)
             return TLPage(emptyList(), TLStatus.BLANK_PAGE, "")
         }
@@ -494,18 +494,26 @@ object MangaTranslateRuntime {
             TranslateLog.log("Manga", "tl-page no-dir")
             return TLPage(emptyList(), TLStatus.ENGINE_FAILED, "")
         }
-        TranslateLog.log("Manga", "tl-page start img=" + imgW + "x" + imgH + " orig=" + st.orig.name + " target=" + st.target.name + " engine=" + st.engine.name + " file=" + file.exists() + "/" + runCatching { file.length() }.getOrDefault(-1L))
         // v12: contour-eroded speech-bubble path masking, twin-bubble isolation, local GGUF AI models
         val hk = sha1("$pageKey|${st.cacheKeyTag()}|v12")
         val cacheFile = File(d, "$hk.json")
-        readCache(cacheFile)?.let {
-            TranslateLog.log("Manga", "tl-page cache-hit boxes=" + it.size)
-            return TLPage(it, TLStatus.OK, "")
+        val cached = withContext(Dispatchers.IO) { readCache(cacheFile) }
+        if (cached != null) {
+            TranslateLog.log("Manga", "tl-page cache-hit boxes=" + cached.size)
+            return TLPage(cached, TLStatus.OK, "")
         }
-        val def = inflight.getOrPut(hk) { scope.async { runTranslate(pageKey, file, imgW, imgH, st, onStatus) } }
+        val def = inflight.getOrPut(hk) {
+            scope.async(Dispatchers.IO) {
+                pageTranslateSem.withPermit {
+                    runTranslate(pageKey, file, imgW, imgH, st, onStatus)
+                }
+            }
+        }
         return try {
             val result = def.await()
-            if (result.boxes.isNotEmpty()) writeCache(cacheFile, result.boxes)
+            if (result.boxes.isNotEmpty()) {
+                withContext(Dispatchers.IO) { writeCache(cacheFile, result.boxes) }
+            }
             result
         } catch (e: CancellationException) {
             throw e
@@ -2639,14 +2647,8 @@ class TranslationOverlayView @JvmOverloads constructor(
     private data class Stroked(val fill: Fitted, val stroke: Fitted)
     private val fitted = HashMap<Int, Pair<String, Fitted>>()
 
-    private var loopOn = false
-    private val loop = object : Runnable {
-        override fun run() {
-            if (!loopOn || !isAttachedToWindow) return
-            invalidate()
-            postOnAnimation(this)
-        }
-    }
+    private var lastWidth = 0
+    private var lastHeight = 0
 
     init {
         isClickable = false
@@ -2654,29 +2656,40 @@ class TranslationOverlayView @JvmOverloads constructor(
     }
 
     fun setContent(w: Float, h: Float, list: List<TLBox>, loc: (Float, Float) -> PointF?) {
-        imgW = if (w > 0) w else 1f
-        imgH = if (h > 0) h else 1f
-        boxes = list
+        val safeW = if (w > 0f) w else 1f
+        val safeH = if (h > 0f) h else 1f
+        val sameContent = (boxes === list || boxes == list) && imgW == safeW && imgH == safeH
         locator = loc
-        fitted.clear()
-        if (!loopOn && list.isNotEmpty()) {
-            loopOn = true
-            postOnAnimation(loop)
+        if (!sameContent) {
+            imgW = safeW
+            imgH = safeH
+            boxes = list
+            fitted.clear()
+            invalidate()
+        } else if (width != lastWidth || height != lastHeight) {
+            fitted.clear()
+            invalidate()
         }
-        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != lastWidth || h != lastHeight) {
+            lastWidth = w
+            lastHeight = h
+            fitted.clear()
+            if (boxes.isNotEmpty()) invalidate()
+        }
     }
 
     fun clearContent() {
         boxes = emptyList()
         fitted.clear()
-        loopOn = false
-        removeCallbacks(loop)
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
-        loopOn = false
-        removeCallbacks(loop)
+        fitted.clear()
         super.onDetachedFromWindow()
     }
 

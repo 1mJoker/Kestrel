@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -31,55 +33,86 @@ import java.util.concurrent.ConcurrentHashMap
  * Ultra-fast, zero-lag dominant poster color extractor used for Dynamic Poster Backgrounds on
  * Home (follows active Hero poster) and Details (follows opened title poster/backdrop).
  *
- * - Reads directly from Coil's memory/disk cache downsampled to 32x32 (uses ~4 KB RAM, <2 ms!)
- * - Scores saturated vibrant pixels while avoiding pure black/white washed areas
- * - Clamps luminance so dark-mode typography always maintains high contrast & readability
+ * - Normalizes URLs (including protocol-relative `//` URLs) and forwards provider HTTP headers
+ * - Reads directly from Coil's memory/disk cache downsampled to 36x36 (~5 KB RAM, <2 ms)
+ * - Scores saturated vibrant pixels while avoiding washed black/white areas
  * - Caches URL -> Color permanently in an in-memory map for instant zero-recompute switches
  */
 object PosterColorExtractor {
 
     private val cache = ConcurrentHashMap<String, Color>(128)
-    private const val MAX_CACHE_ENTRIES = 160
+    private const val MAX_CACHE_ENTRIES = 180
 
-    fun getCached(url: String?): Color? = url?.let { cache[it] }
+    fun getCached(url: String?): Color? {
+        val clean = KestrelImageLoading.normalizeImageUrl(url) ?: return null
+        return cache[clean]
+    }
 
-    suspend fun extractDominantColor(context: Context, imageUrl: String?): Color? {
-        val url = imageUrl?.trim()?.takeIf { it.startsWith("http", ignoreCase = true) } ?: return null
-        cache[url]?.let { return it }
+    suspend fun extractDominantColor(
+        context: Context,
+        imageUrl: String?,
+        headers: Map<String, String> = emptyMap(),
+        fallbackImageUrl: String? = null
+    ): Color? {
+        val candidates = listOfNotNull(
+            KestrelImageLoading.normalizeImageUrl(imageUrl),
+            KestrelImageLoading.normalizeImageUrl(fallbackImageUrl)
+        ).distinct()
+        if (candidates.isEmpty()) return null
+
+        for (candidate in candidates) {
+            cache[candidate]?.let { return it }
+        }
 
         return withContext(Dispatchers.Default) {
-            runCatching {
-                val loader = SingletonImageLoader.get(context.applicationContext)
-                val req = ImageRequest.Builder(context.applicationContext)
-                    .data(url)
-                    .size(Size(36, 36))
-                    .allowHardware(false)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .build()
-                val res = loader.execute(req) as? SuccessResult ?: return@runCatching null
-                val rawBmp = res.image.toBitmap()
-                val sample = if (rawBmp.width > 36 || rawBmp.height > 36) {
-                    Bitmap.createScaledBitmap(rawBmp, 28, 28, true)
-                } else {
-                    ensureSoftwareArgb(rawBmp)
-                }
-                val color = computeRichDarkTint(sample)
-                if (sample !== rawBmp) sample.recycle()
-                if (color != null) {
+            val loader = SingletonImageLoader.get(context.applicationContext)
+            for (url in candidates) {
+                val extracted = runCatching {
+                    val req = ImageRequest.Builder(context.applicationContext)
+                        .data(url)
+                        .size(Size(36, 36))
+                        .allowHardware(false)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .apply {
+                            if (headers.isNotEmpty()) {
+                                val hb = NetworkHeaders.Builder()
+                                headers.forEach { (k, v) -> hb[k] = v }
+                                httpHeaders(hb.build())
+                            }
+                        }
+                        .build()
+                    val res = loader.execute(req) as? SuccessResult ?: return@runCatching null
+                    val rawBmp = res.image.toBitmap()
+                    val sample = if (rawBmp.width > 36 || rawBmp.height > 36) {
+                        Bitmap.createScaledBitmap(rawBmp, 28, 28, true)
+                    } else {
+                        ensureSoftwareArgb(rawBmp)
+                    }
+                    val color = computeRichDarkTint(sample)
+                    if (sample !== rawBmp) sample.recycle()
+                    color
+                }.getOrNull()
+
+                if (extracted != null) {
                     if (cache.size > MAX_CACHE_ENTRIES) {
                         cache.clear()
                     }
-                    cache[url] = color
+                    cache[url] = extracted
+                    return@withContext extracted
                 }
-                color
-            }.getOrNull()
+            }
+            null
         }
     }
 
     private fun ensureSoftwareArgb(src: Bitmap): Bitmap {
         if (src.config == Bitmap.Config.ARGB_8888 || src.config == Bitmap.Config.RGB_565) return src
-        val out = Bitmap.createBitmap(src.width.coerceAtLeast(1), src.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(
+            src.width.coerceAtLeast(1),
+            src.height.coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        )
         Canvas(out).drawBitmap(src, 0f, 0f, null)
         return out
     }
@@ -120,10 +153,9 @@ object PosterColorExtractor {
             val hue = hsv[0]
             val sat = hsv[1]
             val bri = hsv[2]
-            if (bri < 0.14f || bri > 0.96f) continue
+            if (bri < 0.12f || bri > 0.97f) continue
 
-            // Strongly prefer rich chromatic hues (crimson, teal, cobalt, amber, emerald, etc.)
-            val satWeight = if (sat >= 0.22f) (sat * sat * 3.6 + 0.35) else 0.08
+            val satWeight = if (sat >= 0.20f) (sat * sat * 3.8 + 0.35) else 0.08
             val briWeight = 1.0 - kotlin.math.abs(bri - 0.56f).toDouble()
             val weight = satWeight * briWeight.coerceAtLeast(0.15)
             val bucket = ((hue / 20f).toInt()).coerceIn(0, 17)
@@ -145,7 +177,7 @@ object PosterColorExtractor {
         val finalR: Int
         val finalG: Int
         val finalB: Int
-        if (bestIdx >= 0 && bestScore > 0.25) {
+        if (bestIdx >= 0 && bestScore > 0.20) {
             finalR = (bucketR[bestIdx] / bucketWeight[bestIdx]).toInt().coerceIn(0, 255)
             finalG = (bucketG[bestIdx] / bucketWeight[bestIdx]).toInt().coerceIn(0, 255)
             finalB = (bucketB[bestIdx] / bucketWeight[bestIdx]).toInt().coerceIn(0, 255)
@@ -157,43 +189,57 @@ object PosterColorExtractor {
             return null
         }
 
-        // Normalize to rich, atmospheric dark-cinema tint so white text always reads cleanly
+        // Normalize to rich, luminous atmospheric tint so full-screen dynamic background
+        // shines clearly across both Home & Detail pages while keeping white text crisp.
         AndroidColor.RGBToHSV(finalR, finalG, finalB, hsv)
-        hsv[1] = hsv[1].coerceIn(0.32f, 0.82f)
-        hsv[2] = hsv[2].coerceIn(0.38f, 0.68f)
+        hsv[1] = hsv[1].coerceIn(0.42f, 0.88f)
+        hsv[2] = hsv[2].coerceIn(0.46f, 0.74f)
         return Color(AndroidColor.HSVToColor(hsv))
     }
 }
 
 /**
- * Smoothly animates a dynamic atmospheric background color derived from [imageUrl].
- * Returns [fallback] when [enabled] is false or before the poster sample finishes.
+ * Smoothly animates a dynamic atmospheric background color derived from [imageUrl]
+ * (falling back to [fallbackImageUrl] if needed, forwarding provider [headers]).
  */
 @Composable
 fun rememberDynamicPosterColor(
     imageUrl: String?,
     enabled: Boolean,
-    fallback: Color = Color.Transparent
+    fallback: Color = Color.Transparent,
+    headers: Map<String, String> = emptyMap(),
+    fallbackImageUrl: String? = null
 ): State<Color> {
     val context = LocalContext.current
-    var targetColor by remember(imageUrl, enabled) {
+    var targetColor by remember(imageUrl, fallbackImageUrl, enabled) {
         mutableStateOf(
-            if (enabled) PosterColorExtractor.getCached(imageUrl) ?: fallback else fallback
+            if (enabled) {
+                PosterColorExtractor.getCached(imageUrl)
+                    ?: PosterColorExtractor.getCached(fallbackImageUrl)
+                    ?: fallback
+            } else {
+                fallback
+            }
         )
     }
 
-    LaunchedEffect(imageUrl, enabled) {
-        if (!enabled || imageUrl.isNullOrBlank()) {
+    LaunchedEffect(imageUrl, fallbackImageUrl, headers, enabled) {
+        if (!enabled || (imageUrl.isNullOrBlank() && fallbackImageUrl.isNullOrBlank())) {
             targetColor = fallback
             return@LaunchedEffect
         }
-        val extracted = PosterColorExtractor.extractDominantColor(context, imageUrl)
+        val extracted = PosterColorExtractor.extractDominantColor(
+            context = context,
+            imageUrl = imageUrl,
+            headers = headers,
+            fallbackImageUrl = fallbackImageUrl
+        )
         targetColor = extracted ?: fallback
     }
 
     return animateColorAsState(
         targetValue = targetColor,
-        animationSpec = tween(durationMillis = 520),
+        animationSpec = tween(durationMillis = 480),
         label = "dynamic_poster_bg_color"
     )
 }

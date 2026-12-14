@@ -56,6 +56,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,12 +74,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.KestrelTheme
+import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.kestrelNavClearance
 import com.kestrel.core.designsystem.kestrelSettingsGlass
+import com.kestrel.core.designsystem.rememberKestrelFling
+import com.kestrel.core.designsystem.rememberKestrelImageRequest
 import com.kestrel.domain.model.MangaExtensionInstallState
 import com.kestrel.domain.model.MangaExtensionMetadata
 import com.kestrel.domain.model.MangaPluginKind
 import com.kestrel.domain.model.MangaRepoConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 enum class SourceCatalogScope {
@@ -165,46 +171,66 @@ internal fun NovelsAndMangaInstallsPage(
     var showAddRepoDialog by remember { mutableStateOf(false) }
 
     val q = remember(searchQuery) { searchQuery.trim().lowercase(Locale.US) }
-    val scopedExtensions = remember(state.extensions, scope) {
-        state.extensions.filter { it.matchesScope(scope) }
-    }
-    val extensionsByRepoAll = remember(state.extensions) {
-        state.extensions.groupBy { it.repoId }
-    }
-    val scopedRepos = remember(state.repos, extensionsByRepoAll, scope) {
-        state.repos.filter { repo -> repo.matchesScope(scope, extensionsByRepoAll[repo.id].orEmpty()) }
-    }
-    val installedPlugins = remember(scopedExtensions) {
-        scopedExtensions.filter { it.installState == MangaExtensionInstallState.INSTALLED }
-    }
-    val filteredRepos = remember(scopedRepos, q) {
-        if (q.isEmpty()) scopedRepos
-        else scopedRepos.filter {
-            it.name.lowercase(Locale.US).contains(q) || it.url.lowercase(Locale.US).contains(q)
-        }
-    }
-    val filteredInstalled = remember(installedPlugins, q) {
-        if (q.isEmpty()) installedPlugins
-        else installedPlugins.filter {
-            it.name.lowercase(Locale.US).contains(q) || it.lang.lowercase(Locale.US).contains(q)
-        }
-    }
-    val countByRepo = remember(scopedExtensions) {
-        scopedExtensions.groupingBy { it.repoId }.eachCount()
-    }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            bottom = navClearance + 28.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    val derived by produceState(
+        initialValue = NovelsMangaInstallsDerived(),
+        state.extensions,
+        state.repos,
+        scope,
+        q
     ) {
+        value = withContext(Dispatchers.Default) {
+            val scopedExtensions = state.extensions.filter { it.matchesScope(scope) }
+            val extensionsByRepoAll = state.extensions.groupBy { it.repoId }
+            val scopedRepos = state.repos.filter { repo ->
+                repo.matchesScope(scope, extensionsByRepoAll[repo.id].orEmpty())
+            }
+            val installedPlugins = scopedExtensions.filter {
+                it.installState == MangaExtensionInstallState.INSTALLED
+            }
+            val filteredRepos = if (q.isEmpty()) {
+                scopedRepos
+            } else {
+                scopedRepos.filter {
+                    it.name.lowercase(Locale.US).contains(q) || it.url.lowercase(Locale.US).contains(q)
+                }
+            }
+            val filteredInstalled = if (q.isEmpty()) {
+                installedPlugins
+            } else {
+                installedPlugins.filter {
+                    it.name.lowercase(Locale.US).contains(q) || it.lang.lowercase(Locale.US).contains(q)
+                }
+            }
+            val countByRepo = scopedExtensions.groupingBy { it.repoId }.eachCount()
+            NovelsMangaInstallsDerived(
+                scopedRepos = scopedRepos,
+                installedPlugins = installedPlugins,
+                filteredRepos = filteredRepos,
+                filteredInstalled = filteredInstalled,
+                countByRepo = countByRepo
+            )
+        }
+    }
+    val scopedRepos = derived.scopedRepos
+    val installedPlugins = derived.installedPlugins
+    val filteredRepos = derived.filteredRepos
+    val filteredInstalled = derived.filteredInstalled
+    val countByRepo = derived.countByRepo
+
+    WithoutPlatformOverscroll {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = navClearance + 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            flingBehavior = rememberKestrelFling(1.24f)
+        ) {
         // Top Header: Circular Back Orb + "Novels & Manga" + Search Orb + Overflow Menu Orb
         item(key = "nm_header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -583,6 +609,7 @@ internal fun NovelsAndMangaInstallsPage(
                 )
             }
         }
+        }
     }
 
     if (showAddRepoDialog) {
@@ -676,48 +703,63 @@ internal fun NovelsAndMangaDownloadPage(
         activeRepoId?.let { id -> state.repos.firstOrNull { it.id == id } }
     }
 
-    val filteredPlugins = remember(state.extensions, state.searchQuery, selectedFilter, activeRepoId, scope) {
-        val q = state.searchQuery.trim().lowercase(Locale.US)
-        state.extensions.filter { ext ->
-            val scopeOk = ext.matchesScope(scope)
-            val repoOk = activeRepoId == null || ext.repoId == activeRepoId
-            val catOk = when (selectedFilter) {
-                NovelsMangaFilterChip.ALL -> true
-                NovelsMangaFilterChip.MANGA -> !ext.isNovelExtension
-                NovelsMangaFilterChip.NOVELS -> ext.isNovelExtension
-                NovelsMangaFilterChip.ANIYOMI -> ext.pluginKind == MangaPluginKind.ANIYOMI
-                NovelsMangaFilterChip.SUWATTE -> ext.pluginKind == MangaPluginKind.SUWATTE || ext.pluginKind == MangaPluginKind.SUWATTE_NOVEL
-                NovelsMangaFilterChip.PAPERBACK -> ext.pluginKind == MangaPluginKind.PAPERBACK || ext.pluginKind == MangaPluginKind.PAPERBACK_NOVEL
-                NovelsMangaFilterChip.AIDOKU -> ext.pluginKind == MangaPluginKind.AIDOKU
-                NovelsMangaFilterChip.SEANIME -> ext.pluginKind == MangaPluginKind.SEANIME_MANGA
-                NovelsMangaFilterChip.LNREADER -> ext.pluginKind == MangaPluginKind.LNREADER
-                NovelsMangaFilterChip.IREADER -> ext.pluginKind == MangaPluginKind.IREADER
-                NovelsMangaFilterChip.TSUNDOKU -> ext.pluginKind == MangaPluginKind.TSUNDOKU
-                NovelsMangaFilterChip.KOTATSU -> ext.pluginKind == MangaPluginKind.KOTATSU
+    // PERF: Run 2,000+ provider search/filtering off the Main Thread so scrolling & typing never stutter.
+    val filteredPlugins by produceState(
+        initialValue = emptyList<MangaExtensionMetadata>(),
+        state.extensions,
+        state.searchQuery,
+        selectedFilter,
+        activeRepoId,
+        scope
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val q = state.searchQuery.trim().lowercase(Locale.US)
+            state.extensions.filter { ext ->
+                val scopeOk = ext.matchesScope(scope)
+                val repoOk = activeRepoId == null || ext.repoId == activeRepoId
+                val catOk = when (selectedFilter) {
+                    NovelsMangaFilterChip.ALL -> true
+                    NovelsMangaFilterChip.MANGA -> !ext.isNovelExtension
+                    NovelsMangaFilterChip.NOVELS -> ext.isNovelExtension
+                    NovelsMangaFilterChip.ANIYOMI -> ext.pluginKind == MangaPluginKind.ANIYOMI
+                    NovelsMangaFilterChip.SUWATTE -> ext.pluginKind == MangaPluginKind.SUWATTE || ext.pluginKind == MangaPluginKind.SUWATTE_NOVEL
+                    NovelsMangaFilterChip.PAPERBACK -> ext.pluginKind == MangaPluginKind.PAPERBACK || ext.pluginKind == MangaPluginKind.PAPERBACK_NOVEL
+                    NovelsMangaFilterChip.AIDOKU -> ext.pluginKind == MangaPluginKind.AIDOKU
+                    NovelsMangaFilterChip.SEANIME -> ext.pluginKind == MangaPluginKind.SEANIME_MANGA
+                    NovelsMangaFilterChip.LNREADER -> ext.pluginKind == MangaPluginKind.LNREADER
+                    NovelsMangaFilterChip.IREADER -> ext.pluginKind == MangaPluginKind.IREADER
+                    NovelsMangaFilterChip.TSUNDOKU -> ext.pluginKind == MangaPluginKind.TSUNDOKU
+                    NovelsMangaFilterChip.KOTATSU -> ext.pluginKind == MangaPluginKind.KOTATSU
+                }
+                val qOk = q.isEmpty() ||
+                    ext.name.lowercase(Locale.US).contains(q) ||
+                    ext.lang.lowercase(Locale.US).contains(q) ||
+                    ext.packageName.lowercase(Locale.US).contains(q) ||
+                    ext.sources.any { it.baseUrl.lowercase(Locale.US).contains(q) }
+                scopeOk && repoOk && catOk && qOk
             }
-            val qOk = q.isEmpty() ||
-                ext.name.lowercase(Locale.US).contains(q) ||
-                ext.lang.lowercase(Locale.US).contains(q) ||
-                ext.packageName.lowercase(Locale.US).contains(q) ||
-                ext.sources.any { it.baseUrl.lowercase(Locale.US).contains(q) }
-            scopeOk && repoOk && catOk && qOk
         }
     }
 
-    val visiblePlugins = remember(filteredPlugins, visibleLimit) {
-        if (filteredPlugins.size <= visibleLimit) filteredPlugins else filteredPlugins.take(visibleLimit)
-    }
-    val groupedVisiblePlugins = remember(visiblePlugins, repoNameById) {
-        visiblePlugins.groupBy { ext ->
-            val appName = ext.pluginKind.appGroupName
-            val repoName = repoNameById[ext.repoId].orEmpty().ifBlank { ext.pluginKind.badge }
-            appName to repoName
-        }.entries.sortedWith(
-            compareBy<Map.Entry<Pair<String, String>, List<MangaExtensionMetadata>>>(
-                { it.key.first.lowercase(Locale.US) },
-                { it.key.second.lowercase(Locale.US) }
+    val groupedVisiblePlugins by produceState(
+        initialValue = emptyList<Map.Entry<Pair<String, String>, List<MangaExtensionMetadata>>>(),
+        filteredPlugins,
+        visibleLimit,
+        repoNameById
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val visible = if (filteredPlugins.size <= visibleLimit) filteredPlugins else filteredPlugins.take(visibleLimit)
+            visible.groupBy { ext ->
+                val appName = ext.pluginKind.appGroupName
+                val repoName = repoNameById[ext.repoId].orEmpty().ifBlank { ext.pluginKind.badge }
+                appName to repoName
+            }.entries.sortedWith(
+                compareBy<Map.Entry<Pair<String, String>, List<MangaExtensionMetadata>>>(
+                    { it.key.first.lowercase(Locale.US) },
+                    { it.key.second.lowercase(Locale.US) }
+                )
             )
-        )
+        }
     }
 
     val shouldLoadMore by remember {
@@ -732,19 +774,21 @@ internal fun NovelsAndMangaDownloadPage(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            bottom = navClearance + 28.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    WithoutPlatformOverscroll {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = navClearance + 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            flingBehavior = rememberKestrelFling(1.24f)
+        ) {
         // Header: Circular Back Orb + "Plugin Download" + Clear Repo / Search Orb
         item(key = "nmd_header") {
             Row(
@@ -987,6 +1031,7 @@ internal fun NovelsAndMangaDownloadPage(
                     onUninstall = { onUninstall(ext.id) }
                 )
             }
+        }
         }
     }
 }
@@ -1464,8 +1509,14 @@ private fun PluginMonogramIcon(
         contentAlignment = Alignment.Center
     ) {
         if (!extension.iconUrl.isNullOrBlank()) {
+            val iconReq = rememberKestrelImageRequest(
+                url = extension.iconUrl,
+                headers = emptyMap(),
+                width = 96,
+                height = 96
+            )
             AsyncImage(
-                model = extension.iconUrl,
+                model = iconReq,
                 contentDescription = extension.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -1480,3 +1531,11 @@ private fun PluginMonogramIcon(
         }
     }
 }
+
+private data class NovelsMangaInstallsDerived(
+    val scopedRepos: List<MangaRepoConfig> = emptyList(),
+    val installedPlugins: List<MangaExtensionMetadata> = emptyList(),
+    val filteredRepos: List<MangaRepoConfig> = emptyList(),
+    val filteredInstalled: List<MangaExtensionMetadata> = emptyList(),
+    val countByRepo: Map<String, Int> = emptyMap()
+)

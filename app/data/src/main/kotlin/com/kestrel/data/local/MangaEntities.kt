@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import com.kestrel.domain.model.MangaExtensionInstallState
 import com.kestrel.domain.model.MangaExtensionMetadata
 import com.kestrel.domain.model.MangaRepoConfig
@@ -72,6 +73,9 @@ interface MangaRepoDao {
     @Query("SELECT * FROM manga_repositories ORDER BY addedAtEpochMs DESC")
     fun observeAll(): Flow<List<MangaRepoEntity>>
 
+    @Query("SELECT COUNT(*) FROM manga_repositories")
+    fun observeCount(): Flow<Int>
+
     @Query("SELECT * FROM manga_repositories WHERE id = :repoId LIMIT 1")
     suspend fun getById(repoId: String): MangaRepoEntity?
 
@@ -87,6 +91,9 @@ interface MangaExtensionDao {
     @Query("SELECT * FROM manga_extensions ORDER BY name ASC")
     fun observeAll(): Flow<List<MangaExtensionEntity>>
 
+    @Query("SELECT * FROM manga_extensions WHERE installState = 'INSTALLED'")
+    suspend fun getInstalled(): List<MangaExtensionEntity>
+
     @Query("SELECT * FROM manga_extensions WHERE repoId = :repoId")
     suspend fun getByRepo(repoId: String): List<MangaExtensionEntity>
 
@@ -98,6 +105,19 @@ interface MangaExtensionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<MangaExtensionEntity>)
+
+    @Transaction
+    suspend fun upsertAllInTransaction(entities: List<MangaExtensionEntity>) {
+        entities.chunked(350).forEach { batch ->
+            upsertAll(batch)
+        }
+    }
+
+    @Transaction
+    suspend fun replaceRepoExtensions(repoId: String, entities: List<MangaExtensionEntity>) {
+        deleteByRepo(repoId)
+        upsertAllInTransaction(entities)
+    }
 
     @Query("DELETE FROM manga_extensions WHERE repoId = :repoId")
     suspend fun deleteByRepo(repoId: String)
@@ -172,8 +192,12 @@ internal fun MangaExtensionEntity.toDomain(json: Json): MangaExtensionMetadata =
     versionCode = versionCode,
     lang = lang,
     isNsfw = isNsfw,
-    sources = runCatching { json.decodeFromString<List<MangaSourceDescriptor>>(sourcesJson) }
-        .getOrDefault(emptyList()),
+    sources = if (sourcesJson.length <= 2) {
+        emptyList()
+    } else {
+        runCatching { json.decodeFromString<List<MangaSourceDescriptor>>(sourcesJson) }
+            .getOrDefault(emptyList())
+    },
     localApkPath = localApkPath,
     isEnabled = isEnabled,
     installState = runCatching { MangaExtensionInstallState.valueOf(installState) }
