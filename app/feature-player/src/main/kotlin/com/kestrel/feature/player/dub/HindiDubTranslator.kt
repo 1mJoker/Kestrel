@@ -3,12 +3,17 @@ package com.kestrel.feature.player.dub
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.Uri
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,6 +60,7 @@ class HindiDubTranslator(private val context: Context) {
     private var llama: LlamaAndroid? = null
     private var llamaContextId: Int? = null
     private val genBuf = StringBuilder()
+    @Volatile private var stopRequested = false
 
     private fun hasEnoughRamForLocalLlm(): Boolean {
         return runCatching {
@@ -111,38 +117,117 @@ class HindiDubTranslator(private val context: Context) {
     }
 
     fun release() {
-        runCatching {
-            llamaContextId?.let { llama?.releaseContext(it) }
-            llamaContextId = null
-            llama = null
-        }
+        releaseLlm()
         mlTranslators.values.forEach { runCatching { it.close() } }
         mlTranslators.clear()
         clearContext()
     }
 
+    private fun releaseLlm() {
+        runCatching {
+            llamaContextId?.let { llama?.releaseContext(it) }
+        }
+        llamaContextId = null
+        llama = null
+    }
+
     // ---- Primary: Local GGUF Context-Aware LLM (Gemma 3 1B Q4_K_M) ----
 
-    private suspend fun ensureLlmLoaded(): Boolean {
+    private fun ensureLlmLoaded(): Boolean {
         val modelFile = HindiDubModelManager.gemma3GgufFile(context)
         if (!modelFile.isFile) return false
         if (llama != null && llamaContextId != null) return true
-        return runCatching {
-            val instance = LlamaAndroid()
+        releaseLlm()
+        return try {
+            val engine = llama ?: LlamaAndroid(context.contentResolver).also { llama = it }
+            val modelUri = Uri.fromFile(modelFile)
+            val pfd = context.contentResolver.openFileDescriptor(modelUri, "r") ?: return false
+            val fd = pfd.detachFd()
             val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-            val res = instance.initContext(
-                model = modelFile.absolutePath,
-                nCtx = 2048,
-                nThreads = threads,
-                nGpuLayers = 0,
-                useMlock = false,
-                useMmap = true
+            val cfg = mapOf<String, Any>(
+                "model" to modelUri.toString(),
+                "model_fd" to fd,
+                "use_mmap" to true,
+                "use_mlock" to false,
+                "n_ctx" to 2048,
+                "n_batch" to 256,
+                "n_threads" to threads,
+                "n_gpu_layers" to 0,
+                "embedding" to false,
+                "vocab_only" to false
             )
-            val id = res?.get("contextId") as? Int ?: return false
-            llama = instance
+            val res = engine.startEngine(cfg) { tok ->
+                if (tok.isNotEmpty()) {
+                    var shouldStop = false
+                    synchronized(genBuf) {
+                        genBuf.append(tok)
+                        if (!stopRequested) {
+                            val cur = genBuf.toString()
+                            if ("<end_of_turn>" in cur || "<eos>" in cur) {
+                                stopRequested = true
+                                shouldStop = true
+                            }
+                        }
+                    }
+                    if (shouldStop) {
+                        val curId = llamaContextId
+                        if (curId != null) {
+                            CoroutineScope(Dispatchers.IO).launch {
+                                runCatching { engine.stopCompletion(curId) }
+                            }
+                        }
+                    }
+                }
+            } ?: return false
+            val id = (res["contextId"] as? Number)?.toInt() ?: return false
             llamaContextId = id
             true
-        }.getOrDefault(false)
+        } catch (t: Throwable) {
+            releaseLlm()
+            false
+        }
+    }
+
+    /**
+     * Runs one prompt through the local GGUF model and returns the generated text.
+     * Tokens are delivered through the callback registered in [ensureLlmLoaded] into [genBuf].
+     */
+    private suspend fun generateWithLlama(
+        engine: LlamaAndroid,
+        ctxId: Int,
+        prompt: String,
+        maxTokens: Int
+    ): String? {
+        synchronized(genBuf) {
+            genBuf.setLength(0)
+            stopRequested = false
+        }
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        val params = mapOf<String, Any>(
+            "prompt" to prompt,
+            "n_predict" to maxTokens,
+            "n_threads" to threads,
+            "temperature" to 0.25,
+            "top_k" to 40,
+            "top_p" to 0.88,
+            "min_p" to 0.05,
+            "penalty_repeat" to 1.08,
+            "emit_partial_completion" to true,
+            "stop" to listOf("<end_of_turn>", "<eos>")
+        )
+        return try {
+            engine.launchCompletion(ctxId, params)
+            val raw = synchronized(genBuf) { genBuf.toString() }
+            raw.substringBefore("<end_of_turn>")
+                .substringBefore("<eos>")
+                .trim()
+                .takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                runCatching { engine.stopCompletion(ctxId) }
+            }
+            throw e
+        }
     }
 
     private suspend fun translateBatchWithLocalLlm(
@@ -183,17 +268,8 @@ class HindiDubTranslator(private val context: Context) {
         }
 
         return runCatching {
-            genBuf.setLength(0)
-            engine.completion(
-                id = ctxId,
-                prompt = prompt,
-                nPredict = (lines.size * 56).coerceIn(128, 512),
-                temperature = 0.25f,
-                topP = 0.88f,
-                stop = listOf("<end_of_turn>", "<eos>"),
-                onToken = { token -> genBuf.append(token) }
-            )
-            parseNumberedHindiOutput(genBuf.toString(), lines.size)
+            val raw = generateWithLlama(engine, ctxId, prompt, (lines.size * 56).coerceIn(128, 512))
+            if (raw.isNullOrBlank()) null else parseNumberedHindiOutput(raw, lines.size)
         }.getOrNull()
     }
 

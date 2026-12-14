@@ -421,7 +421,7 @@ object HindiDubModelManager {
         }
     }
 
-    private suspend fun updateProgress(
+    private fun updateProgress(
         app: Context,
         packId: DubModelPackId,
         progress: Float,
