@@ -1857,9 +1857,4 @@ private fun repoTextFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = KestrelTheme.colors.accent
 )
 
-private fun copyToClipboard(context: Context, label: String, text: String) {
-    runCatching {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
-    }
-}
+// copyToClipboard(context, label, text) is provided by KestrelNextDesignComponents.kt (same package).
