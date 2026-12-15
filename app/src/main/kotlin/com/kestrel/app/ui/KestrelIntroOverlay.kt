@@ -98,9 +98,9 @@ fun KestrelIntroOverlay(
             }
             launch {
                 val spec = if (motionStyle == EmblemMotionStyle.PULSE_BLOOM) {
-                    spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow)
+                    spring<Float>(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow)
                 } else {
-                    tween(durationMillis = 1280, easing = FastOutSlowInEasing)
+                    tween<Float>(durationMillis = 1280, easing = FastOutSlowInEasing)
                 }
                 masterProgress.animateTo(targetValue = 1f, animationSpec = spec)
             }

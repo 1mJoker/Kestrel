@@ -212,7 +212,7 @@ class MainActivity : com.hikari.app.MainActivity() {
         }
     }
 
-    private fun AppPreferences.markNotificationPermissionPermissionPromptedSafe() {
+    private suspend fun AppPreferences.markNotificationPermissionPermissionPromptedSafe() {
         markNotificationPermissionPrompted()
     }
 
