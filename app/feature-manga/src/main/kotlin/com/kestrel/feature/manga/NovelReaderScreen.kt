@@ -102,6 +102,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -154,12 +155,20 @@ fun NovelReaderScreen(
     var pendingTranslatedParagraphs by remember { mutableStateOf<List<String>?>(null) }
     var isTranslatingChapter by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pendingTranslatedParagraphs, listState.isScrollInProgress, isUserDragging) {
-        val pending = pendingTranslatedParagraphs ?: return@LaunchedEffect
-        if (!listState.isScrollInProgress && !isUserDragging) {
-            translatedParagraphs = pending
-            pendingTranslatedParagraphs = null
-        }
+    // PERF: translated text (partial chunks AND the final result) is swapped into the list only
+    // when scrolling has stopped. Every new chunk restarts this effect, so a burst of chunks is
+    // merged into ONE list update instead of ~25 full re-layouts while the user is reading.
+    // The scroll state is observed through snapshotFlow, not read in composition, so the whole
+    // reader no longer recomposes each time a scroll starts or stops.
+    LaunchedEffect(pendingTranslatedParagraphs) {
+        if (pendingTranslatedParagraphs == null) return@LaunchedEffect
+        do {
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            delay(350L)
+        } while (listState.isScrollInProgress)
+        val latest = pendingTranslatedParagraphs ?: return@LaunchedEffect
+        translatedParagraphs = latest
+        pendingTranslatedParagraphs = null
     }
 
     LaunchedEffect(translateSettings.enabled) {
@@ -176,6 +185,7 @@ fun NovelReaderScreen(
         val rawParas = state.chapterContent?.paragraphs.orEmpty()
         if (!translateSettings.enabled || rawParas.isEmpty()) {
             translatedParagraphs = null
+            pendingTranslatedParagraphs = null
             isTranslatingChapter = false
             return@LaunchedEffect
         }
@@ -193,15 +203,11 @@ fun NovelReaderScreen(
             paras = rawParas,
             st = translateSettings,
             onPartialResult = { partial ->
-                if (listState.isScrollInProgress || isUserDragging) {
-                    pendingTranslatedParagraphs = partial
-                } else {
-                    translatedParagraphs = partial
-                }
+                pendingTranslatedParagraphs = partial
             }
         )
         if (finalResult != null) {
-            translatedParagraphs = finalResult
+            pendingTranslatedParagraphs = finalResult
         }
         isTranslatingChapter = false
     }

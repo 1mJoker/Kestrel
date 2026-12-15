@@ -52,6 +52,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -409,7 +411,9 @@ object MangaTranslateRuntime {
     private val ocrDispatcher = Executors.newSingleThreadExecutor { task ->
         Thread(
             {
-                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                // nice 8: below the UI / RenderThread, but NOT the background cgroup (nice >= 10),
+                // which pins the thread to the little cores and made one page take many seconds.
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND - 2) }
                 task.run()
             },
             "kestrel-manga-ocr"
@@ -419,7 +423,12 @@ object MangaTranslateRuntime {
         }
     }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val inflight = ConcurrentHashMap<String, Deferred<TLPage>>()
+    /** A running page translation plus how many callers are still waiting for it. */
+    private class InflightPage(val job: Deferred<TLPage>) {
+        val waiters = java.util.concurrent.atomic.AtomicInteger(0)
+    }
+
+    private val inflight = ConcurrentHashMap<String, InflightPage>()
     private val memCache = object : LruCache<String, TLPage>(96) {}
     private val _modelRev = MutableStateFlow(0L)
     fun modelRev(): StateFlow<Long> = _modelRev.asStateFlow()
@@ -499,7 +508,8 @@ object MangaTranslateRuntime {
     /** One page's translation result (see [TLStatus]). */
     data class TLPage(val boxes: List<TLBox>, val status: TLStatus, val note: String)
 
-    private val pageTranslateSem = Semaphore(2)
+    // One page at a time: OCR is CPU heavy, two in parallel starved the UI thread.
+    private val pageTranslateSem = Semaphore(1)
 
     suspend fun translatePage(
         pageKey: String,
@@ -536,13 +546,18 @@ object MangaTranslateRuntime {
             TranslateLog.log("Manga", "tl-page cache-hit boxes=" + cached.size)
             return page
         }
-        val def = inflight.getOrPut(hk) {
-            scope.async(Dispatchers.IO) {
-                pageTranslateSem.withPermit {
-                    runTranslate(pageKey, file, imgW, imgH, st, onStatus)
+        val entry = inflight.getOrPut(hk) {
+            InflightPage(
+                scope.async(Dispatchers.IO) {
+                    pageTranslateSem.withPermit {
+                        runTranslate(pageKey, file, imgW, imgH, st, onStatus)
+                    }
                 }
-            }
+            )
         }
+        entry.waiters.incrementAndGet()
+        val def = entry.job
+        var callerCancelled = false
         return try {
             val result = def.await()
             if (result.status == TLStatus.OK || result.status == TLStatus.BLANK_PAGE) {
@@ -553,12 +568,22 @@ object MangaTranslateRuntime {
             }
             result
         } catch (e: CancellationException) {
-            throw e
+            if (currentCoroutineContext().isActive) {
+                // Only the shared job was cancelled (everyone had left); this caller is still alive.
+                TLPage(emptyList(), TLStatus.OCR_PENDING, "")
+            } else {
+                callerCancelled = true
+                throw e
+            }
         } catch (e: Exception) {
             TranslateLog.log("Manga", "tl-page error=" + e.javaClass.simpleName)
             TLPage(emptyList(), TLStatus.ENGINE_FAILED, "")
         } finally {
-            if (def.isCompleted) inflight.remove(hk, def)
+            val left = entry.waiters.decrementAndGet()
+            // PERF: the page scrolled away and nobody waits for it any more -> stop the OCR /
+            // translate work now instead of burning CPU on a page that is no longer on screen.
+            if (callerCancelled && left <= 0 && !def.isCompleted) def.cancel()
+            if (def.isCompleted) inflight.remove(hk, entry)
         }
     }
 

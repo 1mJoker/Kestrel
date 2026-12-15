@@ -109,6 +109,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -226,7 +227,7 @@ fun MangaReaderScreen(
             }
     }
 
-    // High-speed Coil 3 lookahead prefetcher: pre-decodes next 6 pages into memory & disk cache
+    // Coil 3 lookahead prefetcher: pre-decodes the next 3 pages into memory & disk cache
     LaunchedEffect(settings.layout, state.pages, screenWidthPx) {
         if (state.pages.isEmpty()) return@LaunchedEffect
         val loader = SingletonImageLoader.get(context)
@@ -238,8 +239,11 @@ fun MangaReaderScreen(
             }
         }
             .distinctUntilChanged()
+            // PERF: wait until the finger/fling settles a little so a fast scroll never queues a
+            // burst of decodes, and only look 3 pages ahead (pages are screen-width decoded now).
+            .debounce(140L)
             .collectLatest { currentIdx ->
-                val endIdx = minOf(state.pages.lastIndex, currentIdx + 6)
+                val endIdx = minOf(state.pages.lastIndex, currentIdx + 3)
                 for (idx in currentIdx..endIdx) {
                     val p = state.pages.getOrNull(idx) ?: continue
                     val req = buildKestrelMangaPageImageRequest(
@@ -265,7 +269,7 @@ fun MangaReaderScreen(
             idx to isScrollingState.value
         }
             .distinctUntilChanged()
-            .debounce(420L)
+            .debounce(900L)
             .collectLatest { (currentIdx, scrolling) ->
                 if (scrolling) return@collectLatest
                 withContext(Dispatchers.IO) {
@@ -452,7 +456,7 @@ fun MangaReaderScreen(
             else -> {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 2,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(zoomModifier)
@@ -870,14 +874,16 @@ private fun MangaReaderPageItem(
     var pendingRatio by remember(page.imageUrl) { mutableStateOf<Float?>(null) }
 
     // Scroll-settled aspect ratio commit: prevents LazyColumn anchor freezes/jumps mid-fling!
-    LaunchedEffect(pendingRatio, isScrollingState.value) {
+    // PERF: the scroll state is observed through snapshotFlow INSIDE the effect. Reading
+    // isScrollingState.value in composition made every visible page recompose (and restart its
+    // effects) each time a scroll started or stopped.
+    LaunchedEffect(pendingRatio) {
         val target = pendingRatio ?: return@LaunchedEffect
-        if (!isScrollingState.value) {
-            if (abs(localRatio - target) > 0.015f) {
-                localRatio = target
-            }
-            pendingRatio = null
+        snapshotFlow { isScrollingState.value }.first { !it }
+        if (abs(localRatio - target) > 0.015f) {
+            localRatio = target
         }
+        pendingRatio = null
     }
 
     val imageRequest = rememberKestrelMangaPageImageRequest(
@@ -922,12 +928,12 @@ private fun MangaReaderPageItem(
             return@LaunchedEffect
         }
 
-        var settleWaits = 0
-        while (isScrollingState.value && settleWaits < 25) {
-            delay(80L)
-            settleWaits++
-        }
-        delay(90L)
+        // Wait (without polling) until scrolling has really stopped; only then start OCR so the
+        // CPU is free while the user is flinging through pages.
+        do {
+            snapshotFlow { isScrollingState.value }.first { !it }
+            delay(280L)
+        } while (isScrollingState.value)
 
         isTranslating = true
         val outcome = withContext(Dispatchers.IO) {

@@ -21,6 +21,7 @@ import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.request.CachePolicy
 import coil3.size.Dimension
+import coil3.size.Scale
 import coil3.size.Size
 import com.kestrel.core.perf.BackgroundThreadPriority
 import okhttp3.Dispatcher
@@ -71,8 +72,11 @@ object KestrelImageLoading {
                 ThreadFactory { task ->
                     Thread(
                         {
+                            // nice 9 keeps the UI / RenderThread on top, but unlike
+                            // THREAD_PRIORITY_BACKGROUND (nice 10 = background cgroup, tiny cores
+                            // only) page decoding is no longer starved while OCR/scrapers run.
                             runCatching {
-                                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                                Process.setThreadPriority(BackgroundThreadPriority.BACKGROUND_NICE)
                             }
                             BackgroundThreadPriority.protectCurrentThread()
                             task.run()
@@ -367,12 +371,15 @@ fun buildKestrelMangaPageImageRequest(
 ): ImageRequest? {
     val cleanUrl = KestrelImageLoading.normalizeImageUrl(url) ?: return null
     val clampedWidth = targetWidthPx.coerceIn(720, 1280)
-    // Cap decoded height to 4096px (safe across all Android GPUs' GL_MAX_TEXTURE_SIZE)
-    // so ultra-tall webtoon strips never trigger GPU stalls, black tiles, or OOM crashes.
-    val maxSafeHeight = 4096
+    // PERF: decode by WIDTH only (height undefined) with Scale.FIT.
+    // Before: Size(width, 4096) + Scale.FILL (FillWidth) => Coil picked max(wRatio, hRatio) and
+    // INEXACT never upscales, so ordinary 2000x3000 pages were decoded at FULL size (~24 MB each,
+    // 7 prefetched at once) => GC storms + huge texture uploads => 3 second UI freezes.
+    // Now every page is decoded to screen width (~6 MB) and the memory cache holds far more pages.
     return ImageRequest.Builder(context)
         .data(cleanUrl)
-        .size(Size(clampedWidth, maxSafeHeight))
+        .size(Size(clampedWidth, Dimension.Undefined))
+        .scale(Scale.FIT)
         .precision(Precision.INEXACT)
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.ENABLED)
