@@ -88,6 +88,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.request.SuccessResult
 import com.kestrel.core.designsystem.EmptyStateView
 import com.kestrel.core.designsystem.KestrelColorTokens
 import com.kestrel.core.designsystem.buildKestrelMangaPageImageRequest
@@ -111,6 +112,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -227,10 +230,55 @@ fun MangaReaderScreen(
             }
     }
 
-    // Coil 3 lookahead prefetcher: pre-decodes the next 3 pages into memory & disk cache
+    // Coil 3 lookahead prefetcher + page-geometry learner.
+    // PERF: loads 6 pages ahead / 1 behind (3 at a time, nearest first) and records every page's
+    // real width/height ratio BEFORE the page scrolls into view. Pages therefore get their final
+    // height on first layout and never "jump" (the stuck/jerk the reader showed while scrolling),
+    // and the bitmap is already in the memory cache when the page appears (instant load).
     LaunchedEffect(settings.layout, state.pages, screenWidthPx) {
-        if (state.pages.isEmpty()) return@LaunchedEffect
+        val pages = state.pages
+        if (pages.isEmpty()) return@LaunchedEffect
         val loader = SingletonImageLoader.get(context)
+        val fetchScope = this
+        val gate = Semaphore(3)
+        val requested = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val windowLo = java.util.concurrent.atomic.AtomicInteger(0)
+        val windowHi = java.util.concurrent.atomic.AtomicInteger(0)
+
+        fun prefetch(idx: Int) {
+            if (idx < 0 || idx > pages.lastIndex || !requested.add(idx)) return
+            fetchScope.launch(Dispatchers.IO) {
+                gate.withPermit {
+                    // The reader moved on while this page waited in the queue: skip it.
+                    if (idx < windowLo.get() || idx > windowHi.get()) {
+                        requested.remove(idx)
+                        return@withPermit
+                    }
+                    val p = pages[idx]
+                    val req = buildKestrelMangaPageImageRequest(
+                        context = context,
+                        url = p.imageUrl,
+                        headers = p.headers,
+                        targetWidthPx = screenWidthPx
+                    )
+                    if (req == null) return@withPermit
+                    val result = runCatching { loader.execute(req) }.getOrNull()
+                    if (result is SuccessResult) {
+                        val w = result.image.width
+                        val h = result.image.height
+                        if (w > 1 && h > 1) {
+                            val ratio = (w.toFloat() / h.toFloat()).coerceIn(0.14f, 2.5f)
+                            if (aspectRatioCache.size < 4) chapterSeedRatio.set(ratio)
+                            aspectRatioCache.putIfAbsent(p.imageUrl, ratio)
+                        }
+                    } else {
+                        requested.remove(idx) // failed or cancelled: allow a later retry
+                    }
+                    Unit
+                }
+            }
+        }
+
         snapshotFlow {
             if (settings.layout == MangaReadingLayout.CONTINUOUS) {
                 listState.firstVisibleItemIndex
@@ -239,21 +287,12 @@ fun MangaReaderScreen(
             }
         }
             .distinctUntilChanged()
-            // PERF: wait until the finger/fling settles a little so a fast scroll never queues a
-            // burst of decodes, and only look 3 pages ahead (pages are screen-width decoded now).
-            .debounce(140L)
-            .collectLatest { currentIdx ->
-                val endIdx = minOf(state.pages.lastIndex, currentIdx + 3)
-                for (idx in currentIdx..endIdx) {
-                    val p = state.pages.getOrNull(idx) ?: continue
-                    val req = buildKestrelMangaPageImageRequest(
-                        context = context,
-                        url = p.imageUrl,
-                        headers = p.headers,
-                        targetWidthPx = screenWidthPx
-                    ) ?: continue
-                    loader.enqueue(req)
-                }
+            .debounce(60L)
+            .collect { currentIdx ->
+                windowLo.set(maxOf(0, currentIdx - 1))
+                windowHi.set(minOf(pages.lastIndex, currentIdx + 6))
+                for (idx in currentIdx..windowHi.get()) prefetch(idx)
+                prefetch(currentIdx - 1)
             }
     }
 
