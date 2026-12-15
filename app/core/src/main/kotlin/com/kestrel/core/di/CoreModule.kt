@@ -5,6 +5,7 @@ import android.os.Process
 import com.kestrel.core.network.DisguisedHlsMediaInterceptor
 import com.kestrel.core.network.KestrelCookieJar
 import com.kestrel.core.network.KestrelDohDns
+import com.kestrel.core.network.KestrelNetShieldRuntime
 import com.kestrel.core.perf.BackgroundThreadPriority
 import dagger.Module
 import dagger.Provides
@@ -48,36 +49,25 @@ object CoreModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-        // PERF: the default OkHttp dispatcher allows only 64 calls / 5 per host for EVERY provider,
-        // catalog and addon call together, and runs them at UI-thread priority. Providers now get
-        // a doubled limit (128 / 12) on their own low-priority threads. Posters have a separate
-        // client + dispatcher (see KestrelImageLoading), so they never wait behind providers.
-        .dispatcher(
-            Dispatcher(lowPriorityHttpExecutor()).apply {
-                maxRequests = 128
-                maxRequestsPerHost = 12
-            }
-        )
-        .dns(KestrelDohDns)
-        .cookieJar(KestrelCookieJar)
-        .addInterceptor(DisguisedHlsMediaInterceptor)
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(35, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    fun provideOkHttpClient(): OkHttpClient = KestrelNetShieldRuntime.applyNetShield(
+        OkHttpClient.Builder()
+            .dispatcher(
+                Dispatcher(lowPriorityHttpExecutor()).apply {
+                    maxRequests = 128
+                    maxRequestsPerHost = 12
+                }
+            )
+            .dns(KestrelDohDns)
+            .cookieJar(KestrelCookieJar)
+            .addInterceptor(DisguisedHlsMediaInterceptor)
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+    ).build()
 
-    /**
-     * PERF: provider scraping, JSON / HTML parsing and plugin code all run on this dispatcher.
-     * On Dispatchers.IO those threads run at the SAME priority as the UI thread, so while a
-     * provider was loading its catalog the CPU was shared 50/50 with scrolling and the list
-     * stuttered. These threads run slightly below normal priority (nice 9: still on the big cores
-     * when the CPU is free, but the UI / render thread always wins when it is busy).
-     * Pool size is the same as Dispatchers.IO (64 threads, idle threads are released).
-     */
     @Provides
     @Singleton
     @IoDispatcher
@@ -106,7 +96,6 @@ object CoreModule {
     @DefaultDispatcher
     fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
 
-    /** Same shape as OkHttp's own executor (grows on demand, idle threads die), but low priority. */
     private fun lowPriorityHttpExecutor(): ExecutorService {
         val counter = AtomicInteger(0)
         return ThreadPoolExecutor(

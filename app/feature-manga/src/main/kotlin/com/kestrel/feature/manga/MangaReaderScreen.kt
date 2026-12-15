@@ -10,7 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -142,7 +145,7 @@ fun MangaReaderScreen(
         MangaTranslateRuntime.settings = translateSettings
     }
 
-    // Configure translate cache dir lazily off the main thread ONLY when needed (no eager 5-model OCR warmup)
+    // Configure translate cache dir lazily off the main thread ONLY when needed
     LaunchedEffect(translateSettings.enabled) {
         if (translateSettings.enabled) {
             withContext(Dispatchers.IO) {
@@ -158,8 +161,10 @@ fun MangaReaderScreen(
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { maxOf(1, state.pages.size) })
     val nativeFling = ScrollableDefaults.flingBehavior()
+    val isUserDraggingList by listState.interactionSource.collectIsDraggedAsState()
+    val isUserDraggingPager by pagerState.interactionSource.collectIsDraggedAsState()
 
-    // Track whether the user is actively scrolling/flinging so translation never competes with scroll frames
+    // Track whether the user is actively scrolling/flinging so layout & OCR never stall scroll frames
     val isScrollingState = remember(settings.layout, listState, pagerState) {
         derivedStateOf {
             if (settings.layout == MangaReadingLayout.CONTINUOUS) {
@@ -174,12 +179,17 @@ fun MangaReaderScreen(
         autoScrolling = settings.autoScroll
     }
 
-    // Reset scroll cleanly when chapter changes
+    // Guarded chapter reset: ONLY resets scroll when switching to a genuinely NEW non-blank chapter
+    var lastResetChapterId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.currentChapter?.id) {
-        listState.scrollToItem(0)
-        if (pagerState.currentPage != 0) {
-            pagerState.scrollToPage(0)
+        val cid = state.currentChapter?.id?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (lastResetChapterId != null && lastResetChapterId != cid) {
+            listState.scrollToItem(0)
+            if (pagerState.currentPage != 0) {
+                pagerState.scrollToPage(0)
+            }
         }
+        lastResetChapterId = cid
     }
 
     val themeColors = rememberMangaThemeColors()
@@ -192,7 +202,6 @@ fun MangaReaderScreen(
     val aspectRatioCache = remember(state.currentChapter?.id) {
         ConcurrentHashMap<String, Float>()
     }
-    // Seed unmeasured pages with the chapter's typical aspect ratio so webtoon strips never jump 3x in height
     val chapterSeedRatio = remember(state.currentChapter?.id) {
         AtomicReference(0.70f)
     }
@@ -282,20 +291,29 @@ fun MangaReaderScreen(
             }
     }
 
+    // Finger-aware auto-scroll: pauses cleanly whenever the user is dragging so scroll never locks/fights
     LaunchedEffect(autoScrolling, settings.layout, settings.autoScrollSpeed) {
         val speed = settings.autoScrollSpeed.coerceIn(0.4f, 3.0f)
         while (autoScrolling) {
+            if (isUserDraggingList || isUserDraggingPager) {
+                delay(120L)
+                continue
+            }
             if (settings.layout == MangaReadingLayout.CONTINUOUS) {
                 delay(16L)
-                listState.dispatchRawDelta(3.2f * speed)
+                if (!isUserDraggingList) {
+                    listState.dispatchRawDelta(3.2f * speed)
+                }
             } else {
                 val intervalMs = (2400f / speed).toLong().coerceAtLeast(650L)
                 delay(intervalMs)
-                if (pagerState.currentPage + 1 < state.pages.size) {
-                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                } else {
-                    autoScrolling = false
-                    viewModel.updateReaderSettings { it.copy(autoScroll = false) }
+                if (!isUserDraggingPager) {
+                    if (pagerState.currentPage + 1 < state.pages.size) {
+                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                    } else {
+                        autoScrolling = false
+                        viewModel.updateReaderSettings { it.copy(autoScroll = false) }
+                    }
                 }
             }
         }
@@ -347,13 +365,38 @@ fun MangaReaderScreen(
         Modifier
     }
 
+    // Non-consuming tap observer placed ONLY on the reader content surface (never on top of buttons!)
+    val nonBlockingTapToggle = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            if (down.isConsumed) return@awaitEachGesture
+            val startPos = down.position
+            val startTime = System.currentTimeMillis()
+            var movedTooFar = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (change.isConsumed) {
+                    movedTooFar = true
+                }
+                if ((change.position - startPos).getDistance() > viewConfiguration.touchSlop) {
+                    movedTooFar = true
+                }
+                if (!change.pressed) {
+                    val elapsed = System.currentTimeMillis() - startTime
+                    if (!movedTooFar && !change.isConsumed && elapsed < 350L) {
+                        controlsVisible = !controlsVisible
+                    }
+                    break
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(canvasColor)
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = { controlsVisible = !controlsVisible })
-            }
     ) {
         when {
             state.isLoadingPages -> {
@@ -377,7 +420,8 @@ fun MangaReaderScreen(
                     flingBehavior = nativeFling,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(zoomModifier),
+                        .then(zoomModifier)
+                        .then(nonBlockingTapToggle),
                     verticalArrangement = Arrangement.spacedBy(if (settings.spacedPages) 14.dp else 0.dp)
                 ) {
                     itemsIndexed(
@@ -412,6 +456,7 @@ fun MangaReaderScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(zoomModifier)
+                        .then(nonBlockingTapToggle)
                 ) { pageIdx ->
                     val page = state.pages.getOrNull(pageIdx)
                     if (page != null) {
@@ -437,7 +482,7 @@ fun MangaReaderScreen(
             }
         }
 
-        // Top Floating Controls — isolated composable so reading currentPageIndex NEVER recomposes LazyColumn
+        // Top Floating Controls — completely unblocked, every button responds immediately
         AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(),
@@ -822,6 +867,18 @@ private fun MangaReaderPageItem(
     var localRatio by remember(page.imageUrl) {
         mutableFloatStateOf(aspectRatioCache[page.imageUrl] ?: chapterSeedRatio.get())
     }
+    var pendingRatio by remember(page.imageUrl) { mutableStateOf<Float?>(null) }
+
+    // Scroll-settled aspect ratio commit: prevents LazyColumn anchor freezes/jumps mid-fling!
+    LaunchedEffect(pendingRatio, isScrollingState.value) {
+        val target = pendingRatio ?: return@LaunchedEffect
+        if (!isScrollingState.value) {
+            if (abs(localRatio - target) > 0.015f) {
+                localRatio = target
+            }
+            pendingRatio = null
+        }
+    }
 
     val imageRequest = rememberKestrelMangaPageImageRequest(
         url = page.imageUrl,
@@ -834,7 +891,7 @@ private fun MangaReaderPageItem(
         "${chapterId}_${pageIndex}_${page.imageUrl}"
     }
 
-    // Instant 0ms memory-cache lookup on compose so scrolling back across translated pages is instantaneous!
+    // Instant 0ms memory-cache lookup on compose so scrolling back across translated pages is instantaneous
     var translatedPage by remember(pageKey, translateSettings, translateNonce) {
         mutableStateOf(
             if (translateSettings.enabled) {
@@ -858,7 +915,6 @@ private fun MangaReaderPageItem(
         }
         if (loadState != 1) return@LaunchedEffect
 
-        // Fast-path: already in memory cache
         val memHit = MangaTranslateRuntime.peekCachedPage(pageKey, translateSettings)
         if (memHit != null && pageDims.first > 0 && pageDims.second > 0) {
             translatedPage = memHit
@@ -866,7 +922,6 @@ private fun MangaReaderPageItem(
             return@LaunchedEffect
         }
 
-        // Wait until fast fling settles so scrolling stays 100% locked at 60-120 FPS
         var settleWaits = 0
         while (isScrollingState.value && settleWaits < 25) {
             delay(80L)
@@ -931,9 +986,13 @@ private fun MangaReaderPageItem(
                             if (aspectRatioCache.size < 4) {
                                 chapterSeedRatio.set(ratio)
                             }
+                            aspectRatioCache[page.imageUrl] = ratio
                             if (abs(localRatio - ratio) > 0.015f) {
-                                aspectRatioCache[page.imageUrl] = ratio
-                                localRatio = ratio
+                                if (!isScrollingState.value) {
+                                    localRatio = ratio
+                                } else {
+                                    pendingRatio = ratio
+                                }
                             }
                         }
                     }
@@ -996,7 +1055,6 @@ private fun MangaReaderPageItem(
             }
         }
 
-        // Pure-Compose Zero-Allocation Translation Overlay (NO AndroidView inside LazyColumn!)
         val tl = translatedPage
         val (imgW, imgH) = pageDims
         if (loadState == 1 && translateSettings.enabled && tl != null && tl.boxes.isNotEmpty() && imgW > 0 && imgH > 0) {
@@ -1041,11 +1099,6 @@ private fun MangaReaderPageItem(
     }
 }
 
-/**
- * Pure Compose Canvas renderer for translated speech bubbles.
- * Computes all StaticLayouts & bubble contour Paths ONCE off the main thread on Dispatchers.Default,
- * then paints directly onto nativeCanvas with 0 allocations per frame and 0 AndroidView overhead.
- */
 @Composable
 private fun MangaTranslationCanvasOverlay(
     boxes: List<com.kestrel.feature.manga.translate.TLBox>,

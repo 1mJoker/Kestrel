@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +92,12 @@ import com.kestrel.feature.manga.translate.MangaTranslateRuntime
 import com.kestrel.feature.manga.translate.MangaTranslateSheet
 import com.kestrel.feature.manga.translate.NovelTranslateRuntime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import com.kestrel.core.preferences.rememberReadingStudioConfig
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -128,6 +133,8 @@ fun NovelReaderScreen(
     val listState = rememberLazyListState()
     val smoothFling = ScrollableDefaults.flingBehavior()
     val scope = rememberCoroutineScope()
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    val studioConfig = rememberReadingStudioConfig()
 
     var showOverlay by remember { mutableStateOf(true) }
     var showTocSheet by remember { mutableStateOf(false) }
@@ -144,7 +151,16 @@ fun NovelReaderScreen(
         mutableStateOf(MangaTranslatePrefs.loadForSeries(context, novelSeriesKey))
     }
     var translatedParagraphs by remember { mutableStateOf<List<String>?>(null) }
+    var pendingTranslatedParagraphs by remember { mutableStateOf<List<String>?>(null) }
     var isTranslatingChapter by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingTranslatedParagraphs, listState.isScrollInProgress, isUserDragging) {
+        val pending = pendingTranslatedParagraphs ?: return@LaunchedEffect
+        if (!listState.isScrollInProgress && !isUserDragging) {
+            translatedParagraphs = pending
+            pendingTranslatedParagraphs = null
+        }
+    }
 
     LaunchedEffect(translateSettings.enabled) {
         if (translateSettings.enabled) {
@@ -177,7 +193,11 @@ fun NovelReaderScreen(
             paras = rawParas,
             st = translateSettings,
             onPartialResult = { partial ->
-                translatedParagraphs = partial
+                if (listState.isScrollInProgress || isUserDragging) {
+                    pendingTranslatedParagraphs = partial
+                } else {
+                    translatedParagraphs = partial
+                }
             }
         )
         if (finalResult != null) {
@@ -196,9 +216,29 @@ fun NovelReaderScreen(
         }
     }
 
-    // Reset scroll to top whenever chapter changes
+    // Guarded scroll reset: ONLY resets scroll when switching to a genuinely NEW non-blank chapter
+    var lastResetChapterId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.currentChapter?.id) {
-        listState.scrollToItem(0)
+        val cid = state.currentChapter?.id?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (lastResetChapterId != null && lastResetChapterId != cid) {
+            listState.scrollToItem(0)
+        }
+        lastResetChapterId = cid
+    }
+
+    // Finger-aware Hands-Free Prose Glide from Reading Studio (automatically yields to user scroll)
+    LaunchedEffect(studioConfig.proseHandsFreeGlide, studioConfig.proseGlideSpeed, state.currentChapter?.id) {
+        val speed = studioConfig.proseGlideSpeed.coerceIn(0.4f, 3.0f)
+        while (studioConfig.proseHandsFreeGlide) {
+            if (isUserDragging) {
+                delay(140L)
+                continue
+            }
+            delay(16L)
+            if (!isUserDragging) {
+                listState.dispatchRawDelta(2.4f * speed)
+            }
+        }
     }
 
     // Debounced read progress persistence via snapshotFlow -> ZERO scroll recompositions!
@@ -229,15 +269,37 @@ fun NovelReaderScreen(
     val bodyFontSize = settings.fontSizeSp.sp
     val bodyLineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp
 
+    val nonBlockingTapToggle = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            if (down.isConsumed) return@awaitEachGesture
+            val startPos = down.position
+            val startTime = System.currentTimeMillis()
+            var movedTooFar = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (change.isConsumed) {
+                    movedTooFar = true
+                }
+                if ((change.position - startPos).getDistance() > viewConfiguration.touchSlop) {
+                    movedTooFar = true
+                }
+                if (!change.pressed) {
+                    val elapsed = System.currentTimeMillis() - startTime
+                    if (!movedTooFar && !change.isConsumed && elapsed < 350L) {
+                        showOverlay = !showOverlay
+                    }
+                    break
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { showOverlay = !showOverlay }
-                )
-            }
     ) {
         when {
             state.isLoading -> {
@@ -301,7 +363,8 @@ fun NovelReaderScreen(
                     flingBehavior = smoothFling,
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding(),
+                        .statusBarsPadding()
+                        .then(nonBlockingTapToggle),
                     contentPadding = PaddingValues(
                         start = settings.horizontalPaddingDp.dp,
                         end = (settings.horizontalPaddingDp + 10).dp,

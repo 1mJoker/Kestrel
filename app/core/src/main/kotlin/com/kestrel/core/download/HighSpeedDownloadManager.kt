@@ -1,9 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.core.download
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.kestrel.core.network.KestrelCookieJar
+import com.kestrel.core.preferences.KestrelSystemDeckStore
 import com.kestrel.domain.model.DownloadStatus
 import com.kestrel.domain.model.DownloadTask
 import com.kestrel.domain.model.Episode
@@ -62,21 +75,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * High-speed multi-connection download engine engineered to saturate 30–50+ MB/s links:
- *
- * 1. Direct MP4 / MKV / WebM / TS streams:
- *    - Probes `Accept-Ranges` & total size via `Range: bytes=0-0`.
- *    - Splits eligible files (>= 4 MB) across 12 parallel HTTP Range connections writing to
- *      exact chunk offsets with 256 KB I/O buffers and per-chunk checkpoint persistence for
- *      zero-waste Pause / Resume.
- *    - Falls back cleanly to a 256 KB buffered single-stream downloader with Range resume
- *      when the remote host disables multi-range requests.
- *
- * 2. HLS / M3U8 playlists:
- *    - Automatically resolves master playlists to the matching/highest quality variant.
- *    - Downloads up to 16 media segments concurrently via coroutine semaphore workers.
- *    - Supports AES-128 CBC decryption (`#EXT-X-KEY`) and fMP4 init maps (`#EXT-X-MAP`).
- *    - Merges segments into a single local `.ts`/`.mp4` file for instant offline ExoPlayer playback.
+ * High-speed multi-connection download engine wired live to [KestrelSystemDeckStore.current.transferVault]:
+ * - Vault Storage Folder (default Internal Vault or SAF export mirror)
+ * - Global Parallel Queue Cap (1..8 active jobs, automatic queue promotion)
+ * - Configurable HLS Stream Lanes (1..16 concurrent M3U8 segment workers)
+ * - Configurable File Split Streams (1..12 concurrent HTTP byte-range chunks)
+ * - Rich Completion Alerts with poster artwork via NotificationCompat
  */
 @Singleton
 class HighSpeedDownloadManager @Inject constructor(
@@ -109,13 +113,26 @@ class HighSpeedDownloadManager @Inject constructor(
 
     private val indexFile: File by lazy { File(downloadsDir, "downloads_index.json") }
     private val indexLock = Any()
+    private val queueLock = Any()
     private val activeJobs = ConcurrentHashMap<String, Job>()
 
     private val _downloads = MutableStateFlow<List<DownloadTask>>(emptyList())
     val downloads: StateFlow<List<DownloadTask>> = _downloads.asStateFlow()
 
     init {
+        KestrelSystemDeckStore.initialize(context)
         scope.launch { loadPersistedIndex() }
+    }
+
+    private fun resolveTargetBaseDir(): File {
+        val customUri = KestrelSystemDeckStore.current.transferVault.vaultDirectoryUri.trim()
+        if (customUri.isNotBlank() && !customUri.startsWith("content://")) {
+            val customDir = File(customUri)
+            if ((customDir.exists() || customDir.mkdirs()) && customDir.canWrite()) {
+                return customDir
+            }
+        }
+        return downloadsDir
     }
 
     fun enqueueDownload(
@@ -139,14 +156,13 @@ class HighSpeedDownloadManager @Inject constructor(
             }
         }
 
-        // Prevent duplicate active downloads for the exact same stream URL + title/episode
         val existing = _downloads.value.firstOrNull {
             it.streamUrl == source.url &&
                 it.episodeId == episode?.id &&
                 it.status in setOf(DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED, DownloadStatus.COMPLETED)
         }
         if (existing != null) {
-            if (existing.status == DownloadStatus.QUEUED) startTaskJob(existing.id)
+            if (existing.status == DownloadStatus.QUEUED) dispatchQueuedTasks()
             return existing
         }
 
@@ -160,7 +176,7 @@ class HighSpeedDownloadManager @Inject constructor(
             idSuffix = id.takeLast(5),
             ext = extension
         )
-        val targetPath = File(downloadsDir, safeName).absolutePath
+        val targetPath = File(resolveTargetBaseDir(), safeName).absolutePath
 
         val task = DownloadTask(
             id = id,
@@ -188,10 +204,9 @@ class HighSpeedDownloadManager @Inject constructor(
 
         _downloads.update { listOf(task) + it }
         persistIndexAsync()
-        startTaskJob(task.id)
+        dispatchQueuedTasks()
         return task
     }
-
 
     fun enqueueMusicDownload(
         videoId: String,
@@ -209,11 +224,11 @@ class HighSpeedDownloadManager @Inject constructor(
                 it.status in setOf(DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED, DownloadStatus.COMPLETED)
         }
         if (existing != null) {
-            if (existing.status == DownloadStatus.QUEUED) startTaskJob(existing.id)
+            if (existing.status == DownloadStatus.QUEUED) dispatchQueuedTasks()
             return existing
         }
 
-        val musicDir = File(downloadsDir, "Music").apply { mkdirs() }
+        val musicDir = File(resolveTargetBaseDir(), "Music").apply { mkdirs() }
         val ext = when {
             mimeType?.contains("webm", ignoreCase = true) == true ||
                 streamUrl.contains("mime=audio%2Fwebm", ignoreCase = true) ||
@@ -236,7 +251,7 @@ class HighSpeedDownloadManager @Inject constructor(
             id = id,
             mediaId = videoId,
             providerId = MUSIC_PROVIDER_ID,
-            providerName = "Kizaku Music",
+            providerName = "Kestrel Music",
             title = title,
             mediaType = MediaType.OTHER,
             episodeId = videoId,
@@ -256,7 +271,7 @@ class HighSpeedDownloadManager @Inject constructor(
 
         _downloads.update { listOf(task) + it }
         persistIndexAsync()
-        startTaskJob(task.id)
+        dispatchQueuedTasks()
         return task
     }
 
@@ -286,6 +301,7 @@ class HighSpeedDownloadManager @Inject constructor(
             } else it
         }
         persistIndexAsync()
+        dispatchQueuedTasks()
     }
 
     fun resumeDownload(taskId: String) {
@@ -299,7 +315,7 @@ class HighSpeedDownloadManager @Inject constructor(
             )
         }
         persistIndexAsync()
-        startTaskJob(taskId)
+        dispatchQueuedTasks()
     }
 
     fun retryDownload(taskId: String) {
@@ -317,16 +333,13 @@ class HighSpeedDownloadManager @Inject constructor(
         }
         _downloads.update { list -> list.filterNot { it.id == taskId } }
         persistIndexAsync()
+        dispatchQueuedTasks()
     }
 
     fun deleteDownload(taskId: String) {
         cancelDownload(taskId)
     }
 
-    /**
-     * Constructs an offline [PlaybackSession] backed by the downloaded local `file://` URI
-     * so Kizaku's ExoPlayer plays it immediately with zero network usage.
-     */
     fun buildOfflinePlaybackSession(task: DownloadTask): PlaybackSession? {
         if (task.status != DownloadStatus.COMPLETED) return null
         val file = File(task.localFilePath)
@@ -380,6 +393,25 @@ class HighSpeedDownloadManager @Inject constructor(
         )
     }
 
+    /**
+     * Promotes waiting QUEUED tasks up to the user-configured [TransferVaultConfig.parallelQueueCap].
+     */
+    private fun dispatchQueuedTasks() {
+        synchronized(queueLock) {
+            val maxActive = KestrelSystemDeckStore.current.transferVault.parallelQueueCap.coerceIn(1, 8)
+            val runningCount = activeJobs.values.count { it.isActive }
+            val freeSlots = (maxActive - runningCount).coerceAtLeast(0)
+            if (freeSlots == 0) return
+
+            val candidates = _downloads.value
+                .filter { it.status == DownloadStatus.QUEUED && activeJobs[it.id]?.isActive != true }
+                .sortedBy { it.createdAtEpochMs }
+                .take(freeSlots)
+
+            candidates.forEach { startTaskJob(it.id) }
+        }
+    }
+
     private fun startTaskJob(taskId: String) {
         if (activeJobs[taskId]?.isActive == true) return
         val job = scope.launch {
@@ -405,7 +437,8 @@ class HighSpeedDownloadManager @Inject constructor(
             } catch (_: CancellationException) {
                 // Pause or cancel requested — status already updated by caller
             } catch (t: Throwable) {
-                val msg = t.message?.take(140)?.ifBlank { null } ?: "Download failed. Tap retry or pick another server."
+                val msg = t.message?.take(140)?.ifBlank { null }
+                    ?: "Download failed. Tap retry or pick another server."
                 updateTask(taskId) {
                     if (it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.CANCELLED) it
                     else it.copy(
@@ -418,6 +451,7 @@ class HighSpeedDownloadManager @Inject constructor(
                 persistIndex()
             } finally {
                 activeJobs.remove(taskId)
+                dispatchQueuedTasks()
             }
         }
         activeJobs[taskId] = job
@@ -436,14 +470,16 @@ class HighSpeedDownloadManager @Inject constructor(
         val partFile = File("${task.localFilePath}.part")
         val metaFile = File("${task.localFilePath}.chunks.json")
 
-        val canMultiThread = probe.supportsRanges && probe.totalBytes >= MIN_MULTITHREAD_BYTES
+        val configuredChunks = KestrelSystemDeckStore.current.transferVault.fileSplitStreams.coerceIn(1, DIRECT_MAX_CONNECTIONS)
+        val canMultiThread = configuredChunks > 1 && probe.supportsRanges && probe.totalBytes >= MIN_MULTITHREAD_BYTES
         if (canMultiThread) {
             downloadMultiConnectionRange(
                 task = task,
                 totalBytes = probe.totalBytes,
                 partFile = partFile,
                 metaFile = metaFile,
-                finalFile = finalFile
+                finalFile = finalFile,
+                configuredChunks = configuredChunks
             )
         } else {
             downloadSingleConnectionResumable(
@@ -456,20 +492,27 @@ class HighSpeedDownloadManager @Inject constructor(
         }
     }
 
+    @Serializable
+    private data class ChunkState(val start: Long, val end: Long, val downloaded: Long)
+
+    @Serializable
+    private data class ChunkCheckpoint(val totalBytes: Long, val chunks: List<ChunkState>)
+
     private suspend fun downloadMultiConnectionRange(
         task: DownloadTask,
         totalBytes: Long,
         partFile: File,
         metaFile: File,
-        finalFile: File
+        finalFile: File,
+        configuredChunks: Int
     ) = coroutineScope {
-        val threadCount = when {
-            totalBytes >= 64L * 1024 * 1024 -> DIRECT_MAX_CONNECTIONS // 12 threads for >= 64 MB
+        val maxBySize = when {
+            totalBytes >= 64L * 1024 * 1024 -> DIRECT_MAX_CONNECTIONS
             totalBytes >= 16L * 1024 * 1024 -> 8
             else -> 4
         }
+        val threadCount = configuredChunks.coerceAtMost(maxBySize).coerceAtLeast(1)
 
-        // Load or initialize chunk state for exact resume across Pause/Resume
         val savedCheckpoint = readChunkCheckpoint(metaFile)
             ?.takeIf { it.totalBytes == totalBytes && it.chunks.size == threadCount && partFile.exists() }
 
@@ -492,7 +535,6 @@ class HighSpeedDownloadManager @Inject constructor(
                 chunkEnds[i] = end
                 chunkProgress.set(i, 0L)
             }
-            // Pre-allocate destination file so all 12 connections write concurrently without fragmentation
             RandomAccessFile(partFile, "rw").use { raf ->
                 raf.setLength(totalBytes)
             }
@@ -510,7 +552,6 @@ class HighSpeedDownloadManager @Inject constructor(
             )
         }
 
-        // Speed & checkpoint telemetry coroutine (updates UI every 350ms, saves checkpoint every ~2s)
         val telemetryJob = launch {
             var lastBytes = totalDownloaded.get()
             var lastTime = System.currentTimeMillis()
@@ -535,8 +576,7 @@ class HighSpeedDownloadManager @Inject constructor(
                         )
                     } else it
                 }
-                ticks++
-                if (ticks % 6 == 0) {
+                if (++ticks % 6 == 0) {
                     writeChunkCheckpoint(metaFile, totalBytes, chunkStarts, chunkEnds, chunkProgress)
                 }
             }
@@ -545,46 +585,42 @@ class HighSpeedDownloadManager @Inject constructor(
         try {
             val workers = (0 until threadCount).map { idx ->
                 async(Dispatchers.IO) {
-                    val start = chunkStarts[idx]
-                    val end = chunkEnds[idx]
-                    val expectedLen = end - start + 1L
-                    var done = chunkProgress.get(idx)
-                    if (done >= expectedLen) return@async
-
                     activeWorkers.incrementAndGet()
                     try {
+                        val expectedLen = chunkEnds[idx] - chunkStarts[idx] + 1L
                         var attempt = 0
-                        while (done < expectedLen && isActive) {
-                            val rangeStart = start + done
-                            val req = buildRequest(task, rangeHeader = "bytes=$rangeStart-$end")
+                        while (chunkProgress.get(idx) < expectedLen && isActive) {
+                            val currentOffset = chunkStarts[idx] + chunkProgress.get(idx)
+                            val rangeHeader = "bytes=$currentOffset-${chunkEnds[idx]}"
+                            val req = buildRequest(task, rangeHeader = rangeHeader)
                             try {
-                                turboClient.newCall(req).execute().use { response ->
-                                    if (!response.isSuccessful && response.code != 206) {
-                                        throw IOException("HTTP ${response.code} on chunk $idx")
+                                turboClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful && resp.code != 206) {
+                                        throw IOException("Chunk $idx HTTP ${resp.code}")
                                     }
-                                    val body = response.body ?: throw IOException("Empty chunk body")
+                                    val body = resp.body ?: throw IOException("Empty chunk body")
                                     RandomAccessFile(partFile, "rw").use { raf ->
-                                        raf.seek(rangeStart)
+                                        raf.seek(currentOffset)
                                         val buffer = ByteArray(IO_BUFFER_BYTES)
                                         val input = body.byteStream()
-                                        while (isActive && done < expectedLen) {
-                                            val remaining = (expectedLen - done).coerceAtMost(buffer.size.toLong()).toInt()
-                                            val read = input.read(buffer, 0, remaining)
+                                        while (isActive) {
+                                            val read = input.read(buffer)
                                             if (read == -1) break
-                                            raf.write(buffer, 0, read)
-                                            done += read
-                                            chunkProgress.set(idx, done)
-                                            totalDownloaded.addAndGet(read.toLong())
+                                            val remaining = expectedLen - chunkProgress.get(idx)
+                                            if (remaining <= 0L) break
+                                            val toWrite = minOf(read.toLong(), remaining).toInt()
+                                            raf.write(buffer, 0, toWrite)
+                                            chunkProgress.addAndGet(idx, toWrite.toLong())
+                                            totalDownloaded.addAndGet(toWrite.toLong())
                                         }
                                     }
                                 }
                                 attempt = 0
-                            } catch (ce: CancellationException) {
-                                throw ce
                             } catch (e: Throwable) {
+                                if (e is CancellationException) throw e
                                 attempt++
                                 if (attempt > MAX_CHUNK_RETRIES || !isActive) throw e
-                                delay(400L * attempt)
+                                delay(450L * attempt)
                             }
                         }
                     } finally {
@@ -600,7 +636,6 @@ class HighSpeedDownloadManager @Inject constructor(
             telemetryJob.cancel()
         }
 
-        // Verify completion and atomically move into final file
         if (finalFile.exists()) finalFile.delete()
         if (!partFile.renameTo(finalFile)) {
             partFile.copyTo(finalFile, overwrite = true)
@@ -609,19 +644,7 @@ class HighSpeedDownloadManager @Inject constructor(
         metaFile.delete()
 
         val finalSize = finalFile.length().coerceAtLeast(totalBytes)
-        updateTask(task.id) {
-            it.copy(
-                status = DownloadStatus.COMPLETED,
-                localFilePath = finalFile.absolutePath,
-                totalBytes = finalSize,
-                downloadedBytes = finalSize,
-                speedBytesPerSec = 0L,
-                activeThreads = 0,
-                errorMessage = null,
-                completedAtEpochMs = System.currentTimeMillis()
-            )
-        }
-        persistIndex()
+        finalizeCompletedDownload(task, finalFile, finalSize, totalSegments = task.totalSegments)
     }
 
     private suspend fun downloadSingleConnectionResumable(
@@ -704,19 +727,7 @@ class HighSpeedDownloadManager @Inject constructor(
         }
 
         val finalSize = finalFile.length()
-        updateTask(task.id) {
-            it.copy(
-                status = DownloadStatus.COMPLETED,
-                localFilePath = finalFile.absolutePath,
-                totalBytes = finalSize,
-                downloadedBytes = finalSize,
-                speedBytesPerSec = 0L,
-                activeThreads = 0,
-                errorMessage = null,
-                completedAtEpochMs = System.currentTimeMillis()
-            )
-        }
-        persistIndex()
+        finalizeCompletedDownload(task, finalFile, finalSize, totalSegments = task.totalSegments)
     }
 
     // ==================== 2. TURBO PARALLEL HLS / M3U8 DOWNLOADER ====================
@@ -726,7 +737,6 @@ class HighSpeedDownloadManager @Inject constructor(
         var mediaPlaylistUrl = playlistFetch.finalUrl
         var mediaPlaylistText = playlistFetch.body
 
-        // If master playlist, pick the matching or highest bandwidth variant
         if (mediaPlaylistText.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
             val chosenVariant = pickBestHlsVariant(
                 masterUrl = mediaPlaylistUrl,
@@ -745,19 +755,18 @@ class HighSpeedDownloadManager @Inject constructor(
             throw IOException("HLS playlist contained no playable media segments")
         }
 
+        val hlsLanes = KestrelSystemDeckStore.current.transferVault.hlsStreamLanes.coerceIn(1, HLS_MAX_CONCURRENCY)
         val stagingDir = File(downloadsDir, "${task.id}_hls_tmp").apply { mkdirs() }
         val initSegmentFile = parsed.initMapUrl?.let { File(stagingDir, "init.mp4") }
         val isFmp4 = parsed.initMapUrl != null || parsed.segments.first().url.contains(".m4s", ignoreCase = true)
         val outExt = if (isFmp4) "mp4" else "ts"
         val finalFile = File(task.localFilePath.substringBeforeLast('.') + ".$outExt")
 
-        // Pre-fetch AES-128 keys if encrypted
         val keyCache = ConcurrentHashMap<String, ByteArray>()
         parsed.segments.mapNotNull { it.keyUri }.distinct().forEach { keyUri ->
             keyCache[keyUri] = fetchRawBytes(task, keyUri)
         }
 
-        // Download fMP4 init map if present
         if (parsed.initMapUrl != null && initSegmentFile != null && !initSegmentFile.exists()) {
             val initBytes = fetchRawBytes(task, parsed.initMapUrl)
             initSegmentFile.writeBytes(initBytes)
@@ -767,7 +776,6 @@ class HighSpeedDownloadManager @Inject constructor(
         val completedSegments = AtomicInteger(0)
         val downloadedBytes = AtomicLong(0L)
 
-        // Count already-downloaded segments when resuming
         parsed.segments.forEachIndexed { idx, _ ->
             val segFile = File(stagingDir, String.format(Locale.US, "seg_%06d.bin", idx))
             if (segFile.exists() && segFile.length() > 0L) {
@@ -782,7 +790,7 @@ class HighSpeedDownloadManager @Inject constructor(
                 totalSegments = totalSegments,
                 completedSegments = completedSegments.get(),
                 downloadedBytes = downloadedBytes.get(),
-                activeThreads = HLS_MAX_CONCURRENCY
+                activeThreads = hlsLanes
             )
         }
 
@@ -793,58 +801,58 @@ class HighSpeedDownloadManager @Inject constructor(
                 delay(350L)
                 val now = System.currentTimeMillis()
                 val curBytes = downloadedBytes.get()
-                val segDone = completedSegments.get()
                 val elapsed = (now - lastTime).coerceAtLeast(1L)
                 val speed = ((curBytes - lastBytes).coerceAtLeast(0L) * 1000L) / elapsed
                 lastBytes = curBytes
                 lastTime = now
-                val estTotal = if (segDone > 0) (curBytes / segDone) * totalSegments else 0L
+                val doneSegs = completedSegments.get()
+                val estimatedTotal = if (doneSegs > 0) (curBytes / doneSegs) * totalSegments else 0L
                 updateTask(task.id) {
                     if (it.status == DownloadStatus.DOWNLOADING) {
                         it.copy(
-                            totalBytes = estTotal,
                             downloadedBytes = curBytes,
+                            totalBytes = estimatedTotal,
+                            completedSegments = doneSegs,
                             totalSegments = totalSegments,
-                            completedSegments = segDone,
                             speedBytesPerSec = speed,
-                            activeThreads = HLS_MAX_CONCURRENCY
+                            activeThreads = hlsLanes
                         )
                     } else it
                 }
             }
         }
 
-        val semaphore = Semaphore(HLS_MAX_CONCURRENCY)
+        val semaphore = Semaphore(hlsLanes)
         try {
             val jobs = parsed.segments.mapIndexed { idx, seg ->
                 async(Dispatchers.IO) {
                     val segFile = File(stagingDir, String.format(Locale.US, "seg_%06d.bin", idx))
                     if (segFile.exists() && segFile.length() > 0L) return@async
-
                     semaphore.withPermit {
                         var attempt = 0
                         while (isActive) {
                             try {
                                 val raw = fetchRawBytes(task, seg.url)
-                                val processed = if (seg.keyUri != null) {
+                                val plain = if (seg.keyUri != null) {
                                     val keyBytes = keyCache[seg.keyUri] ?: fetchRawBytes(task, seg.keyUri)
                                     decryptAes128Cbc(raw, keyBytes, seg.ivBytes)
                                 } else {
                                     raw
                                 }
                                 val tmpSeg = File(stagingDir, String.format(Locale.US, "seg_%06d.tmp", idx))
-                                tmpSeg.writeBytes(processed)
-                                if (segFile.exists()) segFile.delete()
-                                tmpSeg.renameTo(segFile)
-                                downloadedBytes.addAndGet(processed.size.toLong())
+                                tmpSeg.writeBytes(plain)
+                                if (!tmpSeg.renameTo(segFile)) {
+                                    tmpSeg.copyTo(segFile, overwrite = true)
+                                    tmpSeg.delete()
+                                }
+                                downloadedBytes.addAndGet(plain.size.toLong())
                                 completedSegments.incrementAndGet()
-                                return@withPermit
-                            } catch (ce: CancellationException) {
-                                throw ce
+                                break
                             } catch (e: Throwable) {
+                                if (e is CancellationException) throw e
                                 attempt++
                                 if (attempt > MAX_CHUNK_RETRIES || !isActive) throw e
-                                delay(350L * attempt)
+                                delay(400L * attempt)
                             }
                         }
                     }
@@ -855,8 +863,7 @@ class HighSpeedDownloadManager @Inject constructor(
             telemetryJob.cancel()
         }
 
-        // Merge all segments sequentially into one clean playable media file
-        val mergedTmp = File("${finalFile.absolutePath}.merge")
+        val mergedTmp = File(stagingDir, "merged_output.tmp")
         FileOutputStream(mergedTmp).use { fos ->
             BufferedOutputStream(fos, IO_BUFFER_BYTES).use { bos ->
                 if (initSegmentFile != null && initSegmentFile.exists()) {
@@ -880,6 +887,17 @@ class HighSpeedDownloadManager @Inject constructor(
         stagingDir.deleteRecursively()
 
         val finalSize = finalFile.length()
+        finalizeCompletedDownload(task, finalFile, finalSize, totalSegments = totalSegments)
+    }
+
+    // ==================== COMPLETION: SAF EXPORT + RICH ARTWORK NOTIFICATION ====================
+
+    private fun finalizeCompletedDownload(
+        task: DownloadTask,
+        finalFile: File,
+        finalSize: Long,
+        totalSegments: Int
+    ) {
         updateTask(task.id) {
             it.copy(
                 status = DownloadStatus.COMPLETED,
@@ -895,6 +913,102 @@ class HighSpeedDownloadManager @Inject constructor(
             )
         }
         persistIndex()
+
+        val vaultCfg = KestrelSystemDeckStore.current.transferVault
+        if (vaultCfg.vaultDirectoryUri.startsWith("content://")) {
+            scope.launch(Dispatchers.IO) {
+                mirrorFileToSafTree(finalFile, Uri.parse(vaultCfg.vaultDirectoryUri))
+            }
+        }
+        if (vaultCfg.richCompletionAlerts) {
+            scope.launch(Dispatchers.IO) {
+                postRichCompletionNotification(task, finalSize)
+            }
+        }
+    }
+
+    private fun mirrorFileToSafTree(sourceFile: File, treeUri: Uri) {
+        runCatching {
+            val resolver = context.contentResolver
+            val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+            val mime = when (sourceFile.extension.lowercase(Locale.US)) {
+                "mp4", "m4v" -> "video/mp4"
+                "mkv" -> "video/x-matroska"
+                "webm" -> "video/webm"
+                "ts" -> "video/mp2t"
+                "mp3" -> "audio/mpeg"
+                "m4a" -> "audio/mp4"
+                else -> "application/octet-stream"
+            }
+            val createdUri = DocumentsContract.createDocument(resolver, parentDocUri, mime, sourceFile.name) ?: return
+            resolver.openOutputStream(createdUri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out, IO_BUFFER_BYTES) }
+            }
+        }
+    }
+
+    private fun postRichCompletionNotification(task: DownloadTask, sizeBytes: Long) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (mgr != null && mgr.getNotificationChannel(DOWNLOAD_CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        DOWNLOAD_CHANNEL_ID,
+                        "Transfer Vault Alerts",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = "Rich completion alerts for offline media downloads"
+                    }
+                    mgr.createNotificationChannel(channel)
+                }
+            }
+
+            val posterBitmap: Bitmap? = task.posterUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                runCatching {
+                    val req = Request.Builder().url(url).build()
+                    turboClient.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            resp.body?.byteStream()?.use { BitmapFactory.decodeStream(it) }
+                        } else null
+                    }
+                }.getOrNull()
+            }
+
+            val sizeMb = String.format(Locale.US, "%.1f MB", sizeBytes / (1024.0 * 1024.0))
+            val subtitle = listOfNotNull(
+                task.episodeLabel?.takeIf { it.isNotBlank() },
+                task.qualityLabel.takeIf { it.isNotBlank() },
+                sizeMb
+            ).joinToString(" · ")
+
+            val builder = NotificationCompat.Builder(context, DOWNLOAD_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("Saved to Vault: ${task.title}")
+                .setContentText(subtitle)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+            if (posterBitmap != null) {
+                builder.setLargeIcon(posterBitmap)
+                builder.setStyle(
+                    NotificationCompat.BigPictureStyle()
+                        .bigPicture(posterBitmap)
+                        .bigLargeIcon(null as Bitmap?)
+                        .setSummaryText(subtitle)
+                )
+            }
+
+            NotificationManagerCompat.from(context).notify(task.id.hashCode(), builder.build())
+        }
     }
 
     // ==================== NETWORK & PLAYLIST HELPERS ====================
@@ -961,10 +1075,7 @@ class HighSpeedDownloadManager @Inject constructor(
             builder.header(k, v)
         }
         if (!hasUa) {
-            builder.header(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-            )
+            builder.header("User-Agent", KestrelCookieJar.getEffectiveUserAgent(overrideUrl))
         }
         val refererValue = task.referer
         if (!hasReferer && !refererValue.isNullOrBlank()) {
@@ -1076,27 +1187,12 @@ class HighSpeedDownloadManager @Inject constructor(
     }
 
     private fun sequenceToIv16(seq: Long): ByteArray {
-        val iv = ByteArray(16)
-        for (i in 0..7) {
-            iv[15 - i] = ((seq ushr (i * 8)) and 0xFF).toByte()
+        val out = ByteArray(16)
+        for (i in 0 until 8) {
+            out[15 - i] = ((seq ushr (i * 8)) and 0xFF).toByte()
         }
-        return iv
+        return out
     }
-
-    // ==================== PERSISTENCE & CHECKPOINTS ====================
-
-    @Serializable
-    private data class ChunkCheckpoint(
-        val totalBytes: Long,
-        val chunks: List<ChunkState>
-    )
-
-    @Serializable
-    private data class ChunkState(
-        val start: Long,
-        val end: Long,
-        val downloaded: Long
-    )
 
     private fun readChunkCheckpoint(file: File): ChunkCheckpoint? = runCatching {
         if (!file.exists()) return null
@@ -1111,34 +1207,35 @@ class HighSpeedDownloadManager @Inject constructor(
         progress: AtomicLongArray
     ) {
         runCatching {
-            val state = ChunkCheckpoint(
-                totalBytes = totalBytes,
-                chunks = List(starts.size) { i ->
-                    ChunkState(start = starts[i], end = ends[i], downloaded = progress.get(i))
-                }
-            )
-            file.writeText(json.encodeToString(ChunkCheckpoint.serializer(), state))
+            val states = starts.indices.map { idx ->
+                ChunkState(start = starts[idx], end = ends[idx], downloaded = progress.get(idx))
+            }
+            file.writeText(json.encodeToString(ChunkCheckpoint.serializer(), ChunkCheckpoint(totalBytes, states)))
         }
     }
 
     private fun loadPersistedIndex() {
-        runCatching {
-            if (!indexFile.exists()) return
-            val raw = indexFile.readText()
-            if (raw.isBlank()) return
-            val loaded = json.decodeFromString(ListSerializer(DownloadTask.serializer()), raw)
-            // Any download that was active when app was killed transitions cleanly to PAUSED so user can resume
-            val normalized = loaded.map { task ->
-                when {
-                    task.status == DownloadStatus.COMPLETED && !File(task.localFilePath).exists() ->
-                        task.copy(status = DownloadStatus.FAILED, errorMessage = "Downloaded file was removed")
-                    task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.QUEUED ->
-                        task.copy(status = DownloadStatus.PAUSED, speedBytesPerSec = 0L, activeThreads = 0)
-                    else -> task
-                }
-            }
-            _downloads.value = normalized
+        val loaded = synchronized(indexLock) {
+            runCatching {
+                if (!indexFile.exists()) return@runCatching emptyList()
+                json.decodeFromString(ListSerializer(DownloadTask.serializer()), indexFile.readText())
+            }.getOrDefault(emptyList())
         }
+        val normalized = loaded.map { task ->
+            when {
+                task.status == DownloadStatus.DOWNLOADING -> task.copy(
+                    status = DownloadStatus.PAUSED,
+                    speedBytesPerSec = 0L,
+                    activeThreads = 0
+                )
+                task.status == DownloadStatus.COMPLETED && !File(task.localFilePath).exists() -> task.copy(
+                    status = DownloadStatus.FAILED,
+                    errorMessage = "Offline file missing from storage"
+                )
+                else -> task
+            }
+        }
+        _downloads.value = normalized
     }
 
     private fun persistIndexAsync() {
@@ -1148,12 +1245,13 @@ class HighSpeedDownloadManager @Inject constructor(
     private fun persistIndex() {
         synchronized(indexLock) {
             runCatching {
-                val snapshot = _downloads.value
-                val encoded = json.encodeToString(ListSerializer(DownloadTask.serializer()), snapshot)
+                val payload = json.encodeToString(ListSerializer(DownloadTask.serializer()), _downloads.value)
                 val tmp = File(downloadsDir, "downloads_index.tmp")
-                tmp.writeText(encoded)
-                if (indexFile.exists()) indexFile.delete()
-                tmp.renameTo(indexFile)
+                tmp.writeText(payload)
+                if (!tmp.renameTo(indexFile)) {
+                    tmp.copyTo(indexFile, overwrite = true)
+                    tmp.delete()
+                }
             }
         }
     }
@@ -1167,22 +1265,16 @@ class HighSpeedDownloadManager @Inject constructor(
     private fun cleanupTempFiles(task: DownloadTask) {
         File("${task.localFilePath}.part").takeIf { it.exists() }?.delete()
         File("${task.localFilePath}.chunks.json").takeIf { it.exists() }?.delete()
-        File("${task.localFilePath}.merge").takeIf { it.exists() }?.delete()
         File(downloadsDir, "${task.id}_hls_tmp").takeIf { it.exists() }?.deleteRecursively()
     }
 
     private fun inferFileExtension(source: StreamSource): String {
-        val urlLower = source.url.substringBefore('?').lowercase(Locale.US)
-        val fullLower = source.url.lowercase(Locale.US)
+        val urlLower = source.url.lowercase(Locale.US)
         return when {
-            source.format == StreamFormat.HLS || urlLower.endsWith(".m3u8") -> "ts"
-            urlLower.endsWith(".mkv") -> "mkv"
-            urlLower.endsWith(".webm") || fullLower.contains("mime=audio/webm") || fullLower.contains("mime=audio%2fwebm") -> "webm"
-            urlLower.endsWith(".m4a") || fullLower.contains("mime=audio/mp4") || fullLower.contains("mime=audio%2fmp4") -> "m4a"
-            urlLower.endsWith(".opus") -> "opus"
-            urlLower.endsWith(".mp3") -> "mp3"
-            urlLower.endsWith(".flac") -> "flac"
-            urlLower.endsWith(".ts") -> "ts"
+            source.format == StreamFormat.HLS || ".m3u8" in urlLower -> "ts"
+            ".mkv" in urlLower -> "mkv"
+            ".webm" in urlLower -> "webm"
+            ".ts" in urlLower -> "ts"
             else -> "mp4"
         }
     }
@@ -1195,13 +1287,16 @@ class HighSpeedDownloadManager @Inject constructor(
         idSuffix: String,
         ext: String
     ): String {
-        val epTag = episode?.let {
-            if (it.season != null && it.episodeNumber != null) "_S${it.season}E${it.episodeNumber}"
-            else it.episodeNumber?.let { n -> "_E$n" } ?: ""
+        val epTag = episode?.let { ep ->
+            if (ep.season != null && ep.episodeNumber != null) "S${ep.season}E${ep.episodeNumber}"
+            else if (ep.episodeNumber != null) "E${ep.episodeNumber}"
+            else ep.name.take(18)
         }.orEmpty()
-        val raw = "${title}${epTag}_${quality}_${language}_$idSuffix"
-        val clean = raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").replace(Regex("_+"), "_").take(88)
-        return "$clean.$ext"
+        val raw = listOf(title.take(40), epTag, quality, language, idSuffix)
+            .filter { it.isNotBlank() }
+            .joinToString("_")
+        val safe = raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").replace(Regex("_+"), "_")
+        return "$safe.$ext"
     }
 
     private fun createTurboExecutor(): ThreadPoolExecutor {
@@ -1219,11 +1314,12 @@ class HighSpeedDownloadManager @Inject constructor(
     }
 
     companion object {
+        const val DOWNLOAD_CHANNEL_ID = "kestrel_transfer_vault"
         const val MUSIC_PROVIDER_ID = "kestrel_music"
         const val DIRECT_MAX_CONNECTIONS = 12
         const val HLS_MAX_CONCURRENCY = 16
-        const val IO_BUFFER_BYTES = 256 * 1024 // 256 KB buffer per worker for 30–50+ MB/s throughput
-        const val MIN_MULTITHREAD_BYTES = 4L * 1024 * 1024 // 4 MB threshold for 12-way parallel Range download
+        const val IO_BUFFER_BYTES = 256 * 1024
+        const val MIN_MULTITHREAD_BYTES = 4L * 1024 * 1024
         const val MAX_CHUNK_RETRIES = 4
     }
 }

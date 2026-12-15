@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -22,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
@@ -33,17 +33,19 @@ import com.hikari.app.HikariApp
 import com.kestrel.app.navigation.KestrelAppShell
 import com.kestrel.app.ui.FirstLaunchDisclaimerDialog
 import com.kestrel.core.designsystem.KestrelImageLoading
-import com.kestrel.core.designsystem.KestrelShaderPrewarmHost
 import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.TvDisplayPerformanceController
 import com.kestrel.core.designsystem.kestrelColorTokensFor
 import com.kestrel.core.designsystem.kestrelTypographyFor
 import com.kestrel.core.designsystem.liquidGlassTokensFor
 import com.kestrel.core.designsystem.rememberIsTvLayout
+import com.kestrel.core.network.KestrelNetShieldRuntime
+import com.kestrel.core.preferences.KestrelSystemDeckStore
+import com.kestrel.core.ui.KestrelLiveEffectsOverlay
+import com.kestrel.core.ui.resolveKestrelChromaTokens
 import com.kestrel.data.notifications.KestrelNotificationHelper
 import com.kestrel.data.preferences.AppPreferences
 import com.kestrel.domain.model.KestrelPlugState
-import android.widget.Toast
 import com.kestrel.domain.repository.IntegrationRepository
 import com.kestrel.domain.repository.SmartNotificationRepository
 import com.lagradost.cloudstream3.CommonActivity
@@ -72,13 +74,19 @@ class MainActivity : com.hikari.app.MainActivity() {
         CommonActivity.setActivityInstance(this)
         HikariApp.mainActivity = this
 
-        // Unlock native 120Hz / 144Hz / 160Hz display mode on BOTH phones and Android TV.
-        TvDisplayPerformanceController.applyHighRefreshRate(this)
-        // Some phones fall back to 60Hz after the app was in the background or the system switched
-        // display mode, so ask for the top refresh rate again every time the app comes back.
+        // Hydrate System & Surface Studio config and synchronize NetShield runtime immediately.
+        KestrelSystemDeckStore.initialize(applicationContext)
+        KestrelNetShieldRuntime.syncFromStore()
+
+        // Unlock native 120Hz / 144Hz / 160Hz display mode unless user explicitly locked a Panel Cadence mode.
+        if (KestrelSystemDeckStore.current.telemetry.panelCadenceModeId == 0) {
+            TvDisplayPerformanceController.applyHighRefreshRate(this)
+        }
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
+                if (event == Lifecycle.Event.ON_RESUME &&
+                    KestrelSystemDeckStore.current.telemetry.panelCadenceModeId == 0
+                ) {
                     TvDisplayPerformanceController.applyHighRefreshRate(this)
                 }
             }
@@ -104,6 +112,7 @@ class MainActivity : com.hikari.app.MainActivity() {
             val plugState by appPreferences.kestrelPlugState.collectAsState(
                 initial = KestrelPlugState()
             )
+            val systemDeck by KestrelSystemDeckStore.state.collectAsState()
             val systemDark = isSystemInDarkTheme()
             val isTvLayout = rememberIsTvLayout(customize.appDeviceMode)
             val liquidGlass = remember(plugState, isTvLayout) {
@@ -112,14 +121,21 @@ class MainActivity : com.hikari.app.MainActivity() {
             val phonePlugState = remember(plugState, isTvLayout) {
                 if (isTvLayout) KestrelPlugState() else plugState
             }
-            val themeColors = remember(appearance, systemDark) {
+            val baseThemeColors = remember(appearance, systemDark) {
                 kestrelColorTokensFor(appearance, systemInDarkTheme = systemDark)
+            }
+            val themeColors = remember(baseThemeColors, systemDeck.chroma, systemDark) {
+                resolveKestrelChromaTokens(
+                    baseTokens = baseThemeColors,
+                    chroma = systemDeck.chroma,
+                    systemDark = systemDark,
+                    context = this@MainActivity
+                )
             }
             val themeTypography = remember(appearance.tvAppFont) {
                 kestrelTypographyFor(appearance.tvAppFont)
             }
 
-            // Dynamically adapt system status/navigation bar icon colors when switching to White Theme.
             LaunchedEffect(themeColors.isLightTheme) {
                 if (themeColors.isLightTheme) {
                     enableEdgeToEdge(
@@ -170,28 +186,34 @@ class MainActivity : com.hikari.app.MainActivity() {
                             Manifest.permission.POST_NOTIFICATIONS
                         ) == PackageManager.PERMISSION_GRANTED
                         if (!granted && !appPreferences.hasPromptedNotificationPermission()) {
-                            appPreferences.markNotificationPermissionPrompted()
+                            appPreferences.markNotificationPermissionPermissionPromptedSafe()
                             notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
                 }
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val pendingTarget by deepLinkTargetState
-                    KestrelAppShell(
-                        initialCustomize = initialCustomize,
-                        pendingNavTarget = pendingTarget,
-                        onConsumeNavTarget = { deepLinkTargetState.value = null }
-                    )
-                    if (!disclaimerAccepted) {
-                        FirstLaunchDisclaimerDialog(
-                            onAccept = {
-                                scope.launch { appPreferences.acceptDisclaimer() }
-                            }
+                KestrelLiveEffectsOverlay {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        val pendingTarget by deepLinkTargetState
+                        KestrelAppShell(
+                            initialCustomize = initialCustomize,
+                            pendingNavTarget = pendingTarget,
+                            onConsumeNavTarget = { deepLinkTargetState.value = null }
                         )
+                        if (!disclaimerAccepted) {
+                            FirstLaunchDisclaimerDialog(
+                                onAccept = {
+                                    scope.launch { appPreferences.acceptDisclaimer() }
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    private fun AppPreferences.markNotificationPermissionPermissionPromptedSafe() {
+        markNotificationPermissionPrompted()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -230,7 +252,7 @@ class MainActivity : com.hikari.app.MainActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
+        if (hasFocus && KestrelSystemDeckStore.current.telemetry.panelCadenceModeId == 0) {
             TvDisplayPerformanceController.applyHighRefreshRate(this)
         }
     }
@@ -239,7 +261,9 @@ class MainActivity : com.hikari.app.MainActivity() {
         super.onResume()
         CommonActivity.setActivityInstance(this)
         HikariApp.mainActivity = this
-        TvDisplayPerformanceController.applyHighRefreshRate(this)
+        if (KestrelSystemDeckStore.current.telemetry.panelCadenceModeId == 0) {
+            TvDisplayPerformanceController.applyHighRefreshRate(this)
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             kotlinx.coroutines.delay(6_000L)
             runCatching { smartNotificationRepository.get().runAutoCheckIfDue() }

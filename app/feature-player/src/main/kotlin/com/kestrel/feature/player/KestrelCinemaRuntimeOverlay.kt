@@ -2,7 +2,6 @@
 package com.kestrel.feature.player
 
 import android.app.Activity
-import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
@@ -20,7 +19,6 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -30,24 +28,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.FastForward
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -61,10 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -79,22 +65,18 @@ import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
+import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.preferences.CaptionEdgeStyle
 import com.kestrel.core.preferences.CaptionTypeface
 import com.kestrel.core.preferences.CinemaConsoleConfig
-import com.kestrel.core.preferences.CinemaFrameFit
 import com.kestrel.core.preferences.CinemaOrientationLock
 import com.kestrel.core.preferences.CinemaTonePalette
-import com.kestrel.core.preferences.HudControlAction
-import com.kestrel.core.preferences.HudDockSlot
-import com.kestrel.core.preferences.KestrelStudioConfigStore
 import com.kestrel.core.preferences.rememberCinemaConsoleConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -105,19 +87,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.coroutines.resume
-import kotlin.math.abs
 
 /**
- * Drop-in runtime wrapper around [PlayerScreen] executing all Cinema Console features live:
- *  - External App Handoff
- *  - 5-mode Screen Orientation Lock
- *  - Frame Fit Mode (Contain/Cover/Fill/FitWidth/FitHeight)
- *  - Caption Typography, Edge Style, Colors, Opacity, Safe Margin, Styled Captions & ML Kit Live Translation + Crossfade
- *  - Smart Segment Auto-Skip (OP / ED / Recap / Once Per Session + Undo)
- *  - Press-Hold 2.0x Turbo, Double-Tap Quick Hop, Horizontal Scrub Swipe + Live Scrub Preview, Burst Jump
- *  - SuperScale Tone Grading ColorMatrix RenderEffect (API 31+)
- *  - Media3 MediaSession (Bluetooth headset & lockscreen controls)
- *  - Capture Exit Frame snapshot on player dispose
+ * Non-intrusive runtime host around Kestrel's native [PlayerScreen].
+ *
+ * All quick controls (Burst Jump, Frame Fit, SuperScale FX, Tone Grading, Live Caption Translate,
+ * Smart Auto-Skip, Edge Gestures) live cleanly inside Kestrel's Player -> More drawer tab —
+ * ZERO floating pills over the video and ZERO full-screen touch-stealing gesture overlays!
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -129,10 +105,10 @@ fun KestrelStudioPlayerScreen(
     val context = LocalContext.current
     val rootView = LocalView.current
     val activity = remember(context) { context.findHostingActivity() }
-    val store = remember(context) { KestrelStudioConfigStore.get(context) }
     val config = rememberCinemaConsoleConfig()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val themeAccent = KestrelTheme.colors.accent
 
     // 1. External Player Handoff
     var handedOffExternal by remember { mutableStateOf(false) }
@@ -148,7 +124,7 @@ fun KestrelStudioPlayerScreen(
     }
     if (handedOffExternal) return
 
-    // 2. Full 5-Mode Orientation Lock
+    // 2. Screen Orientation Lock
     DisposableEffect(activity, config.screenLockMode) {
         if (activity != null) {
             activity.requestedOrientation = when (config.screenLockMode) {
@@ -159,41 +135,24 @@ fun KestrelStudioPlayerScreen(
                 CinemaOrientationLock.VERTICAL_LOCK -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             }
         }
-        onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        onDispose { }
     }
 
-    // Active runtime state discovered from the live PlayerView / ExoPlayer
     var attachedPlayerView by remember { mutableStateOf<PlayerView?>(null) }
     var attachedPlayer by remember { mutableStateOf<Player?>(null) }
     var activeTranslatedCue by remember { mutableStateOf("") }
-    var turboHeld by remember { mutableStateOf(false) }
-    var scrubBannerText by remember { mutableStateOf<String?>(null) }
-    var hopBannerText by remember { mutableStateOf<String?>(null) }
-    var undoSkipTargetMs by remember { mutableLongStateOf(-1L) }
     var undoSkipLabel by remember { mutableStateOf<String?>(null) }
-    val skippedSegmentIds = remember(uiState.session?.selectedEpisode?.id) { mutableSetOf<String>() }
-
-    // Discover active PlayerView once PlayerScreen inflates it
-    LaunchedEffect(rootView, uiState.session?.selectedSource?.id) {
-        while (true) {
-            val pv = findPlayerViewInTree(rootView)
-            if (pv != null) {
-                attachedPlayerView = pv
-                if (pv.player != null) {
-                    attachedPlayer = pv.player
-                }
-            }
-            delay(500L)
-        }
+    var undoSkipTargetMs by remember { mutableLongStateOf(-1L) }
+    val skippedSegmentIds = remember(uiState.session?.selectedEpisode?.id, uiState.session?.selectedSource?.url) {
+        mutableSetOf<String>()
     }
 
-    // 3. Apply Frame Fit Mode, Tone Grading RenderEffect, and Caption Styling directly onto PlayerView
+    // 3. Locate live ExoPlayer & PlayerView and apply Base Tempo, Tone Palette & Caption Styles
     LaunchedEffect(
-        attachedPlayerView,
-        config.frameFitStyle,
+        rootView,
+        uiState.session?.selectedSource?.url,
         config.tonePalette,
+        config.superScalePackInstalled,
         config.captionTypeface,
         config.captionSizeSp,
         config.captionEdgeStyle,
@@ -206,16 +165,22 @@ fun KestrelStudioPlayerScreen(
         config.enhancedStyledCaptions,
         config.liveCaptionTranslate
     ) {
-        val pv = attachedPlayerView ?: return@LaunchedEffect
-        pv.resizeMode = when (config.frameFitStyle) {
-            CinemaFrameFit.LETTERBOX_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-            CinemaFrameFit.CINEMA_CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            CinemaFrameFit.STRETCH_FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-            CinemaFrameFit.MATCH_WIDTH -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
-            CinemaFrameFit.MATCH_HEIGHT -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
+        var applied = false
+        for (attempt in 0 until 20) {
+            val pv = findPlayerViewInTree(rootView)
+            val player = pv?.player
+            if (pv != null && player != null) {
+                attachedPlayerView = pv
+                attachedPlayer = player
+                applyCaptionAppearance(pv, config)
+                applyTonePaletteRenderEffect(pv, config.tonePalette)
+                if (!applied && kotlin.math.abs(config.baseTempo - 1.0f) > 0.01f) {
+                    player.setPlaybackSpeed(config.baseTempo)
+                }
+                applied = true
+            }
+            delay(400L)
         }
-        applyTonePaletteRenderEffect(pv, config.tonePalette)
-        applyCaptionAppearance(pv, config)
     }
 
     // 4. Preferred Caption Track Language
@@ -306,7 +271,7 @@ fun KestrelStudioPlayerScreen(
                 if (shouldAutoSkip && (!config.bypassOncePerRun || !alreadySkipped)) {
                     skippedSegmentIds.add(segKey)
                     undoSkipTargetMs = pos
-                    undoSkipLabel = "Bypassed ${hit.type.defaultLabel}"
+                    undoSkipLabel = "Skipped ${hit.type.defaultLabel}"
                     player.seekTo(hit.endMs)
                     delay(4_000L)
                     undoSkipLabel = null
@@ -328,211 +293,14 @@ fun KestrelStudioPlayerScreen(
         }
     }
 
-    val skinAccent = Color(config.resolvedAccentHex())
-
     Box(modifier = modifier.fillMaxSize()) {
-        // Underlying Kestrel Video Player
+        // Kestrel's native PlayerScreen untouched on screen — 100% responsive & scrollable
         PlayerScreen(
             onBack = onBack,
             viewModel = viewModel
         )
 
-        // Subtle Non-Destructive Advanced Gesture Layer (Press-Hold Turbo, Quick Hop Double-Tap, Horizontal Scrub)
-        if (config.pressHoldTurbo || config.horizontalScrubSwipe) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 48.dp, vertical = 68.dp)
-                    .pointerInput(
-                        attachedPlayer,
-                        config.pressHoldTurbo,
-                        config.quickHopSeconds,
-                        config.baseTempo
-                    ) {
-                        detectTapGestures(
-                            onDoubleTap = { offset ->
-                                val player = attachedPlayer ?: return@detectTapGestures
-                                val deltaMs = config.quickHopSeconds * 1000L
-                                val isLeft = offset.x < size.width / 2f
-                                val target = if (isLeft) {
-                                    (player.currentPosition - deltaMs).coerceAtLeast(0L)
-                                } else {
-                                    (player.currentPosition + deltaMs).coerceAtMost(player.duration.coerceAtLeast(0L))
-                                }
-                                player.seekTo(target)
-                                hopBannerText = if (isLeft) "-${config.quickHopSeconds}s" else "+${config.quickHopSeconds}s"
-                                scope.launch {
-                                    delay(900L)
-                                    hopBannerText = null
-                                }
-                            },
-                            onPress = {
-                                val player = attachedPlayer
-                                if (config.pressHoldTurbo && player != null) {
-                                    val job = scope.launch {
-                                        delay(320L)
-                                        turboHeld = true
-                                        player.setPlaybackSpeed(2.0f)
-                                    }
-                                    tryAwaitRelease()
-                                    job.cancel()
-                                    if (turboHeld) {
-                                        turboHeld = false
-                                        player.setPlaybackSpeed(uiState.playbackSpeed)
-                                    }
-                                } else {
-                                    tryAwaitRelease()
-                                }
-                            }
-                        )
-                    }
-                    .pointerInput(attachedPlayer, config.horizontalScrubSwipe, config.liveFrameScrubPreview) {
-                        if (!config.horizontalScrubSwipe) return@pointerInput
-                        var startPosMs = 0L
-                        var accumulatedPx = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                startPosMs = attachedPlayer?.currentPosition ?: 0L
-                                accumulatedPx = 0f
-                            },
-                            onDragEnd = {
-                                val player = attachedPlayer
-                                if (player != null && abs(accumulatedPx) > 24f) {
-                                    val deltaSec = (accumulatedPx / 18f).toLong()
-                                    val target = (startPosMs + deltaSec * 1000L)
-                                        .coerceIn(0L, player.duration.coerceAtLeast(0L))
-                                    player.seekTo(target)
-                                }
-                                scrubBannerText = null
-                            },
-                            onDragCancel = { scrubBannerText = null },
-                            onHorizontalDrag = { _, dragAmount ->
-                                accumulatedPx += dragAmount
-                                if (config.liveFrameScrubPreview && abs(accumulatedPx) > 16f) {
-                                    val deltaSec = (accumulatedPx / 18f).toLong()
-                                    val sign = if (deltaSec >= 0) "+" else ""
-                                    val previewMs = (startPosMs + deltaSec * 1000L).coerceAtLeast(0L)
-                                    scrubBannerText = "$sign${deltaSec}s  (${formatTimestampMs(previewMs)})"
-                                }
-                            }
-                        )
-                    }
-            )
-        }
-
-        // Floating HUD Control Strip honoring HUD Control Placement (Burst Jump, Frame Fit, SuperScale, PiP)
-        val topExtras = config.controlPlacements.filter {
-            it.slot == HudDockSlot.TOP_DOCK &&
-                (it.action == HudControlAction.BURST_JUMP ||
-                    it.action == HudControlAction.FRAME_FIT ||
-                    it.action == HudControlAction.SUPERSCALE_FX ||
-                    it.action == HudControlAction.FLOATING_WINDOW)
-        }
-        val bottomEndExtras = config.controlPlacements.filter {
-            it.slot == HudDockSlot.BOTTOM_END &&
-                (it.action == HudControlAction.BURST_JUMP ||
-                    it.action == HudControlAction.SUPERSCALE_FX)
-        }
-
-        if (topExtras.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                topExtras.forEach { item ->
-                    CinemaQuickActionPill(
-                        action = item.action,
-                        config = config,
-                        accent = skinAccent,
-                        onTrigger = {
-                            handleQuickAction(
-                                action = item.action,
-                                config = config,
-                                store = store,
-                                player = attachedPlayer,
-                                activity = activity,
-                                context = context
-                            )
-                        }
-                    )
-                }
-            }
-        }
-
-        if (bottomEndExtras.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 78.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                bottomEndExtras.forEach { item ->
-                    CinemaQuickActionPill(
-                        action = item.action,
-                        config = config,
-                        accent = skinAccent,
-                        onTrigger = {
-                            handleQuickAction(
-                                action = item.action,
-                                config = config,
-                                store = store,
-                                player = attachedPlayer,
-                                activity = activity,
-                                context = context
-                            )
-                        }
-                    )
-                }
-            }
-        }
-
-        // Turbo 2.0x Hold Badge
-        AnimatedVisibility(
-            visible = turboHeld,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 56.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0xDD171324))
-                    .border(1.dp, skinAccent, CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.FastForward, null, tint = skinAccent, modifier = Modifier.size(16.dp))
-                Text("2.0x Turbo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-            }
-        }
-
-        // Live Scrub / Quick Hop Preview Pill
-        val activeToast = scrubBannerText ?: hopBannerText
-        AnimatedVisibility(
-            visible = activeToast != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xDD151120))
-                    .border(1.dp, skinAccent.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Text(activeToast.orEmpty(), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-            }
-        }
-
-        // Auto-Bypass Undo Pill
+        // Small Auto-Skip Undo chip (shown ONLY for 4s immediately after an automatic skip)
         AnimatedVisibility(
             visible = undoSkipLabel != null,
             enter = fadeIn(),
@@ -544,8 +312,8 @@ fun KestrelStudioPlayerScreen(
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color(0xDD171324))
-                    .border(1.dp, skinAccent, CircleShape)
+                    .background(Color(0xDD14171D))
+                    .border(1.dp, themeAccent, CircleShape)
                     .clickable {
                         if (undoSkipTargetMs >= 0L) {
                             attachedPlayer?.seekTo(undoSkipTargetMs)
@@ -557,11 +325,11 @@ fun KestrelStudioPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(undoSkipLabel.orEmpty(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("Undo", color = skinAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Undo", color = themeAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 
-        // Live ML Kit Translated Caption Renderer (honors Caption Crossfade + all typography & color tokens)
+        // Non-blocking Live ML Kit Translated Caption display
         if (config.liveCaptionTranslate && activeTranslatedCue.isNotEmpty()) {
             Box(
                 modifier = Modifier
@@ -619,73 +387,6 @@ private fun StyledTranslatedCaptionBox(text: String, config: CinemaConsoleConfig
                 shadow = shadow
             )
         )
-    }
-}
-
-@Composable
-private fun CinemaQuickActionPill(
-    action: HudControlAction,
-    config: CinemaConsoleConfig,
-    accent: Color,
-    onTrigger: () -> Unit
-) {
-    val (icon, label) = when (action) {
-        HudControlAction.BURST_JUMP -> Icons.Outlined.SkipNext to "+${config.burstJumpSeconds}s"
-        HudControlAction.FRAME_FIT -> Icons.Outlined.AspectRatio to config.frameFitStyle.displayName.substringBefore(" ")
-        HudControlAction.SUPERSCALE_FX -> Icons.Outlined.AutoAwesome to if (config.superScalePackInstalled) "FX On" else "FX"
-        HudControlAction.FLOATING_WINDOW -> Icons.Outlined.PictureInPictureAlt to "PiP"
-        else -> return
-    }
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(Color(0x99161221))
-            .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
-            .clickable(onClick = onTrigger)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(15.dp))
-        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-private fun handleQuickAction(
-    action: HudControlAction,
-    config: CinemaConsoleConfig,
-    store: KestrelStudioConfigStore,
-    player: Player?,
-    activity: Activity?,
-    context: Context
-) {
-    when (action) {
-        HudControlAction.BURST_JUMP -> {
-            if (player != null) {
-                val target = (player.currentPosition + config.burstJumpSeconds * 1000L)
-                    .coerceAtMost(player.duration.coerceAtLeast(0L))
-                player.seekTo(target)
-            }
-        }
-        HudControlAction.FRAME_FIT -> {
-            val all = CinemaFrameFit.entries
-            val next = all[(all.indexOf(config.frameFitStyle) + 1) % all.size]
-            store.updateCinema { it.copy(frameFitStyle = next) }
-            Toast.makeText(context, "Frame Fit: ${next.displayName}", Toast.LENGTH_SHORT).show()
-        }
-        HudControlAction.SUPERSCALE_FX -> {
-            val next = !config.superScalePackInstalled
-            store.updateCinema { it.copy(superScalePackInstalled = next) }
-            Toast.makeText(context, if (next) "SuperScale FX enabled" else "SuperScale FX bypassed", Toast.LENGTH_SHORT).show()
-        }
-        HudControlAction.FLOATING_WINDOW -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
-                runCatching {
-                    activity.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
-                }
-            }
-        }
-        else -> Unit
     }
 }
 
@@ -854,13 +555,4 @@ private fun Context.findHostingActivity(): Activity? {
         current = current.baseContext
     }
     return null
-}
-
-private fun formatTimestampMs(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val h = totalSec / 3600L
-    val m = (totalSec % 3600L) / 60L
-    val s = totalSec % 60L
-    return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-    else String.format(Locale.US, "%02d:%02d", m, s)
 }

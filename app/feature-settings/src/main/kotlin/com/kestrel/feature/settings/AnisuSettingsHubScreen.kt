@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -180,6 +181,8 @@ enum class AuraSettingsRoute {
     LANGUAGE,
     HOME_LAYOUT,
     PLAYBACK,
+    CINEMA_CONSOLE,
+    READING_STUDIO,
     PLAYER_CUSTOMIZER,
     ICON_CREATOR,
     SERVER_SEARCH,
@@ -257,6 +260,8 @@ fun AnisuSettingsHubScreen(
             AuraSettingsRoute.UI_EDITOR_STUDIO -> AuraSettingsRoute.LAYOUT
 
             // Playback children -> PLAYBACK
+            AuraSettingsRoute.CINEMA_CONSOLE,
+            AuraSettingsRoute.READING_STUDIO,
             AuraSettingsRoute.PLAYER_CUSTOMIZER,
             AuraSettingsRoute.SERVER_SEARCH,
             AuraSettingsRoute.WATCH_PARTY -> AuraSettingsRoute.PLAYBACK
@@ -477,11 +482,27 @@ fun AnisuSettingsHubScreen(
                         onBack = ::navigateUp,
                         onUpdate = onUpdateSettings,
                         settingsViewModel = vm,
+                        onOpenCinemaConsole = { page = AuraSettingsRoute.CINEMA_CONSOLE },
+                        onOpenReadingStudio = { page = AuraSettingsRoute.READING_STUDIO },
                         onOpenPlayerCustomizer = { page = AuraSettingsRoute.PLAYER_CUSTOMIZER },
                         onOpenServerSearch = { page = AuraSettingsRoute.SERVER_SEARCH },
                         onOpenWatchParty = { page = AuraSettingsRoute.WATCH_PARTY }
                     )
                 }
+
+                AuraSettingsRoute.CINEMA_CONSOLE -> KestrelCinemaConsolePage(
+                    onBack = ::navigateUp,
+                    blurSettings = settings.frostedBlur,
+                    accent = accent,
+                    onAccent = onAccent
+                )
+
+                AuraSettingsRoute.READING_STUDIO -> KestrelReadingStudioPage(
+                    onBack = ::navigateUp,
+                    blurSettings = settings.frostedBlur,
+                    accent = accent,
+                    onAccent = onAccent
+                )
 
                 AuraSettingsRoute.PLAYER_CUSTOMIZER -> WithSettingsVm(settingsViewModel) { vm ->
                     val playerCustomization by vm.playerCustomization.collectAsStateWithLifecycle()
@@ -497,7 +518,10 @@ fun AnisuSettingsHubScreen(
                             vm.savePlayerCustomization(draft)
                             studioTargetSlot = slot
                             page = AuraSettingsRoute.ICON_CREATOR
-                        }
+                        },
+                        blurSettings = settings.frostedBlur,
+                        accent = accent,
+                        onAccent = onAccent
                     )
                 }
 
@@ -821,7 +845,6 @@ private fun WithMangaVm(
     val vm = provided ?: hiltViewModel<MangaSourceViewModel>()
     content(vm)
 }
-
 @Composable
 private fun SettingsRootContent(
     settings: AnisuUiRedesignSettings,
@@ -1624,7 +1647,6 @@ private fun FrostedBlurSettingsContent(
 
     AnisuFrostedTopBar(title = "Frosted blur", onBack = onBack, blurSettings = settings.frostedBlur)
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LayoutSettingsContent(
@@ -2346,6 +2368,8 @@ private fun PlaybackSettingsContent(
     onBack: () -> Unit,
     onUpdate: ((AnisuUiRedesignSettings) -> AnisuUiRedesignSettings) -> Unit,
     settingsViewModel: SettingsViewModel,
+    onOpenCinemaConsole: () -> Unit,
+    onOpenReadingStudio: () -> Unit,
     onOpenPlayerCustomizer: () -> Unit,
     onOpenServerSearch: () -> Unit,
     onOpenWatchParty: () -> Unit
@@ -2364,9 +2388,25 @@ private fun PlaybackSettingsContent(
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsNavRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Cinema Console",
+                        subtitle = "Gestures, captions, SuperScale FX & decoder",
+                        accent = accent,
+                        onClick = onOpenCinemaConsole
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.AutoMirrored.Rounded.MenuBook,
+                        title = "Reading Studio",
+                        subtitle = "Manga & Novel flow, Touch Grid, prose & TTS",
+                        accent = accent,
+                        onClick = onOpenReadingStudio
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
                         icon = Icons.Outlined.DashboardCustomize,
-                        title = "Player UI Customizer",
-                        subtitle = "Customize overlay buttons, icons & layout",
+                        title = "Icon Lab & Player UI",
+                        subtitle = "Customize overlay buttons, vector icons & HUD scale",
                         accent = accent,
                         onClick = onOpenPlayerCustomizer
                     )
@@ -2551,7 +2591,6 @@ private fun PlaybackSettingsContent(
 
     AnisuFrostedTopBar(title = "Playback & Player", onBack = onBack, blurSettings = settings.frostedBlur)
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServerSearchSettingsContent(

@@ -59,6 +59,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import com.kestrel.core.preferences.rememberCinemaConsoleConfig
+import com.kestrel.core.preferences.KestrelStudioConfigStore
+import com.kestrel.core.preferences.CinemaTonePalette
+import com.kestrel.core.preferences.CinemaFrameFit
+import com.kestrel.core.preferences.CinemaConsoleConfig
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.AspectRatio
@@ -66,6 +76,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -353,15 +364,31 @@ fun PlayerScreen(
     }
     var audioGainDb by remember { mutableIntStateOf(0) }
 
+    val cinemaStore = remember(context) { KestrelStudioConfigStore.get(context) }
+    val cinemaConfig = rememberCinemaConsoleConfig()
     var resizeModeIndex by remember { mutableIntStateOf(0) }
     val resizeModes = remember {
         listOf(
             AspectRatioFrameLayout.RESIZE_MODE_FIT,
             AspectRatioFrameLayout.RESIZE_MODE_FILL,
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,
+            AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
         )
     }
-    val resizeLabels = remember { listOf("Fit", "Fill", "Zoom") }
+    val resizeLabels = remember { listOf("Fit", "Fill", "Zoom", "Match Width", "Match Height") }
+    LaunchedEffect(cinemaConfig.frameFitStyle) {
+        val mapped = when (cinemaConfig.frameFitStyle) {
+            CinemaFrameFit.LETTERBOX_FIT -> 0
+            CinemaFrameFit.STRETCH_FILL -> 1
+            CinemaFrameFit.CINEMA_CROP -> 2
+            CinemaFrameFit.MATCH_WIDTH -> 3
+            CinemaFrameFit.MATCH_HEIGHT -> 4
+        }
+        if (resizeModeIndex != mapped) {
+            resizeModeIndex = mapped
+        }
+    }
 
     var positionMs by remember { mutableLongStateOf(session.resumePositionMs) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -1294,15 +1321,20 @@ fun PlayerScreen(
                 }
             }
             .onSizeChanged { containerSize = it }
-            .pointerInput(isTvLayout, isControlsLocked, sheetMode) {
-                if (isTvLayout || isControlsLocked || sheetMode != PlayerSheetMode.NONE) return@pointerInput
+            .pointerInput(isTvLayout, isControlsLocked, sheetMode, cinemaConfig.verticalEdgeSliders) {
+                if (isTvLayout || isControlsLocked || sheetMode != PlayerSheetMode.NONE || !cinemaConfig.verticalEdgeSliders) {
+                    return@pointerInput
+                }
                 var dragMode = EdgeDragHud.NONE
                 detectVerticalDragGestures(
                     onDragStart = { startOffset ->
                         val widthPx = containerSize.width.toFloat().coerceAtLeast(1f)
+                        val isLeftZone = startOffset.x < widthPx * 0.35f
+                        val isRightZone = startOffset.x > widthPx * 0.65f
+                        val swap = latestPlayerCust.swapSideBars
                         dragMode = when {
-                            startOffset.x < widthPx * 0.35f -> EdgeDragHud.BRIGHTNESS
-                            startOffset.x > widthPx * 0.65f -> EdgeDragHud.VOLUME
+                            isLeftZone -> if (swap) EdgeDragHud.VOLUME else EdgeDragHud.BRIGHTNESS
+                            isRightZone -> if (swap) EdgeDragHud.BRIGHTNESS else EdgeDragHud.VOLUME
                             else -> EdgeDragHud.NONE
                         }
                     },
@@ -1461,7 +1493,6 @@ fun PlayerScreen(
                 )
             }
         }
-
         // TV Cinematic Loading Overlay (before first frame renders)
         val showTvLoadingOverlay = isTvLayout && appCustomize.tvLoadingOverlay &&
             isBuffering && !hasReachedReadyForSource && playerError == null
@@ -2447,6 +2478,13 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                        item(key = "act_more_options") {
+                            PlayerBottomAction(
+                                icon = Icons.Outlined.MoreHoriz,
+                                label = "More",
+                                onClick = { sheetMode = PlayerSheetMode.MORE }
+                            )
+                        }
                         if (nextEp != null && playerCust.showNextPrevious && !customPositions.containsKey(PlayerIconSlot.NEXT)) {
                             item(key = "act_next") {
                                 Row(
@@ -3051,8 +3089,44 @@ fun PlayerScreen(
                                 viewModel.playEpisode(ep)
                                 sheetMode = PlayerSheetMode.NONE
                             },
+                            cinemaConfig = cinemaConfig,
+                            onBurstJump = {
+                                val jumpMs = cinemaConfig.burstJumpSeconds * 1000L
+                                val dur = exoPlayer.duration.coerceAtLeast(0L)
+                                val target = (exoPlayer.currentPosition + jumpMs).let {
+                                    if (dur > 0L) it.coerceAtMost(dur) else it
+                                }
+                                exoPlayer.seekTo(target)
+                                sheetMode = PlayerSheetMode.NONE
+                            },
+                            onToggleSuperScale = {
+                                cinemaStore.updateCinema { it.copy(superScalePackInstalled = !it.superScalePackInstalled) }
+                            },
+                            onCycleTonePalette = {
+                                val all = CinemaTonePalette.entries
+                                val next = all[(all.indexOf(cinemaConfig.tonePalette) + 1) % all.size]
+                                cinemaStore.updateCinema { it.copy(tonePalette = next) }
+                            },
+                            onToggleLiveTranslate = {
+                                cinemaStore.updateCinema { it.copy(liveCaptionTranslate = !it.liveCaptionTranslate) }
+                            },
+                            onToggleAutoSkip = {
+                                cinemaStore.updateCinema { it.copy(smartBypassEnabled = !it.smartBypassEnabled) }
+                            },
+                            onToggleEdgeGestures = {
+                                cinemaStore.updateCinema { it.copy(verticalEdgeSliders = !it.verticalEdgeSliders) }
+                            },
                             onCycleResize = {
-                                resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size
+                                val nextIdx = (resizeModeIndex + 1) % resizeModes.size
+                                resizeModeIndex = nextIdx
+                                val fit = when (nextIdx) {
+                                    1 -> CinemaFrameFit.STRETCH_FILL
+                                    2 -> CinemaFrameFit.CINEMA_CROP
+                                    3 -> CinemaFrameFit.MATCH_WIDTH
+                                    4 -> CinemaFrameFit.MATCH_HEIGHT
+                                    else -> CinemaFrameFit.LETTERBOX_FIT
+                                }
+                                cinemaStore.updateCinema { it.copy(frameFitStyle = fit) }
                             },
                             onReload = {
                                 retryCounter++
@@ -3171,8 +3245,44 @@ fun PlayerScreen(
                                 viewModel.playEpisode(ep)
                                 sheetMode = PlayerSheetMode.NONE
                             },
+                            cinemaConfig = cinemaConfig,
+                            onBurstJump = {
+                                val jumpMs = cinemaConfig.burstJumpSeconds * 1000L
+                                val dur = exoPlayer.duration.coerceAtLeast(0L)
+                                val target = (exoPlayer.currentPosition + jumpMs).let {
+                                    if (dur > 0L) it.coerceAtMost(dur) else it
+                                }
+                                exoPlayer.seekTo(target)
+                                sheetMode = PlayerSheetMode.NONE
+                            },
+                            onToggleSuperScale = {
+                                cinemaStore.updateCinema { it.copy(superScalePackInstalled = !it.superScalePackInstalled) }
+                            },
+                            onCycleTonePalette = {
+                                val all = CinemaTonePalette.entries
+                                val next = all[(all.indexOf(cinemaConfig.tonePalette) + 1) % all.size]
+                                cinemaStore.updateCinema { it.copy(tonePalette = next) }
+                            },
+                            onToggleLiveTranslate = {
+                                cinemaStore.updateCinema { it.copy(liveCaptionTranslate = !it.liveCaptionTranslate) }
+                            },
+                            onToggleAutoSkip = {
+                                cinemaStore.updateCinema { it.copy(smartBypassEnabled = !it.smartBypassEnabled) }
+                            },
+                            onToggleEdgeGestures = {
+                                cinemaStore.updateCinema { it.copy(verticalEdgeSliders = !it.verticalEdgeSliders) }
+                            },
                             onCycleResize = {
-                                resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size
+                                val nextIdx = (resizeModeIndex + 1) % resizeModes.size
+                                resizeModeIndex = nextIdx
+                                val fit = when (nextIdx) {
+                                    1 -> CinemaFrameFit.STRETCH_FILL
+                                    2 -> CinemaFrameFit.CINEMA_CROP
+                                    3 -> CinemaFrameFit.MATCH_WIDTH
+                                    4 -> CinemaFrameFit.MATCH_HEIGHT
+                                    else -> CinemaFrameFit.LETTERBOX_FIT
+                                }
+                                cinemaStore.updateCinema { it.copy(frameFitStyle = fit) }
                             },
                             onReload = {
                                 retryCounter++
@@ -3292,6 +3402,13 @@ private fun PlayerDrawerContent(
     onSelectSubtitle: (TrackOption) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectEpisode: (com.kestrel.domain.model.Episode) -> Unit,
+    cinemaConfig: CinemaConsoleConfig,
+    onBurstJump: () -> Unit,
+    onToggleSuperScale: () -> Unit,
+    onCycleTonePalette: () -> Unit,
+    onToggleLiveTranslate: () -> Unit,
+    onToggleAutoSkip: () -> Unit,
+    onToggleEdgeGestures: () -> Unit,
     onCycleResize: () -> Unit,
     onReload: () -> Unit,
     onEnterPip: () -> Unit
@@ -3733,6 +3850,206 @@ private fun PlayerDrawerContent(
                                 text = "Picture-in-Picture",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = DrawerInkPrimary
+                            )
+                        }
+                    }
+                }
+
+                item(key = "hdr_cinema_options") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DrawerSectionLabel("CINEMA OPTIONS")
+                }
+                item(key = "cinema_burst_jump") {
+                    DrawerSelectableCard(selected = false, onClick = onBurstJump) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SkipNext,
+                                    contentDescription = null,
+                                    tint = DrawerInkPrimary
+                                )
+                                Text(
+                                    text = "Burst Jump",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = DrawerInkPrimary
+                                )
+                            }
+                            Text(
+                                text = "+${cinemaConfig.burstJumpSeconds}s",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = DrawerAmber
+                            )
+                        }
+                    }
+                }
+                item(key = "cinema_superscale") {
+                    val active = cinemaConfig.superScalePackInstalled
+                    DrawerSelectableCard(selected = active, onClick = onToggleSuperScale) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (active) DrawerAmber else DrawerInkPrimary
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "SuperScale FX",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = DrawerInkPrimary
+                                    )
+                                    Text(
+                                        text = cinemaConfig.shaderPipelineMode.displayName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = DrawerInkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (active) "ON" else "OFF",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) DrawerAmber else DrawerInkSecondary
+                            )
+                        }
+                    }
+                }
+                item(key = "cinema_tone_palette") {
+                    val customTone = cinemaConfig.tonePalette != CinemaTonePalette.TRUE_NEUTRAL
+                    DrawerSelectableCard(selected = customTone, onClick = onCycleTonePalette) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Palette,
+                                    contentDescription = null,
+                                    tint = if (customTone) DrawerAmber else DrawerInkPrimary
+                                )
+                                Text(
+                                    text = "Tone Grading",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = DrawerInkPrimary
+                                )
+                            }
+                            Text(
+                                text = cinemaConfig.tonePalette.displayName,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = DrawerAmber
+                            )
+                        }
+                    }
+                }
+                item(key = "cinema_live_translate") {
+                    val active = cinemaConfig.liveCaptionTranslate
+                    DrawerSelectableCard(selected = active, onClick = onToggleLiveTranslate) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Translate,
+                                    contentDescription = null,
+                                    tint = if (active) DrawerAmber else DrawerInkPrimary
+                                )
+                                Text(
+                                    text = "Live Caption Translate",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = DrawerInkPrimary
+                                )
+                            }
+                            Text(
+                                text = if (active) cinemaConfig.translateTargetLang.uppercase(Locale.US) else "OFF",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) DrawerAmber else DrawerInkSecondary
+                            )
+                        }
+                    }
+                }
+                item(key = "cinema_auto_skip") {
+                    val active = cinemaConfig.smartBypassEnabled
+                    DrawerSelectableCard(selected = active, onClick = onToggleAutoSkip) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FastForward,
+                                    contentDescription = null,
+                                    tint = if (active) DrawerAmber else DrawerInkPrimary
+                                )
+                                Text(
+                                    text = "Smart Auto-Skip",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = DrawerInkPrimary
+                                )
+                            }
+                            Text(
+                                text = if (active) "ON" else "OFF",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) DrawerAmber else DrawerInkSecondary
+                            )
+                        }
+                    }
+                }
+                item(key = "cinema_edge_gestures") {
+                    val active = cinemaConfig.verticalEdgeSliders
+                    DrawerSelectableCard(selected = active, onClick = onToggleEdgeGestures) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.TouchApp,
+                                    contentDescription = null,
+                                    tint = if (active) DrawerAmber else DrawerInkPrimary
+                                )
+                                Text(
+                                    text = "Edge Swipe Gestures",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = DrawerInkPrimary
+                                )
+                            }
+                            Text(
+                                text = if (active) "ON" else "OFF",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) DrawerAmber else DrawerInkSecondary
                             )
                         }
                     }

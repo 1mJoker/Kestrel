@@ -2,18 +2,42 @@
 package com.kestrel.core.network
 
 import android.webkit.CookieManager
+import com.kestrel.core.preferences.KestrelSystemDeckStore
+import com.kestrel.core.preferences.TunnelProtocol
+import okhttp3.Authenticator
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Credentials
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.Route
 import org.json.JSONObject
+import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.Socket
+import java.net.SocketAddress
+import java.net.URI
 import java.net.UnknownHostException
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * Thread-safe CookieJar synchronized with Android WebView's [CookieManager] so
@@ -24,13 +48,11 @@ object KestrelCookieJar : CookieJar {
     private const val FALLBACK_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-    /**
-     * Real device Android WebView Chromium User-Agent captured at startup so OkHttp, Ktor,
-     * LNReader, IReader, Legado, and AnymeX send the exact same UA + Sec-CH-UA fingerprint as
-     * WebView — critical because Cloudflare binds `cf_clearance` strictly to the solving UA.
-     */
     @Volatile
     var defaultWebViewUserAgent: String = FALLBACK_MOBILE_UA
+
+    @Volatile
+    var globalOverrideUserAgent: String? = null
 
     private val store = ConcurrentHashMap<String, MutableList<Cookie>>()
     private val hostUserAgents = ConcurrentHashMap<String, String>()
@@ -61,13 +83,24 @@ object KestrelCookieJar : CookieJar {
     }
 
     fun getEffectiveUserAgent(url: String? = null): String =
-        getUserAgentForHost(url) ?: defaultWebViewUserAgent
+        globalOverrideUserAgent?.takeIf { it.isNotBlank() }
+            ?: getUserAgentForHost(url)
+            ?: defaultWebViewUserAgent
 
     /**
-     * Flushes Android WebView's [CookieManager], imports all cookies for [url] into the
-     * in-memory jar, and records the exact WebView [userAgent] for that host so subsequent
-     * OkHttp / Ktor / JS requests reuse `cf_clearance` with a 100% matching User-Agent.
+     * Purges all in-memory OkHttp cookies, cached host User-Agents, and Android WebView CookieManager entries.
      */
+    fun clearAllCookies() {
+        store.clear()
+        hostUserAgents.clear()
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.removeSessionCookies(null)
+            cm.flush()
+        }
+    }
+
     fun syncFromWebView(
         url: String,
         userAgent: String? = null,
@@ -91,17 +124,8 @@ object KestrelCookieJar : CookieJar {
         }
     }
 
-    /**
-     * Centralized Cloudflare / Turnstile / DDoS-Guard / WAF challenge page detector shared
-     * across WebView, IReader, LNReader, Legado, and AnymeX engines.
-     */
     private val titleTagRegex = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE)
 
-    /**
-     * Strictly detects genuine Cloudflare / DDoS-Guard / WAF interstitial challenge pages.
-     * Never false-positives on normal HTTP 200 OK pages containing Cloudflare's invisible
-     * `/cdn-cgi/challenge-platform/scripts/jsd/main.js` beacon or login Turnstile widget.
-     */
     fun isCloudflareOrWafHtml(html: String): Boolean {
         if (html.isBlank()) return false
         val head = html.take(12_288).lowercase()
@@ -167,10 +191,6 @@ object KestrelCookieJar : CookieJar {
         }
     }
 
-    /**
-     * Imports a raw `Cookie` header string (e.g. from `CookieManager.getCookie(url)` after
-     * solving a Cloudflare / WAF WebView challenge) into the in-memory jar for [url].
-     */
     fun importCookieHeader(url: String, cookieHeader: String) {
         if (url.isBlank() || cookieHeader.isBlank()) return
         val httpUrl = url.toHttpUrlOrNull() ?: return
@@ -237,7 +257,6 @@ object KestrelCookieJar : CookieJar {
         val host = url.host.lowercase()
         val merged = LinkedHashMap<String, Cookie>()
 
-        // 1. Pull fresh cookies from Android WebView CookieManager (e.g. cf_clearance).
         val webViewHeader = runCatching {
             CookieManager.getInstance().getCookie(url.toString())
         }.getOrNull()
@@ -264,7 +283,6 @@ object KestrelCookieJar : CookieJar {
             }
         }
 
-        // 2. Overlay in-memory cookies saved by OkHttp responses.
         for ((domainKey, list) in store) {
             if (host == domainKey || host.endsWith(".$domainKey")) {
                 synchronized(list) {
@@ -282,10 +300,10 @@ object KestrelCookieJar : CookieJar {
 }
 
 /**
- * Fast DNS with automatic DNS-over-HTTPS fallback.
- * Uses System DNS immediately when valid (zero extra latency on healthy networks),
- * and falls back to DoH (with short timeouts & dead-endpoint cooldown) when
- * system DNS fails or returns hijacked loopback/unspecified addresses.
+ * Adaptive DNS resolver honoring [KestrelSystemDeckStore] NetShield DoH configuration:
+ * - When Encrypted DNS Shield is enabled: queries the selected DoH upstream FIRST (Cloudflare,
+ *   Google, Quad9, AdGuard, NextDNS, or Custom), falling back cleanly to secondary DoH or System DNS.
+ * - When disabled: uses System DNS immediately with DoH fallback when ISP DNS fails or hijacks.
  */
 object KestrelDohDns : Dns {
     private data class CacheEntry(val addresses: List<InetAddress>, val expiresAtMs: Long)
@@ -302,23 +320,37 @@ object KestrelDohDns : Dns {
             .dns(Dns.SYSTEM)
             .connectTimeout(2500, TimeUnit.MILLISECONDS)
             .readTimeout(2500, TimeUnit.MILLISECONDS)
-            .callTimeout(3000, TimeUnit.MILLISECONDS)
+            .callTimeout(3200, TimeUnit.MILLISECONDS)
             .build()
     }
 
-    private val dohEndpoints = listOf(
+    private val fallbackDohEndpoints = listOf(
         "https://dns.google/resolve",
         "https://1.1.1.1/dns-query"
     )
+
+    private val bootstrapHosts = setOf(
+        "1.1.1.1",
+        "dns.google",
+        "cloudflare-dns.com",
+        "dns.quad9.net",
+        "dns.adguard-dns.com",
+        "dns.nextdns.io"
+    )
+
+    fun clearCache() {
+        cache.clear()
+        endpointCooldownUntil.clear()
+    }
 
     override fun lookup(hostname: String): List<InetAddress> {
         val cleanHost = hostname.trim().lowercase()
         if (cleanHost.isEmpty()) throw UnknownHostException(hostname)
 
-        // Direct IP literals or DoH bootstrap hosts go straight to system DNS.
-        if (cleanHost == "1.1.1.1" || cleanHost == "dns.google" ||
-            cleanHost == "cloudflare-dns.com" || isIpLiteral(cleanHost)
-        ) {
+        val netCfg = KestrelSystemDeckStore.current.netShield
+        val customDohHost = netCfg.customDohEndpoint.toHttpUrlOrNull()?.host?.lowercase()
+
+        if (cleanHost in bootstrapHosts || cleanHost == customDohHost || isIpLiteral(cleanHost)) {
             return Dns.SYSTEM.lookup(hostname)
         }
 
@@ -329,20 +361,30 @@ object KestrelDohDns : Dns {
             }
         }
 
-        // Try system DNS first; return immediately if valid so healthy networks never block on DoH.
-        val systemResult = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull()
-        val validSystem = systemResult?.filterNot {
-            it.isLoopbackAddress || it.isAnyLocalAddress || it.hostAddress == "0.0.0.0"
-        }.orEmpty()
-
-        val finalList = if (validSystem.isNotEmpty()) {
-            validSystem
+        val finalList = if (netCfg.encryptedDnsEnabled) {
+            val primaryEndpoint = netCfg.resolveDohEndpoint()
+            val orderedEndpoints = (listOf(primaryEndpoint) + fallbackDohEndpoints).distinct()
+            val dohFirst = resolveViaDoh(cleanHost, now, orderedEndpoints)
+            if (dohFirst.isNotEmpty()) {
+                dohFirst
+            } else {
+                runCatching { Dns.SYSTEM.lookup(hostname) }.getOrDefault(emptyList())
+            }
         } else {
-            val dohResult = resolveViaDoh(cleanHost, now)
+            val systemResult = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull()
+            val validSystem = systemResult?.filterNot {
+                it.isLoopbackAddress || it.isAnyLocalAddress || it.hostAddress == "0.0.0.0"
+            }.orEmpty()
             when {
-                dohResult.isNotEmpty() -> dohResult
-                !systemResult.isNullOrEmpty() -> systemResult
-                else -> emptyList()
+                validSystem.isNotEmpty() -> validSystem
+                else -> {
+                    val dohFallback = resolveViaDoh(cleanHost, now, fallbackDohEndpoints)
+                    when {
+                        dohFallback.isNotEmpty() -> dohFallback
+                        !systemResult.isNullOrEmpty() -> systemResult
+                        else -> emptyList()
+                    }
+                }
             }
         }
 
@@ -358,8 +400,9 @@ object KestrelDohDns : Dns {
         return finalList
     }
 
-    private fun resolveViaDoh(hostname: String, nowMs: Long): List<InetAddress> {
-        for (endpoint in dohEndpoints) {
+    private fun resolveViaDoh(hostname: String, nowMs: Long, endpoints: List<String>): List<InetAddress> {
+        for (endpoint in endpoints) {
+            if (endpoint.isBlank()) continue
             val blockedUntil = endpointCooldownUntil[endpoint] ?: 0L
             if (blockedUntil > nowMs) continue
             val resolved = queryEndpoint(endpoint, hostname)
@@ -371,8 +414,9 @@ object KestrelDohDns : Dns {
 
     private fun queryEndpoint(endpoint: String, hostname: String): List<InetAddress> {
         return runCatching {
+            val sep = if ('?' in endpoint) "&" else "?"
             val req = Request.Builder()
-                .url("$endpoint?name=$hostname&type=A")
+                .url("$endpoint${sep}name=$hostname&type=A")
                 .header("Accept", "application/dns-json")
                 .get()
                 .build()
@@ -398,5 +442,138 @@ object KestrelDohDns : Dns {
 
     private fun isIpLiteral(host: String): Boolean {
         return host.all { it.isDigit() || it == '.' } || host.contains(':')
+    }
+}
+
+/**
+ * Live runtime controller connecting [KestrelSystemDeckStore.current.netShield] directly to
+ * OkHttp's User-Agent interceptor, dynamic HTTP/SOCKS5 proxy selector, proxy authenticator,
+ * and dynamic Strict TLS Guard without needing an app restart.
+ */
+object KestrelNetShieldRuntime {
+
+    private val systemTrustManager: X509TrustManager by lazy {
+        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        factory.init(null as KeyStore?)
+        factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+    }
+
+    private val dynamicTrustManager: X509TrustManager = object : X509TrustManager {
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            if (KestrelSystemDeckStore.current.netShield.strictTlsGuard) {
+                systemTrustManager.checkClientTrusted(chain, authType)
+            }
+        }
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            if (KestrelSystemDeckStore.current.netShield.strictTlsGuard) {
+                systemTrustManager.checkServerTrusted(chain, authType)
+            }
+        }
+
+        override fun getAcceptedIssuers(): Array<X509Certificate> = systemTrustManager.acceptedIssuers
+    }
+
+    private val dynamicHostnameVerifier = HostnameVerifier { hostname, session ->
+        if (KestrelSystemDeckStore.current.netShield.strictTlsGuard) {
+            HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session)
+        } else {
+            true
+        }
+    }
+
+    private val dynamicProxySelector = object : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> {
+            val cfg = KestrelSystemDeckStore.current.netShield
+            if (!cfg.isTunnelActive()) return listOf(Proxy.NO_PROXY)
+            val host = cfg.tunnelHost.trim()
+            val port = cfg.tunnelPort.coerceIn(1, 65535)
+            val type = when (cfg.tunnelProtocol) {
+                TunnelProtocol.HTTP -> Proxy.Type.HTTP
+                TunnelProtocol.SOCKS5 -> Proxy.Type.SOCKS
+            }
+            return listOf(Proxy(type, InetSocketAddress.createUnresolved(host, port)))
+        }
+
+        override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+            // Surface errors naturally to caller; never silently hang.
+        }
+    }
+
+    private val dynamicProxyAuthenticator = object : Authenticator {
+        override fun authenticate(route: Route?, response: Response): Request? {
+            val cfg = KestrelSystemDeckStore.current.netShield
+            if (!cfg.isTunnelActive() || cfg.tunnelUsername.isBlank()) return null
+            if (response.request.header("Proxy-Authorization") != null) return null
+            val credential = Credentials.basic(cfg.tunnelUsername, cfg.tunnelPassword)
+            return response.request.newBuilder()
+                .header("Proxy-Authorization", credential)
+                .build()
+        }
+    }
+
+    private val userAgentInterceptor = Interceptor { chain ->
+        val req = chain.request()
+        val overrideUa = KestrelSystemDeckStore.current.netShield.resolveOverrideUserAgent()
+        val updated = if (!overrideUa.isNullOrBlank()) {
+            req.newBuilder().header("User-Agent", overrideUa).build()
+        } else {
+            req
+        }
+        chain.proceed(updated)
+    }
+
+    /**
+     * Installs all live NetShield hooks onto the shared OkHttpClient.Builder.
+     */
+    fun applyNetShield(builder: OkHttpClient.Builder): OkHttpClient.Builder {
+        builder
+            .addInterceptor(userAgentInterceptor)
+            .proxySelector(dynamicProxySelector)
+            .proxyAuthenticator(dynamicProxyAuthenticator)
+
+        runCatching {
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(null, arrayOf<TrustManager>(dynamicTrustManager), SecureRandom())
+            builder.sslSocketFactory(sslContext.socketFactory, dynamicTrustManager)
+            builder.hostnameVerifier(dynamicHostnameVerifier)
+        }
+        return builder
+    }
+
+    /**
+     * Synchronizes global runtime singletons (DoH cache, SOCKS5 JVM Authenticator, UA override)
+     * immediately after any NetShield setting changes.
+     */
+    fun syncFromStore() {
+        val cfg = KestrelSystemDeckStore.current.netShield
+        KestrelCookieJar.globalOverrideUserAgent = cfg.resolveOverrideUserAgent()
+        KestrelDohDns.clearCache()
+
+        if (cfg.isTunnelActive() && cfg.tunnelUsername.isNotBlank()) {
+            java.net.Authenticator.setDefault(
+                object : java.net.Authenticator() {
+                    override fun getPasswordAuthentication(): PasswordAuthentication {
+                        return PasswordAuthentication(
+                            cfg.tunnelUsername,
+                            cfg.tunnelPassword.toCharArray()
+                        )
+                    }
+                }
+            )
+        } else {
+            java.net.Authenticator.setDefault(null)
+        }
+    }
+
+    /**
+     * Performs a real TCP handshake against [host]:[port] and returns elapsed latency in milliseconds.
+     */
+    fun probeProxyLatency(host: String, port: Int, timeoutMs: Int = 3500): Result<Long> = runCatching {
+        val startNs = System.nanoTime()
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(host.trim(), port.coerceIn(1, 65535)), timeoutMs)
+        }
+        ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
     }
 }
