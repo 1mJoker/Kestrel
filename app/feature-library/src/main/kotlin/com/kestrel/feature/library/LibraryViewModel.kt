@@ -4,10 +4,13 @@ package com.kestrel.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kestrel.core.download.HighSpeedDownloadManager
+import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.DownloadTask
 import com.kestrel.domain.model.LibraryEntry
+import com.kestrel.domain.model.UiLayoutMode
 import com.kestrel.domain.playback.PlaybackSessionManager
 import com.kestrel.domain.repository.LibraryRepository
+import com.kestrel.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,19 +36,22 @@ data class LibraryUiState(
     // Retained in state for HomeScreen's Continue Watching rail (consumed by KestrelAppShell)
     val continueWatching: List<LibraryEntry> = emptyList(),
     val favorites: List<LibraryEntry> = emptyList(),
-    val history: List<LibraryEntry> = emptyList()
+    val history: List<LibraryEntry> = emptyList(),
+    val anisuSettings: AnisuUiRedesignSettings = AnisuUiRedesignSettings(),
+    val isAnisuGlass: Boolean = true
 )
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val highSpeedDownloadManager: HighSpeedDownloadManager,
-    private val playbackSessionManager: PlaybackSessionManager
+    private val playbackSessionManager: PlaybackSessionManager,
+    settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     private val selectedTab = MutableStateFlow(LibraryTab.DOWNLOADS)
 
-    val uiState: StateFlow<LibraryUiState> = combine(
+    private val libraryState = combine(
         selectedTab,
         highSpeedDownloadManager.downloads,
         libraryRepository.continueWatching,
@@ -58,6 +64,16 @@ class LibraryViewModel @Inject constructor(
             continueWatching = cw,
             favorites = favs,
             history = hist
+        )
+    }
+
+    val uiState: StateFlow<LibraryUiState> = combine(
+        libraryState,
+        settingsRepository.appCustomizeSettings
+    ) { base, customize ->
+        base.copy(
+            anisuSettings = customize.anisuRedesign,
+            isAnisuGlass = customize.uiLayoutMode == UiLayoutMode.ANISU_GLASS
         )
     }.stateIn(
         scope = viewModelScope,

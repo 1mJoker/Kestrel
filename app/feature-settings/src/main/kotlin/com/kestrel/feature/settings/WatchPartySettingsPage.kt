@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,14 +21,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Group
@@ -43,7 +43,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,19 +54,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kestrel.core.designsystem.CrystalGlassCard
-import com.kestrel.core.designsystem.CrystalGlassCircleButton
-import com.kestrel.core.designsystem.KestrelTheme
+import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
+import com.kestrel.core.designsystem.AnisuFrostedCard
+import com.kestrel.core.designsystem.AnisuFrostedTopBar
+import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.kestrelNavClearance
 import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.domain.model.PublicWatchPartyRoom
 import com.kestrel.domain.model.WatchPartyUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WatchPartySettingsPage(
     partyState: WatchPartyUiState,
@@ -80,7 +82,10 @@ fun WatchPartySettingsPage(
     onSendChat: (String) -> Unit,
     onSaveRelayUrl: (String) -> Unit
 ) {
-    val colors = KestrelTheme.colors
+    val style = rememberAuraResolvedStyle()
+    val accent = style.accent
+    val onAccent = style.onAccent
+    val blur = style.blurSettings
     val context = LocalContext.current
     val navClearance = kestrelNavClearance()
     var codeInput by remember { mutableStateOf("") }
@@ -96,498 +101,513 @@ fun WatchPartySettingsPage(
         onRefreshPublicRooms()
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navClearance + 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        flingBehavior = rememberKestrelFling()
-    ) {
-        item(key = "wp_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CrystalGlassCircleButton(
-                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.textPrimary,
-                    onClick = onBack
-                )
-                Column {
-                    Text("Watch Party", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    Text("Host Public or Private rooms, browse live codes & chat", fontSize = 12.5.sp, color = colors.textSecondary)
-                }
-            }
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!style.isInsideAuraHost) {
+            AnisuAmbientCirclesBackground(settings = style.settings)
         }
 
-        // ACTIVE PARTY CARD + LIVE CHAT RIGHT HERE
-        if (partyState.isInParty) {
-            item(key = "wp_active") {
-                val roomCode = partyState.roomCode.orEmpty()
-                CrystalGlassCard(elevated = true, tintOverride = colors.accent) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+        WithoutPlatformOverscroll {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 92.dp,
+                    bottom = navClearance + 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                flingBehavior = rememberKestrelFling()
+            ) {
+                if (partyState.isInParty) {
+                    item(key = "wp_active") {
+                        val roomCode = partyState.roomCode.orEmpty()
+                        AuraSectionLabel("ACTIVE WATCH PARTY")
+                        AnisuFrostedCard(
+                            blurSettings = blur,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = partyState.roomName.ifBlank { "Active Watch Party" },
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${partyState.participants.size} of ${partyState.maxSeats} people in this party",
-                                    fontSize = 12.sp,
-                                    color = colors.textSecondary
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (partyState.isPublic) colors.accent.copy(alpha = 0.20f)
-                                        else colors.surfaceHigh
-                                    )
-                                    .border(
-                                        0.8.dp,
-                                        if (partyState.isPublic) colors.accent else colors.borderSubtle,
-                                        RoundedCornerShape(10.dp)
-                                    )
-                                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (partyState.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
-                                    contentDescription = null,
-                                    tint = if (partyState.isPublic) colors.accent else colors.textSecondary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = if (partyState.isPublic) "Public" else "Private",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (partyState.isPublic) colors.accent else colors.textPrimary
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = roomCode.chunked(1).joinToString("  "),
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.textPrimary
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                IconButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(ClipData.newPlainText("Kizaku Watch Party", roomCode))
-                                        copiedCode = true
-                                    }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Code", tint = colors.accent)
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val shareText = "Join my Kizaku Watch Party \"${partyState.roomName.ifBlank { "Watch Party" }}\" with code: $roomCode"
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, shareText)
-                                        }
-                                        runCatching {
-                                            context.startActivity(Intent.createChooser(intent, "Share Party Code"))
-                                        }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = partyState.roomName.ifBlank { "Active Watch Party" },
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${partyState.participants.size} of ${partyState.maxSeats} people in this party",
+                                            fontSize = 12.sp,
+                                            color = style.textSecondary
+                                        )
                                     }
-                                ) {
-                                    Icon(Icons.Outlined.Share, contentDescription = "Share Code", tint = colors.textPrimary)
-                                }
-                            }
-                        }
-                        if (copiedCode) {
-                            Text("Party code copied to clipboard!", fontSize = 11.5.sp, color = colors.statusSuccess)
-                        }
-
-                        // Live Members Row
-                        if (partyState.participants.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                partyState.participants.take(6).forEach { member ->
-                                    Box(
+                                    Row(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(colors.surfaceHigh.copy(alpha = 0.75f))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .background(
+                                                if (partyState.isPublic) accent.copy(alpha = 0.18f)
+                                                else Color.White.copy(alpha = 0.08f)
+                                            )
+                                            .border(
+                                                0.8.dp,
+                                                if (partyState.isPublic) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        Icon(
+                                            imageVector = if (partyState.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                                            contentDescription = null,
+                                            tint = if (partyState.isPublic) accent else style.textSecondary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                         Text(
-                                            text = if (member.isHost) "${member.displayName} (Host)" else member.displayName,
+                                            text = if (partyState.isPublic) "Public" else "Private",
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.textPrimary,
-                                            maxLines = 1
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (partyState.isPublic) accent else Color.White
                                         )
                                     }
                                 }
-                            }
-                        }
 
-                        HorizontalDivider(color = colors.borderSubtle.copy(alpha = 0.5f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = roomCode.chunked(1).joinToString("  "),
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(
+                                            onClick = {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Kizaku Watch Party", roomCode))
+                                                copiedCode = true
+                                            }
+                                        ) {
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Code", tint = accent)
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val shareText = "Join my Kizaku Watch Party \"${partyState.roomName.ifBlank { "Watch Party" }}\" with code: $roomCode"
+                                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                                }
+                                                runCatching {
+                                                    context.startActivity(Intent.createChooser(intent, "Share Party Code"))
+                                                }
+                                            }
+                                        ) {
+                                            Icon(Icons.Outlined.Share, contentDescription = "Share Code", tint = Color.White)
+                                        }
+                                    }
+                                }
+                                if (copiedCode) {
+                                    Text(
+                                        text = "Party code copied to clipboard!",
+                                        fontSize = 12.sp,
+                                        color = Color(0xFF4ADE80)
+                                    )
+                                }
 
-                        // Built-in Live Chat inside Party Lobby
-                        Text("Live Party Chat", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.canvas.copy(alpha = 0.55f))
-                                .border(0.8.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (partyState.messages.isEmpty()) {
-                                Text(
-                                    text = "Say hello! Everyone in this room sees messages live.",
-                                    fontSize = 12.sp,
-                                    color = colors.textMuted
-                                )
-                            } else {
-                                partyState.messages.takeLast(8).forEach { msg ->
-                                    val isMe = msg.senderId == partyState.localUserId
+                                if (partyState.participants.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        partyState.participants.take(6).forEach { member ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color.White.copy(alpha = 0.08f))
+                                                    .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (member.isHost) "${member.displayName} (Host)" else member.displayName,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = Color.White,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = style.divider)
+
+                                Text("Live Party Chat", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.04f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (partyState.messages.isEmpty()) {
+                                        Text(
+                                            text = "Say hello! Everyone in this room sees messages live.",
+                                            fontSize = 12.sp,
+                                            color = style.textMuted
+                                        )
+                                    } else {
+                                        partyState.messages.takeLast(8).forEach { msg ->
+                                            val isMe = msg.senderId == partyState.localUserId
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(if (isMe) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (isMe) "You" else msg.senderName,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isMe) accent else style.textSecondary
+                                                    )
+                                                    Text(
+                                                        text = msg.text,
+                                                        fontSize = 12.5.sp,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(
+                                        OutlinedTextField(
+                                            value = chatInput,
+                                            onValueChange = { chatInput = it.take(240) },
+                                            singleLine = true,
+                                            placeholder = { Text("Type a message...", fontSize = 12.sp, color = style.textMuted) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = auraTextFieldColors(accent)
+                                        )
+                                        Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (isMe) colors.accent.copy(alpha = 0.22f) else colors.surfaceHigh)
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(if (chatInput.isNotBlank()) accent else Color.White.copy(alpha = 0.08f))
+                                                .clickable(enabled = chatInput.isNotBlank()) {
+                                                    onSendChat(chatInput)
+                                                    chatInput = ""
+                                                },
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = if (isMe) "You" else msg.senderName,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isMe) colors.accent else colors.textSecondary
-                                            )
-                                            Text(
-                                                text = msg.text,
-                                                fontSize = 12.5.sp,
-                                                color = colors.textPrimary
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.Send,
+                                                contentDescription = "Send",
+                                                tint = if (chatInput.isNotBlank()) onAccent else style.textMuted,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
                                 }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = chatInput,
-                                    onValueChange = { chatInput = it.take(240) },
-                                    singleLine = true,
-                                    placeholder = { Text("Type a message...", fontSize = 12.sp, color = colors.textMuted) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = colors.accent,
-                                        unfocusedBorderColor = colors.borderSubtle,
-                                        focusedTextColor = colors.textPrimary,
-                                        unfocusedTextColor = colors.textPrimary
-                                    )
-                                )
+
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(if (chatInput.isNotBlank()) colors.accent else colors.surfaceHigh)
-                                        .clickable(enabled = chatInput.isNotBlank()) {
-                                            onSendChat(chatInput)
-                                            chatInput = ""
-                                        },
+                                        .fillMaxWidth()
+                                        .height(46.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFFF43F5E).copy(alpha = 0.16f))
+                                        .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                        .clickable(onClick = onLeaveParty),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.Send,
-                                        contentDescription = "Send",
-                                        tint = if (chatInput.isNotBlank()) colors.onAccent else colors.textMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Logout, contentDescription = null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(16.dp))
+                                        Text("Leave Party", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
+                    }
+                }
 
-                        Button(
-                            onClick = onLeaveParty,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.statusError, contentColor = colors.onAccent),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                item(key = "wp_host") {
+                    AuraSectionLabel("CREATE A WATCH PARTY")
+                    AnisuFrostedCard(blurSettings = blur, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Leave Party", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // HOST NEW PARTY CARD (Party Name + Public / Private Toggle!)
-        item(key = "wp_host") {
-            CrystalGlassCard(elevated = true) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("Create a Watch Party", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    OutlinedTextField(
-                        value = partyNameInput,
-                        onValueChange = { partyNameInput = it.take(40) },
-                        singleLine = true,
-                        label = { Text("Party Name", fontSize = 12.sp) },
-                        placeholder = { Text("e.g. Anime Night, Naruto Watch Party...", color = colors.textMuted) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.borderSubtle,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary
-                        )
-                    )
-
-                    // Public vs Private Room Mode Selector
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        PartyVisibilityChoiceCard(
-                            title = "Public",
-                            subtitle = "Visible live to all users",
-                            icon = Icons.Outlined.Public,
-                            selected = hostIsPublic,
-                            onClick = { hostIsPublic = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PartyVisibilityChoiceCard(
-                            title = "Private",
-                            subtitle = "Invite code only",
-                            icon = Icons.Outlined.Lock,
-                            selected = !hostIsPublic,
-                            onClick = { hostIsPublic = false },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            onCreateParty(partyNameInput.trim(), hostIsPublic)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
-                    ) {
-                        Icon(
-                            imageVector = if (hostIsPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (hostIsPublic) "Host Public Party" else "Host Private Party",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        // JOIN BY CODE CARD
-        item(key = "wp_join") {
-            CrystalGlassCard {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Join with Party Code", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    Text(
-                        text = "Enter a private invite code or any public party code to join & chat live.",
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = codeInput,
-                            onValueChange = { next ->
-                                codeInput = next.uppercase().filter { it.isLetterOrDigit() }.take(6)
-                            },
-                            singleLine = true,
-                            placeholder = { Text("6-char code (e.g. WCHM5V)", color = colors.textMuted, fontSize = 13.sp) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = colors.borderSubtle,
-                                focusedTextColor = colors.textPrimary,
-                                unfocusedTextColor = colors.textPrimary
+                            OutlinedTextField(
+                                value = partyNameInput,
+                                onValueChange = { partyNameInput = it.take(40) },
+                                singleLine = true,
+                                label = { Text("Party Name", fontSize = 12.sp) },
+                                placeholder = { Text("e.g. Anime Night, Naruto Watch Party...", color = style.textMuted) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = auraTextFieldColors(accent)
                             )
-                        )
-                        Button(
-                            onClick = { onJoinParty(codeInput) },
-                            enabled = codeInput.length == 6,
-                            modifier = Modifier.height(52.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
-                        ) {
-                            Text("Join", fontWeight = FontWeight.Bold)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                PartyVisibilityChoiceCard(
+                                    title = "Public",
+                                    subtitle = "Visible live to all users",
+                                    icon = Icons.Outlined.Public,
+                                    selected = hostIsPublic,
+                                    accent = accent,
+                                    onClick = { hostIsPublic = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PartyVisibilityChoiceCard(
+                                    title = "Private",
+                                    subtitle = "Invite code only",
+                                    icon = Icons.Outlined.Lock,
+                                    selected = !hostIsPublic,
+                                    accent = accent,
+                                    onClick = { hostIsPublic = false },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    onCreateParty(partyNameInput.trim(), hostIsPublic)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                            ) {
+                                Icon(
+                                    imageVector = if (hostIsPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (hostIsPublic) "Host Public Party" else "Host Private Party",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
-                    partyState.statusMessage?.takeIf { it.isNotBlank() }?.let { statusText ->
-                        Text(statusText, fontSize = 12.sp, color = colors.accent)
-                    }
                 }
-            }
-        }
 
-        // LIVE PUBLIC WATCH PARTIES DIRECTORY (Tap any party to view member count & join!)
-        item(key = "wp_public_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Outlined.Public, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                    Column {
-                        Text("Live Public Parties", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("Tap a party name to see live member count & join", fontSize = 11.5.sp, color = colors.textSecondary)
+                item(key = "wp_join") {
+                    AuraSectionLabel("JOIN WITH PARTY CODE")
+                    AnisuFrostedCard(blurSettings = blur, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Enter a private invite code or any public party code to join & chat live.",
+                                fontSize = 12.5.sp,
+                                color = style.textSecondary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = codeInput,
+                                    onValueChange = { next ->
+                                        codeInput = next.uppercase().filter { it.isLetterOrDigit() }.take(6)
+                                    },
+                                    singleLine = true,
+                                    placeholder = { Text("6-char code (e.g. WCHM5V)", color = style.textMuted, fontSize = 13.sp) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = auraTextFieldColors(accent)
+                                )
+                                Button(
+                                    onClick = { onJoinParty(codeInput) },
+                                    enabled = codeInput.length == 6,
+                                    modifier = Modifier.height(52.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                                ) {
+                                    Text("Join", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            partyState.statusMessage?.takeIf { it.isNotBlank() }?.let { statusText ->
+                                Text(statusText, fontSize = 12.sp, color = accent)
+                            }
+                        }
                     }
                 }
-                if (partyState.isLoadingPublicRooms) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.accent)
-                } else {
-                    IconButton(onClick = onRefreshPublicRooms) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Public Parties", tint = colors.accent)
-                    }
-                }
-            }
-        }
 
-        if (partyState.publicRooms.isEmpty()) {
-            item(key = "wp_public_empty") {
-                CrystalGlassCard {
-                    Column(
+                item(key = "wp_public_header") {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("No live public parties right now", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                        Text(
-                            text = "Host a Public Party above and it will appear live here for everyone to join & chat!",
-                            fontSize = 12.sp,
-                            color = colors.textSecondary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AuraCircleIconBadge(
+                                icon = Icons.Outlined.Public,
+                                accent = accent,
+                                size = 34.dp
+                            )
+                            Column {
+                                Text("Live Public Parties", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Tap a party name to see live member count & join", fontSize = 12.sp, color = style.textSecondary)
+                            }
+                        }
+                        if (partyState.isLoadingPublicRooms) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = accent)
+                        } else {
+                            IconButton(onClick = onRefreshPublicRooms) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Public Parties", tint = accent)
+                            }
+                        }
+                    }
+                }
+
+                if (partyState.publicRooms.isEmpty()) {
+                    item(key = "wp_public_empty") {
+                        AnisuFrostedCard(blurSettings = blur, modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("No live public parties right now", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                Text(
+                                    text = "Host a Public Party above and it will appear live here for everyone to join & chat!",
+                                    fontSize = 12.5.sp,
+                                    color = style.textSecondary
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(partyState.publicRooms, key = { "pub_${it.roomCode}" }) { room ->
+                        val isExpanded = expandedPublicCode == room.roomCode
+                        val isCurrentRoom = partyState.roomCode == room.roomCode
+                        PublicPartyRoomCard(
+                            room = room,
+                            expanded = isExpanded,
+                            isJoined = isCurrentRoom,
+                            accent = accent,
+                            onAccent = onAccent,
+                            onToggleExpand = {
+                                expandedPublicCode = if (isExpanded) null else room.roomCode
+                            },
+                            onJoin = {
+                                onJoinParty(room.roomCode)
+                            }
                         )
                     }
                 }
-            }
-        } else {
-            items(partyState.publicRooms, key = { "pub_${it.roomCode}" }) { room ->
-                val isExpanded = expandedPublicCode == room.roomCode
-                val isCurrentRoom = partyState.roomCode == room.roomCode
-                PublicPartyRoomCard(
-                    room = room,
-                    expanded = isExpanded,
-                    isJoined = isCurrentRoom,
-                    onToggleExpand = {
-                        expandedPublicCode = if (isExpanded) null else room.roomCode
-                    },
-                    onJoin = {
-                        onJoinParty(room.roomCode)
+
+                item(key = "wp_relay") {
+                    AuraSectionLabel("RELAY SERVER")
+                    AnisuFrostedCard(blurSettings = blur, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AuraCircleIconBadge(
+                                    icon = Icons.Outlined.Link,
+                                    accent = accent,
+                                    size = 34.dp
+                                )
+                                Text("Custom WebSocket Relay (Optional)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                            Text(
+                                text = "Public & Private Watch Parties work automatically with the built-in relay, or enter your GitHub Cloudflare Worker wss:// URL.",
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                color = style.textSecondary
+                            )
+                            OutlinedTextField(
+                                value = relayInput,
+                                onValueChange = {
+                                    relayInput = it
+                                    relaySavedNotice = false
+                                },
+                                singleLine = true,
+                                placeholder = { Text("wss://your-kestrel-relay.workers.dev", color = style.textMuted) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = auraTextFieldColors(accent)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onSaveRelayUrl(relayInput)
+                                        relaySavedNotice = true
+                                        onRefreshPublicRooms()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (relaySavedNotice) "Relay Saved" else "Save Relay Server",
+                                    color = if (relaySavedNotice) Color(0xFF4ADE80) else Color.White,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
-                )
+                }
             }
         }
 
-        // Optional Custom GitHub / Cloudflare Worker WebSocket Relay
-        item(key = "wp_relay") {
-            CrystalGlassCard {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Link, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                        Text("Custom WebSocket Relay (Optional)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    }
-                    Text(
-                        text = "Public & Private Watch Parties work automatically with the built-in relay, or enter your GitHub Cloudflare Worker wss:// URL.",
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
-                    OutlinedTextField(
-                        value = relayInput,
-                        onValueChange = {
-                            relayInput = it
-                            relaySavedNotice = false
-                        },
-                        singleLine = true,
-                        placeholder = { Text("wss://your-kestrel-relay.workers.dev", color = colors.textMuted) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.borderSubtle,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary
-                        )
-                    )
-                    Button(
-                        onClick = {
-                            onSaveRelayUrl(relayInput)
-                            relaySavedNotice = true
-                            onRefreshPublicRooms()
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceHigh, contentColor = colors.textPrimary),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (relaySavedNotice) "Relay Saved" else "Save Relay Server", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
+        AnisuFrostedTopBar(
+            title = "Watch Party",
+            onBack = onBack,
+            blurSettings = blur
+        )
     }
 }
 
@@ -595,19 +615,19 @@ fun WatchPartySettingsPage(
 private fun PartyVisibilityChoiceCard(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     selected: Boolean,
+    accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = KestrelTheme.colors
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.16f) else colors.surfaceHigh.copy(alpha = 0.65f))
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f))
             .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colors.accent else colors.borderSubtle,
+                width = if (selected) 1.5.dp else 0.75.dp,
+                color = if (selected) accent else Color.White.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(14.dp)
             )
             .clickable(onClick = onClick)
@@ -621,20 +641,20 @@ private fun PartyVisibilityChoiceCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) colors.accent else colors.textSecondary,
+                tint = if (selected) accent else Color.White.copy(alpha = 0.68f),
                 modifier = Modifier.size(16.dp)
             )
             Text(
                 text = title,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) colors.accent else colors.textPrimary
+                color = if (selected) accent else Color.White
             )
         }
         Text(
             text = subtitle,
             fontSize = 11.sp,
-            color = colors.textSecondary,
+            color = Color.White.copy(alpha = 0.62f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -646,20 +666,30 @@ private fun PublicPartyRoomCard(
     room: PublicWatchPartyRoom,
     expanded: Boolean,
     isJoined: Boolean,
+    accent: Color,
+    onAccent: Color,
     onToggleExpand: () -> Unit,
     onJoin: () -> Unit
 ) {
-    val colors = KestrelTheme.colors
-    CrystalGlassCard(
-        elevated = expanded || isJoined,
-        tintOverride = if (expanded || isJoined) colors.accent else null
+    val style = rememberAuraResolvedStyle()
+    AnisuFrostedCard(
+        blurSettings = style.blurSettings,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (expanded || isJoined) {
+                    Modifier.border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggleExpand)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -675,14 +705,14 @@ private fun PublicPartyRoomCard(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF22C55E))
+                            .background(accent)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = room.roomName.ifBlank { "Public Watch Party" },
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -691,8 +721,8 @@ private fun PublicPartyRoomCard(
                                 append("Host: ${room.hostName}")
                                 if (room.mediaTitle.isNotBlank()) append(" • ${room.mediaTitle}")
                             },
-                            fontSize = 11.5.sp,
-                            color = colors.textSecondary,
+                            fontSize = 12.sp,
+                            color = style.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -701,23 +731,22 @@ private fun PublicPartyRoomCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
-                        .background(colors.accent.copy(alpha = 0.16f))
-                        .border(0.8.dp, colors.accent.copy(alpha = 0.50f), RoundedCornerShape(9.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(0.8.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = room.roomCode,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = colors.accent,
+                        color = accent,
                         letterSpacing = 1.2.sp
                     )
                 }
             }
 
-            // Clicking the party name reveals live member count & Join button!
             if (expanded) {
-                HorizontalDivider(color = colors.borderSubtle.copy(alpha = 0.45f))
+                HorizontalDivider(color = style.divider)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -730,14 +759,14 @@ private fun PublicPartyRoomCard(
                         Icon(
                             imageVector = Icons.Outlined.Group,
                             contentDescription = null,
-                            tint = colors.accent,
+                            tint = accent,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "${room.memberCount} / ${room.maxSeats} users currently in party",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary
+                            color = Color.White
                         )
                     }
                     Button(
@@ -746,8 +775,8 @@ private fun PublicPartyRoomCard(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
+                            containerColor = accent,
+                            contentColor = onAccent
                         )
                     ) {
                         Text(

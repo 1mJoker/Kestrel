@@ -98,6 +98,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -292,14 +293,15 @@ fun AnisuSettingsHubScreen(
     Box(modifier = modifier.fillMaxSize()) {
         AnisuAmbientCirclesBackground(settings = settings)
 
-        AnimatedContent(
-            targetState = page,
-            transitionSpec = {
-                (fadeIn() + slideInHorizontally { it / 12 }) togetherWith
-                    (fadeOut() + slideOutHorizontally { -it / 14 })
-            },
-            label = "aura_settings_page"
-        ) { activePage ->
+        CompositionLocalProvider(LocalAuraDesignSettings provides settings) {
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    (fadeIn() + slideInHorizontally { it / 12 }) togetherWith
+                        (fadeOut() + slideOutHorizontally { -it / 14 })
+                },
+                label = "aura_settings_page"
+            ) { activePage ->
             when (activePage) {
                 // Zero-VM instant routes: ROOT opens in <30ms without touching 2,000+ providers!
                 AuraSettingsRoute.ROOT -> SettingsRootContent(
@@ -792,6 +794,7 @@ fun AnisuSettingsHubScreen(
                     settings = settings,
                     onBack = ::navigateUp
                 )
+            }
             }
         }
     }
@@ -3264,6 +3267,7 @@ private fun AuraStremioAddonsPage(
     val activeCount = addons.count { it.isEnabled }
     val typeCount = addons.flatMap { it.tvTypes }.distinct().size
     val addonInput = state.actions.addonInput
+    var selectedAddonForInfo by remember { mutableStateOf<PluginMetadata?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -3427,7 +3431,12 @@ private fun AuraStremioAddonsPage(
                 items(addons, key = { it.id }) { addon ->
                     val isRefreshing = addon.repoId in state.actions.refreshingRepoIds
                     val isSettingsLoading = addon.id in state.actions.loadingSettingsPluginIds
-                    AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                    AnisuFrostedCard(
+                        blurSettings = settings.frostedBlur,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedAddonForInfo = addon }
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3574,6 +3583,32 @@ private fun AuraStremioAddonsPage(
             onBack = onBack,
             blurSettings = settings.frostedBlur
         )
+
+        val liveInfoAddon = selectedAddonForInfo?.let { target ->
+            addons.firstOrNull { it.id == target.id } ?: target
+        }
+        if (liveInfoAddon != null) {
+            AuraPluginInfoOverlay(
+                info = liveInfoAddon.toAuraPluginInfo(
+                    repoName = state.repoNameById[liveInfoAddon.repoId] ?: "Stremio Catalog"
+                ),
+                isBusy = liveInfoAddon.repoId in state.actions.refreshingRepoIds,
+                isInstalled = true,
+                isConfigurable = liveInfoAddon.id in state.configurablePluginIds || liveInfoAddon.repoType == RepoType.STREMIO,
+                onDismiss = { selectedAddonForInfo = null },
+                onPrimaryAction = {
+                    selectedAddonForInfo = null
+                    onDeleteAddon(liveInfoAddon.repoId)
+                },
+                onConfigure = {
+                    selectedAddonForInfo = null
+                    onOpenSettings(liveInfoAddon)
+                },
+                onTest = {
+                    onRefreshAddon(liveInfoAddon.repoId)
+                }
+            )
+        }
     }
 }
 
