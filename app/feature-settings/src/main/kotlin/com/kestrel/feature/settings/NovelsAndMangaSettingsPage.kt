@@ -919,7 +919,7 @@ internal fun NovelsAndMangaDownloadPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp, horizontal = 4.dp),
+                                .padding(start = 4.dp, end = 4.dp, top = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -1006,13 +1006,13 @@ internal fun NovelsAndMangaDownloadPage(
                 },
                 onTest = { onTest(liveExt.id) },
                 testStatusText = testRes?.let { res ->
-                    if (res.ok) {
-                        "Verified (${res.elapsedMs}ms) · ${res.itemCount} titles found"
+                    if (res.isReachable) {
+                        "Verified (${res.latencyMs}ms) · ${res.catalogCount} titles found"
                     } else {
                         res.error ?: "Source test failed"
                     }
                 },
-                testPassed = testRes?.ok
+                testPassed = testRes?.isReachable
             )
         }
     }

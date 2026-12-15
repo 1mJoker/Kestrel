@@ -452,7 +452,7 @@ fun UniversalScraperPage(
                     name = liveInfoSite.name,
                     ecosystem = "Universal Scraper",
                     version = liveInfoSite.engineType,
-                    tags = liveInfoSite.categories.ifEmpty { listOf("Web Scraper", liveInfoSite.engineType) },
+                    tags = liveInfoSite.categories.map { it.name }.ifEmpty { listOf("Web Scraper", liveInfoSite.engineType) },
                     language = "MULTI",
                     description = "Custom web scraper connected to ${liveInfoSite.baseUrl}. Strips redirects and ad scripts automatically while integrating catalog rows and streams directly into Kizaku.",
                     repoName = liveInfoSite.baseUrl,
