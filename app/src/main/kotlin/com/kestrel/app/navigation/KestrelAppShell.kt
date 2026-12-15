@@ -92,17 +92,17 @@ import com.kestrel.feature.library.LibraryScreen
 import com.kestrel.feature.library.LibraryViewModel
 import com.kestrel.feature.manga.MangaDetailsScreen
 import com.kestrel.feature.manga.MangaProviderBrowseScreen
-import com.kestrel.feature.manga.MangaReaderScreen
+import com.kestrel.feature.manga.KestrelStudioMangaReaderScreen
 import com.kestrel.feature.manga.MangaScreen
 import com.kestrel.feature.manga.NovelCatalogScreen
 import com.kestrel.feature.manga.NovelDetailsScreen
-import com.kestrel.feature.manga.NovelReaderScreen
+import com.kestrel.feature.manga.KestrelStudioNovelReaderScreen
 import com.kestrel.feature.music.player.MusicPlaybackController
 import com.kestrel.feature.music.ui.MusicMiniPlayerBar
 import com.kestrel.feature.music.ui.MusicPlayerSheet
 import com.kestrel.feature.music.ui.MusicScreen
 import com.kestrel.feature.music.ui.TvMusicPlayerScreen
-import com.kestrel.feature.player.PlayerScreen
+import com.kestrel.feature.player.KestrelStudioPlayerScreen
 import com.kestrel.feature.player.iptv.IptvManageScreen
 import com.kestrel.feature.player.iptv.IptvPlayerScreen
 import com.kestrel.feature.player.iptv.IptvScreen
@@ -729,7 +729,7 @@ fun KestrelAppShell(
                         navArgument("chapterUrl") { type = NavType.StringType; defaultValue = "" }
                     )
                 ) {
-                    MangaReaderScreen(onBack = { navController.popBackStack() })
+                    KestrelStudioMangaReaderScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable(
@@ -757,7 +757,7 @@ fun KestrelAppShell(
                         navArgument("chapterUrl") { type = NavType.StringType; defaultValue = "" }
                     )
                 ) {
-                    NovelReaderScreen(
+                    KestrelStudioNovelReaderScreen(
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -807,7 +807,7 @@ fun KestrelAppShell(
                         if (isTvLayout) ExitTransition.None else fadeOut(animationSpec = tween(160))
                     }
                 ) {
-                    PlayerScreen(onBack = { navController.popBackStack() })
+                    KestrelStudioPlayerScreen(onBack = { navController.popBackStack() })
                 }
             }
         }

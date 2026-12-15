@@ -10,13 +10,16 @@ import androidx.annotation.OptIn
 import androidx.core.content.FileProvider
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import com.kestrel.core.preferences.AudioOutputDriver
+import com.kestrel.core.preferences.HardwareDecodeMode
+import com.kestrel.core.preferences.KestrelStudioConfigStore
 import com.kestrel.domain.model.StreamSource
 import com.kestrel.domain.model.TvDecoderPriority
 import java.io.File
@@ -38,31 +41,65 @@ object KestrelDecoderCompat {
         forceAsyncQueueing: Boolean = false,
         audioProcessors: Array<AudioProcessor> = emptyArray()
     ): DefaultRenderersFactory {
-        val selector = buildMediaCodecSelector(mode = mode, tvPriority = tvPriority)
-        val factory = if (audioProcessors.isNotEmpty()) {
-            object : DefaultRenderersFactory(context) {
-                override fun buildAudioSink(
-                    ctx: Context,
-                    enableFloatOutput: Boolean,
-                    enableAudioTrackPlaybackParams: Boolean
-                ): AudioSink {
-                    return DefaultAudioSink.Builder(ctx)
-                        .setEnableFloatOutput(enableFloatOutput)
-                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                        .setAudioProcessors(audioProcessors)
-                        .build()
-                }
-            }
-        } else {
-            DefaultRenderersFactory(context)
+        val cinemaConfig = KestrelStudioConfigStore.get(context).cinemaConfig.value
+        val directives = cinemaConfig.parseDirectives()
+
+        val resolvedPriority = when (cinemaConfig.decodeStrategy) {
+            HardwareDecodeMode.HYBRID_PLUS -> tvPriority
+            HardwareDecodeMode.HARDWARE_STRICT -> TvDecoderPriority.HARDWARE_FIRST
+            HardwareDecodeMode.SOFTWARE_SAFE -> TvDecoderPriority.SOFTWARE_FALLBACK
         }
+        val resolvedMode = if (cinemaConfig.decodeStrategy == HardwareDecodeMode.SOFTWARE_SAFE) {
+            DecoderCompatMode.SOFTWARE_HEVC_FALLBACK
+        } else {
+            mode
+        }
+        val selector = buildMediaCodecSelector(mode = resolvedMode, tvPriority = resolvedPriority)
+
+        val floatAudioDirective = directives["float-audio"]?.equals("true", ignoreCase = true) == true
+        val lowLatencyAudio = cinemaConfig.audioOutputRoute == AudioOutputDriver.LOW_LATENCY_OPENSL || floatAudioDirective
+        val joiningTimeMs = directives["joining-time-ms"]?.toLongOrNull()?.coerceIn(1_000L, 15_000L) ?: 5_000L
+        val asyncQueueingDirective = directives["async-queueing"]?.equals("true", ignoreCase = true)
+        val useAsyncQueueing = asyncQueueingDirective
+            ?: (forceAsyncQueueing || cinemaConfig.decodeStrategy == HardwareDecodeMode.HYBRID_PLUS)
+        val preferFfmpeg = directives["ffmpeg-prefer"]?.equals("true", ignoreCase = true)
+            ?: (cinemaConfig.decodeStrategy == HardwareDecodeMode.SOFTWARE_SAFE)
+
+        val factory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                ctx: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                val builder = DefaultAudioSink.Builder(ctx)
+                    .setEnableFloatOutput(enableFloatOutput || lowLatencyAudio)
+                    .setEnableAudioTrackPlaybackParams(
+                        when (cinemaConfig.audioOutputRoute) {
+                            AudioOutputDriver.ANDROID_AUDIOTRACK -> true
+                            AudioOutputDriver.LOW_LATENCY_OPENSL -> true
+                            AudioOutputDriver.AUTO_TRACK -> enableAudioTrackPlaybackParams
+                        }
+                    )
+                if (audioProcessors.isNotEmpty()) {
+                    builder.setAudioProcessors(audioProcessors)
+                }
+                return builder.build()
+            }
+        }
+
+        val extMode = if (preferFfmpeg) {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        } else {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        }
+
         return factory
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(extMode)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(selector)
-            .setAllowedVideoJoiningTimeMs(5_000L)
+            .setAllowedVideoJoiningTimeMs(joiningTimeMs)
             .apply {
-                if (forceAsyncQueueing && mode == DecoderCompatMode.STANDARD && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (useAsyncQueueing && resolvedMode == DecoderCompatMode.STANDARD && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     forceEnableMediaCodecAsynchronousQueueing()
                 }
             }
@@ -96,7 +133,6 @@ object KestrelDecoderCompat {
                     sortSoftwareFirst(codecs)
                 }
             }
-
             DecoderCompatMode.SOFTWARE_HEVC_FALLBACK -> MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
                 val direct = MediaCodecSelector.DEFAULT.getDecoderInfos(
                     mimeType,
@@ -117,7 +153,6 @@ object KestrelDecoderCompat {
                 }
                 sortSoftwareFirst(expanded)
             }
-
             DecoderCompatMode.RELAXED_CAPABILITIES -> MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
                 val direct = MediaCodecSelector.DEFAULT.getDecoderInfos(
                     mimeType,
@@ -136,8 +171,6 @@ object KestrelDecoderCompat {
                 }
                 val softwareOnly = expanded.filter { isSoftwareCodec(it) }
                 if (softwareOnly.isNotEmpty()) {
-                    // Prioritize software decoders (c2.android.hevc.decoder / OMX.google.*) exclusively
-                    // when hardware HEVC Main10 fails with NO_EXCEEDS_CAPABILITIES.
                     softwareOnly + expanded.filterNot { isSoftwareCodec(it) }
                 } else {
                     expanded
@@ -249,7 +282,6 @@ object KestrelDecoderCompat {
         } else {
             Uri.parse(raw)
         }
-
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)

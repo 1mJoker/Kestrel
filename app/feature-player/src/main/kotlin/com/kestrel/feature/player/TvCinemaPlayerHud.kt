@@ -372,10 +372,8 @@ fun TvCinemaPlayerHudOverlay(
                             }
 
                             // Inline Floating Episode Thumbnail Strip (shown when Episodes icon is toggled)
-                            AnimatedVisibility(
+                            TvInlineEpisodeStripVisibility(
                                 visible = showInlineEpisodes,
-                                enter = fadeIn(tween(140)) + slideInVertically(tween(160)) { it / 3 },
-                                exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { it / 3 },
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .fillMaxWidth(if (seekFocused) 0.56f else 0.58f)
@@ -1898,5 +1896,25 @@ private fun TvCinemaDockEpisodesButton(
             color = if (focused) Color.Black else Color.White,
             maxLines = 1
         )
+    }
+}
+
+/**
+ * Top-level wrapper so [AnimatedVisibility] resolves to the scope-less overload
+ * (calling it directly inside a Box nested in a Column hits the ColumnScope DslMarker error).
+ */
+@Composable
+private fun TvInlineEpisodeStripVisibility(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(140)) + slideInVertically(tween(160)) { it / 3 },
+        exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { it / 3 },
+        modifier = modifier
+    ) {
+        content()
     }
 }

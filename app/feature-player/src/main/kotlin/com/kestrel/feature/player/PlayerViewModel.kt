@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.player
 
+import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kestrel.core.preferences.CinemaOrientationLock
+import com.kestrel.core.preferences.KestrelStudioConfigStore
 import com.kestrel.core.watchparty.WatchPartySyncManager
 import com.kestrel.domain.model.AppCustomizeSettings
 import com.kestrel.domain.model.Episode
@@ -25,6 +28,7 @@ import com.kestrel.domain.repository.LibraryRepository
 import com.kestrel.domain.repository.SettingsRepository
 import com.kestrel.pluginhost.stremio.StremioAdapter
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,6 +64,7 @@ data class PlayerUiState(
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val playbackSessionManager: PlaybackSessionManager,
     private val catalogRepository: CatalogRepository,
     private val libraryRepository: LibraryRepository,
@@ -68,6 +73,8 @@ class PlayerViewModel @Inject constructor(
     val tvServerManager: TvServerManager,
     private val watchPartySyncManager: WatchPartySyncManager
 ) : ViewModel() {
+
+    private val studioStore = KestrelStudioConfigStore.get(appContext)
 
     private val _uiState = MutableStateFlow(PlayerUiState(session = playbackSessionManager.session.value))
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -126,15 +133,22 @@ class PlayerViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            settingsRepository.defaultPlaybackSpeed.collect { speed ->
+            studioStore.cinemaConfig.collect { cfg ->
                 if (!userOverrodeSpeed) {
-                    _uiState.update { it.copy(playbackSpeed = speed.coerceIn(0.5f, 2.5f)) }
+                    _uiState.update { it.copy(playbackSpeed = cfg.baseTempo.coerceIn(0.25f, 2.5f)) }
                 }
+                val mappedOrientation = when (cfg.screenLockMode) {
+                    CinemaOrientationLock.FULL_SENSOR, CinemaOrientationLock.VERTICAL_LOCK -> PlayerOrientationMode.AUTO
+                    else -> PlayerOrientationMode.LANDSCAPE
+                }
+                _uiState.update { it.copy(orientationMode = mappedOrientation) }
             }
         }
         viewModelScope.launch {
-            settingsRepository.playerOrientationMode.collect { mode ->
-                _uiState.update { it.copy(orientationMode = mode) }
+            settingsRepository.defaultPlaybackSpeed.collect { speed ->
+                if (!userOverrodeSpeed && studioStore.cinemaConfig.value.baseTempo == 1.0f) {
+                    _uiState.update { it.copy(playbackSpeed = speed.coerceIn(0.25f, 2.5f)) }
+                }
             }
         }
     }
@@ -233,7 +247,7 @@ class PlayerViewModel @Inject constructor(
         watchPartySyncManager.clearUnreadChat()
     }
 
-    // --- Existing Playback Logic ---
+    // --- Playback & Cinema Console Integration ---
 
     private fun maybeAutoSelectPreferredSource(session: PlaybackSession, epKey: String) {
         if (userManuallySelectedSource || session.links.streams.size <= 1) return
@@ -266,6 +280,10 @@ class PlayerViewModel @Inject constructor(
 
     private fun loadSkipSegments(session: PlaybackSession) {
         skipSegmentsJob?.cancel()
+        if (!studioStore.cinemaConfig.value.smartBypassEnabled) {
+            _uiState.update { it.copy(skipSegments = emptyList()) }
+            return
+        }
         val ep = session.selectedEpisode ?: return
         val epId = ep.id
         val details = session.details
@@ -363,6 +381,12 @@ class PlayerViewModel @Inject constructor(
                 it.name
             }
         }
+        val thresholdPct = studioStore.cinemaConfig.value.completionThresholdPercent.coerceIn(50, 100)
+        val effectivePos = if (durationMs > 0L && (positionMs * 100L / durationMs) >= thresholdPct) {
+            durationMs
+        } else {
+            positionMs
+        }
         viewModelScope.launch {
             libraryRepository.saveProgress(
                 LibraryEntry(
@@ -373,7 +397,7 @@ class PlayerViewModel @Inject constructor(
                     url = details.url,
                     type = details.type,
                     posterUrl = details.posterUrl,
-                    lastPositionMs = positionMs,
+                    lastPositionMs = effectivePos,
                     durationMs = durationMs,
                     lastEpisodeId = ep?.id,
                     lastEpisodeLabel = epLabel
@@ -464,7 +488,19 @@ class PlayerViewModel @Inject constructor(
         val episodes = session.details.episodes
         val currentId = session.selectedEpisode?.id ?: return null
         val idx = episodes.indexOfFirst { it.id == currentId }
-        return if (idx >= 0 && idx + 1 < episodes.size) episodes[idx + 1] else null
+        if (idx < 0 || idx + 1 >= episodes.size) return null
+        val skipFiller = studioStore.cinemaConfig.value.autoBypassFillerEpisodes
+        if (!skipFiller) return episodes[idx + 1]
+        for (i in (idx + 1) until episodes.size) {
+            val candidate = episodes[i]
+            val titleLower = candidate.name.lowercase()
+            val descLower = candidate.description.orEmpty().lowercase()
+            val looksFiller = titleLower.contains("filler") ||
+                titleLower.contains("recap") ||
+                descLower.contains("[filler]")
+            if (!looksFiller) return candidate
+        }
+        return episodes[idx + 1]
     }
 
     override fun onCleared() {

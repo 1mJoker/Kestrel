@@ -214,7 +214,7 @@ fun TvIptvScreen(
                     icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     contentDescription = "Open Menu",
                     active = false,
-                    onClick = openSidebar
+                    onClick = { openSidebar?.invoke() }
                 )
 
                 // Center Mini Rail Icons: Live TV & Favorites Star
