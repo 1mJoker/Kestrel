@@ -283,6 +283,8 @@ data class TitleStageConfig(
     val actionIconSizeDp: Int = 22,
     val actionIconShape: AtelierIconShape = AtelierIconShape.CIRCLE,
     val tabOrder: List<String> = listOf("EPISODES", "OVERVIEW", "COMMENTS"),
+    val detailSectionOrder: List<String> = listOf("METADATA", "PRIMARY_CTAS", "UTILITY_BAR", "SYNOPSIS", "TABS"),
+    val hiddenDetailSections: Set<String> = emptySet(),
     val placements: Map<String, DetailStudioPlacement> = defaultDetailStudioPlacements()
 )
 
@@ -401,6 +403,7 @@ data class GuildProfileConfig(
     val linkedSimklHandle: String = "",
     val linkedTraktHandle: String = "",
     val points: Int = 2450,
+    val purchasedBadgeIds: Set<String> = emptySet(),
     val followedMemberIds: Set<String> = emptySet()
 )
 
@@ -437,6 +440,7 @@ data class CircleRecommendationRecord(
     val year: Int = 2024,
     val isMature: Boolean = false,
     val baseVotes: Int = 18,
+    val tags: List<String> = emptyList(),
     val curatorNotes: List<CircleCuratorNote> = emptyList(),
     val createdByMe: Boolean = false
 )
@@ -446,11 +450,12 @@ fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = listOf(
         id = "pick_frieren",
         title = "Frieren: Beyond Journey's End",
         category = CircleMediaCategory.ANIME,
-        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-gHSraOSa0nBS.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/dqZENchTd7lp5zht7BdlqM7RBhD.jpg",
         rating = 9.2,
         year = 2023,
         isMature = false,
         baseVotes = 142,
+        tags = listOf("Fantasy", "Adventure", "Slow Burn"),
         curatorNotes = listOf(
             CircleCuratorNote(
                 authorHandle = "SoraKestrel",
@@ -473,11 +478,12 @@ fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = listOf(
         id = "pick_apothecary",
         title = "The Apothecary Diaries",
         category = CircleMediaCategory.ANIME,
-        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx161645-7I6STpltUnEY.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/e3ojp2xB4423f4rJ7b0kM6P6A0M.jpg",
         rating = 8.9,
         year = 2023,
         isMature = false,
         baseVotes = 118,
+        tags = listOf("Mystery", "Historical", "Smart Lead"),
         curatorNotes = listOf(
             CircleCuratorNote(
                 authorHandle = "RenjiHorizon",
@@ -493,11 +499,12 @@ fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = listOf(
         id = "pick_vagabond",
         title = "Vagabond",
         category = CircleMediaCategory.MANGA,
-        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30656-dNNIEyEbj0SM.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/4l6bX8oX4hI4s32qJ2x4rD6tX2l.jpg",
         rating = 9.5,
         year = 1998,
         isMature = true,
         baseVotes = 164,
+        tags = listOf("Seinen", "Samurai", "Masterpiece"),
         curatorNotes = listOf(
             CircleCuratorNote(
                 authorHandle = "MikaelDrift",
@@ -517,6 +524,7 @@ fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = listOf(
         year = 2022,
         isMature = false,
         baseVotes = 97,
+        tags = listOf("Sci-Fi", "Thriller", "Mind-Bending"),
         curatorNotes = listOf(
             CircleCuratorNote(
                 authorHandle = "RenjiHorizon",
@@ -531,11 +539,12 @@ fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = listOf(
         id = "pick_lookback",
         title = "Look Back",
         category = CircleMediaCategory.MOVIES,
-        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx174788-a7g7D221r4F4.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/Ag562eP9k6eA68gO08wD2n7u4J1.jpg",
         rating = 8.9,
         year = 2024,
         isMature = false,
         baseVotes = 109,
+        tags = listOf("Drama", "Film", "Emotional"),
         curatorNotes = listOf(
             CircleCuratorNote(
                 authorHandle = "YukiAether",
@@ -659,11 +668,25 @@ object KestrelAtelierStore {
                 val missing = listOf("EPISODES", "OVERVIEW", "COMMENTS").filterNot { it in existing }
                 existing + missing
             }
+        val allSections = listOf("METADATA", "PRIMARY_CTAS", "UTILITY_BAR", "SYNOPSIS", "TABS")
+        val validSectionOrder = cfg.titleStage.detailSectionOrder
+            .filter { it in allSections }
+            .distinct()
+            .let { existing ->
+                val missing = allSections.filterNot { it in existing }
+                existing + missing
+            }
+        val validHiddenSections = cfg.titleStage.hiddenDetailSections.filter { it in allSections }.toSet()
         val cleanBadges = cfg.guildProfile.equippedBadgeIds.distinct().take(3)
         val picks = cfg.circleCommunity.recommendations.ifEmpty { defaultCircleRecommendations() }
         return cfg.copy(
             canvasDock = cfg.canvasDock.copy(visibleTabs = vis, hiddenTabs = hid),
-            titleStage = cfg.titleStage.copy(placements = mergedPlacements, tabOrder = validTabs),
+            titleStage = cfg.titleStage.copy(
+                placements = mergedPlacements,
+                tabOrder = validTabs,
+                detailSectionOrder = validSectionOrder,
+                hiddenDetailSections = validHiddenSections
+            ),
             cinemaDeck = cfg.cinemaDeck.copy(hudButtonZones = mergedZones),
             guildProfile = cfg.guildProfile.copy(equippedBadgeIds = cleanBadges),
             circleCommunity = cfg.circleCommunity.copy(recommendations = picks)
@@ -699,6 +722,29 @@ object KestrelAtelierStore {
 
     fun updateCircleCommunity(transform: (CircleCommunityConfig) -> CircleCommunityConfig) =
         update { it.copy(circleCommunity = transform(it.circleCommunity)) }
+
+    fun purchaseBadge(badgeId: String, cost: Int): Boolean {
+        val currentProfile = _state.value.guildProfile
+        if (badgeId in currentProfile.purchasedBadgeIds) return true
+        if (currentProfile.points < cost) return false
+        updateGuildProfile { profile ->
+            if (badgeId in profile.purchasedBadgeIds || profile.points < cost) {
+                profile
+            } else {
+                val updatedEquipped = if (profile.equippedBadgeIds.size < 3 && badgeId !in profile.equippedBadgeIds) {
+                    profile.equippedBadgeIds + badgeId
+                } else {
+                    profile.equippedBadgeIds
+                }
+                profile.copy(
+                    points = (profile.points - cost).coerceAtLeast(0),
+                    purchasedBadgeIds = profile.purchasedBadgeIds + badgeId,
+                    equippedBadgeIds = updatedEquipped
+                )
+            }
+        }
+        return true
+    }
 
     fun toggleEquippedBadge(badgeId: String) {
         updateGuildProfile { profile ->
@@ -761,11 +807,13 @@ object KestrelAtelierStore {
         providerName: String = "Circle Curated",
         rating: Double = 8.5,
         year: Int = 2025,
-        isMature: Boolean = false
+        isMature: Boolean = false,
+        tags: List<String> = emptyList()
     ) {
         val cleanTitle = title.trim()
         val cleanReason = reason.trim()
         if (cleanTitle.isBlank() || cleanReason.isBlank()) return
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(5)
         val guild = _state.value.guildProfile
         val myNote = CircleCuratorNote(
             authorHandle = authorHandle.ifBlank { "Kestrel Pilot" },
@@ -790,6 +838,7 @@ object KestrelAtelierStore {
                     providerId = providerId.ifBlank { existing.providerId },
                     providerName = providerName.ifBlank { existing.providerName },
                     isMature = isMature,
+                    tags = (existing.tags + cleanTags).distinct().take(5),
                     curatorNotes = listOf(myNote) + filteredNotes
                 )
             } else {
@@ -808,6 +857,7 @@ object KestrelAtelierStore {
                         year = year,
                         isMature = isMature,
                         baseVotes = 1,
+                        tags = cleanTags,
                         curatorNotes = listOf(myNote),
                         createdByMe = true
                     )
@@ -867,3 +917,4 @@ object KestrelAtelierStore {
         prefs?.edit()?.putString(KEY_CONFIG_JSON, encoded)?.apply()
     }
 }
+

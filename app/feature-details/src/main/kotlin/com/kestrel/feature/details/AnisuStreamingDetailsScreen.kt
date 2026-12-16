@@ -275,23 +275,24 @@ fun AnisuStreamingDetailsScreen(
             .fillMaxSize()
             .background(bg)
     ) {
-        if (stage.customStageActive) {
+        if (stage.customStageActive || stage.blurAmountPx > 0 || stage.backdropSource == AtelierDetailBackdropSource.POSTER || stage.blurTint == AtelierDetailBlurTint.TINTED) {
             AtelierDetailsBackdropLayer(
                 details = details,
                 settings = settings,
                 modifier = Modifier.fillMaxSize()
             )
-        } else if (isDynamicActive) {
+        }
+        if (isDynamicActive) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to dynamicPosterColor.copy(alpha = 0.68f),
-                                0.36f to dynamicPosterColor.copy(alpha = 0.44f),
-                                0.72f to dynamicPosterColor.copy(alpha = 0.28f),
-                                1.0f to dynamicPosterColor.copy(alpha = 0.20f)
+                                0.0f to dynamicPosterColor.copy(alpha = 0.62f),
+                                0.36f to dynamicPosterColor.copy(alpha = 0.40f),
+                                0.72f to dynamicPosterColor.copy(alpha = 0.24f),
+                                1.0f to dynamicPosterColor.copy(alpha = 0.16f)
                             )
                         )
                     )
@@ -302,7 +303,7 @@ fun AnisuStreamingDetailsScreen(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                dynamicPosterColor.copy(alpha = 0.30f),
+                                dynamicPosterColor.copy(alpha = 0.26f),
                                 Color.Transparent
                             ),
                             radius = 1200f
@@ -317,60 +318,38 @@ fun AnisuStreamingDetailsScreen(
                 contentPadding = PaddingValues(bottom = 72.dp),
                 flingBehavior = rememberKestrelFling(1.24f)
             ) {
-                // 1. Full-Bleed Vertical Hero Artwork + Logo Overlay (or Custom Detail Stage Designer canvas)
-                if (stage.customStageActive) {
-                    item(key = "atelier_custom_stage") {
-                        Spacer(Modifier.statusBarsPadding().height(56.dp))
-                        AtelierCustomDetailsStage(
-                            details = details,
-                            settings = settings,
-                            isSavedInWatchlist = isFavorite,
-                            isNotified = isNotified,
-                            episodeLabels = seasonEpisodes.mapIndexed { idx, ep ->
-                                "EP ${ep.episodeNumber ?: (idx + 1)}"
-                            },
-                            onPlay = { onPlayEpisode(primaryEpisode) },
-                            onToggleWatchlist = onToggleFavorite,
-                            onDownload = onDownload,
-                            onOpenTrailer = {
-                                details.trailers.firstOrNull()?.let(onOpenTrailer) ?: onOpenWeb()
-                            },
-                            onToggleNotify = onToggleNotify,
-                            onShare = onShare,
-                            onOpenWeb = onOpenWeb,
-                            onSelectEpisodeIndex = { idx ->
-                                seasonEpisodes.getOrNull(idx)?.let(onPlayEpisode)
-                            }
-                        )
+                // 1. Clean Unified Vertical Hero Artwork + Logo Overlay
+                item(key = "hero") {
+                    val heroPreferredUrl = when (stage.backdropSource) {
+                        AtelierDetailBackdropSource.POSTER -> details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl
+                        AtelierDetailBackdropSource.COVER -> details.backdropUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl
                     }
-                } else {
-                    item(key = "hero") {
-                        val heroPreferredUrl = when (stage.backdropSource) {
-                            AtelierDetailBackdropSource.POSTER -> details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl
-                            AtelierDetailBackdropSource.COVER -> details.backdropUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl
-                        }
-                        val heroImageReq = rememberKestrelImageRequest(
-                            url = heroPreferredUrl,
-                            headers = details.posterHeaders,
-                            width = 1080,
-                            height = 1080
-                        )
-                        val heroBlurDp = (stage.blurAmountPx.coerceIn(0, 40) * 0.35f).dp
-                        val heroBrightness = (stage.backdropBrightnessPercent.coerceIn(20, 100) / 100f)
-                        Box(
+                    val heroImageReq = rememberKestrelImageRequest(
+                        url = heroPreferredUrl,
+                        headers = details.posterHeaders,
+                        width = 1080,
+                        height = 1080
+                    )
+                    val heroBlurDp = when (stage.blurScope) {
+                        AtelierDetailBlurScope.HEADER_ONLY -> (stage.blurAmountPx.coerceIn(0, 40) * 0.28f).dp
+                        AtelierDetailBlurScope.FULL_SCREEN -> (stage.blurAmountPx.coerceIn(0, 40) * 0.35f).dp
+                        AtelierDetailBlurScope.GRADIENT -> (stage.blurAmountPx.coerceIn(0, 40) * 0.18f).dp
+                    }
+                    val heroBrightness = (stage.backdropBrightnessPercent.coerceIn(20, 100) / 100f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(380.dp)
+                    ) {
+                        AsyncImage(
+                            model = heroImageReq,
+                            contentDescription = details.title,
+                            contentScale = ContentScale.Crop,
+                            alpha = heroBrightness,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(380.dp)
-                        ) {
-                            AsyncImage(
-                                model = heroImageReq,
-                                contentDescription = details.title,
-                                contentScale = ContentScale.Crop,
-                                alpha = heroBrightness,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(if (heroBlurDp > 0.dp) Modifier.blur(heroBlurDp) else Modifier)
-                            )
+                                .fillMaxSize()
+                                .then(if (heroBlurDp > 0.dp) Modifier.blur(heroBlurDp) else Modifier)
+                        )
 
                         Box(
                             modifier = Modifier
@@ -379,7 +358,11 @@ fun AnisuStreamingDetailsScreen(
                                     Brush.verticalGradient(
                                         colorStops = arrayOf(
                                             0.0f to Color.Black.copy(alpha = 0.45f),
-                                            0.38f to Color.Transparent,
+                                            0.38f to if (stage.blurTint == AtelierDetailBlurTint.TINTED) {
+                                                detailAccent.copy(alpha = 0.14f)
+                                            } else {
+                                                Color.Transparent
+                                            },
                                             0.76f to heroBlendColor.copy(alpha = if (isDynamicActive) 0.74f else 0.80f),
                                             1.0f to if (isDynamicActive) heroBlendColor.copy(alpha = 0.88f) else bg
                                         )
@@ -387,272 +370,270 @@ fun AnisuStreamingDetailsScreen(
                                 )
                         )
 
-                    // Centered Title Logo / Display Title
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (!details.logoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = details.logoUrl,
-                                contentDescription = details.title,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .height(74.dp)
-                                    .fillMaxWidth(0.76f)
-                            )
-                        } else {
-                            Text(
-                                text = details.title,
-                                color = textPrimary,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Black,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        // Centered Title Logo / Display Title
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (!details.logoUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = details.logoUrl,
+                                    contentDescription = details.title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .height(74.dp)
+                                        .fillMaxWidth(0.76f)
+                                )
+                            } else {
+                                Text(
+                                    text = details.title,
+                                    color = textPrimary,
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Black,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
-            }
-                }
 
-            // 2. Metadata Strip + Primary Play/Save/Download Row + Sleek Utility Strip + Synopsis + Segmented Switch
+            // 2. Reorderable Real Details Sections (Metadata, Primary CTAs, Utility Bar, Synopsis, Segmented Tabs)
             item(key = "metadata_and_ctas") {
+                val visibleSections = stage.detailSectionOrder.filterNot { it in stage.hiddenDetailSections }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val ratingStr = details.rating?.takeIf { it > 0.0 }?.let { String.format(Locale.US, "%.1f", it) }
-                        val typeStr = if (details.episodes.isNotEmpty()) "TV" else "Movie"
-                        val seasonCountStr = when {
-                            seasons.size > 1 -> "${seasons.size} Seasons"
-                            details.episodes.isNotEmpty() -> "${details.episodes.size} Episodes"
-                            else -> null
-                        }
-                        val genreStr = details.tags.take(2).joinToString(" • ")
-                        val meta = listOfNotNull(
-                            details.year?.toString(),
-                            genreStr.takeIf { it.isNotBlank() },
-                            seasonCountStr ?: typeStr
-                        ).joinToString("  •  ")
+                    visibleSections.forEach { sectionId ->
+                        when (sectionId) {
+                            "METADATA" -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    val ratingStr = details.rating?.takeIf { it > 0.0 }?.let { String.format(Locale.US, "%.1f", it) }
+                                    val typeStr = if (details.episodes.isNotEmpty()) "TV" else "Movie"
+                                    val seasonCountStr = when {
+                                        seasons.size > 1 -> "${seasons.size} Seasons"
+                                        details.episodes.isNotEmpty() -> "${details.episodes.size} Episodes"
+                                        else -> null
+                                    }
+                                    val genreStr = details.tags.take(2).joinToString(" • ")
+                                    val meta = listOfNotNull(
+                                        details.year?.toString(),
+                                        genreStr.takeIf { it.isNotBlank() },
+                                        seasonCountStr ?: typeStr
+                                    ).joinToString("  •  ")
 
-                        Text(
-                            text = meta,
-                            color = textSecondary,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (ratingStr != null) {
-                            Spacer(Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = null,
-                                tint = Color(0xFFFACC15),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(3.dp))
-                            Text(
-                                text = ratingStr,
-                                color = textPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                                    Text(
+                                        text = meta,
+                                        color = textSecondary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (ratingStr != null) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFACC15),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            text = ratingStr,
+                                            color = textPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            "PRIMARY_CTAS" -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .clip(CircleShape)
+                                            .background(ctaColor)
+                                            .clickable { onPlayEpisode(primaryEpisode) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                tint = onCtaColor,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                            Text(
+                                                text = ctaLabel,
+                                                color = onCtaColor,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
 
-                    Spacer(Modifier.height(16.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(actionIconShape)
+                                            .background(surface)
+                                            .border(1.dp, cardBorder, actionIconShape)
+                                            .clickable(onClick = onToggleFavorite),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isFavorite) Icons.Rounded.Check else Icons.Rounded.Add,
+                                            contentDescription = if (isFavorite) "Saved" else "Save",
+                                            tint = if (isFavorite) detailAccent else textPrimary,
+                                            modifier = Modifier.size(actionIconDp)
+                                        )
+                                    }
 
-                    // Primary Pill: [ ▶ Play S1 E1 ] + [ + ] + [ ↓ ]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .background(ctaColor)
-                                .clickable { onPlayEpisode(primaryEpisode) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = onCtaColor,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                                Text(
-                                    text = ctaLabel,
-                                    color = onCtaColor,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(actionIconShape)
+                                            .background(surface)
+                                            .border(1.dp, cardBorder, actionIconShape)
+                                            .clickable(onClick = onDownload),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Download,
+                                            contentDescription = "Download",
+                                            tint = textPrimary,
+                                            modifier = Modifier.size(actionIconDp)
+                                        )
+                                    }
+                                }
+                            }
+                            "UTILITY_BAR" -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    UtilityCompactChip(
+                                        icon = Icons.Outlined.PlaylistAdd,
+                                        label = savedBucket?.displayName ?: "List",
+                                        active = savedBucket != null,
+                                        surface = surface,
+                                        borderColor = cardBorder,
+                                        textColor = textPrimary,
+                                        accent = detailAccent,
+                                        onClick = { showListDialog = true },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    UtilityCompactChip(
+                                        icon = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
+                                        label = "Notify",
+                                        active = isNotified,
+                                        surface = surface,
+                                        borderColor = cardBorder,
+                                        textColor = textPrimary,
+                                        accent = detailAccent,
+                                        onClick = onToggleNotify,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    UtilityCompactChip(
+                                        icon = Icons.Outlined.Share,
+                                        label = "Share",
+                                        active = false,
+                                        surface = surface,
+                                        borderColor = cardBorder,
+                                        textColor = textPrimary,
+                                        accent = detailAccent,
+                                        onClick = onShare,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    UtilityCompactChip(
+                                        icon = Icons.Outlined.Public,
+                                        label = "Web",
+                                        active = false,
+                                        surface = surface,
+                                        borderColor = cardBorder,
+                                        textColor = textPrimary,
+                                        accent = detailAccent,
+                                        onClick = onOpenWeb,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            "SYNOPSIS" -> {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = details.plot ?: "No synopsis available yet.",
+                                        color = textPrimary.copy(alpha = 0.88f),
+                                        fontSize = 14.5.sp,
+                                        lineHeight = 21.sp,
+                                        maxLines = if (showFullPlot) Int.MAX_VALUE else 4,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = if (showFullPlot) "Less" else "More",
+                                        color = Color(0xFF38BDF8),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clickable { showFullPlot = !showFullPlot }
+                                    )
+                                }
+                            }
+                            "TABS" -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(CircleShape)
+                                        .background(surface)
+                                        .border(1.dp, cardBorder, CircleShape)
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    orderedTabs.forEach { tab ->
+                                        val active = tab == activeTab
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(36.dp)
+                                                .clip(CircleShape)
+                                                .background(if (active) textPrimary else Color.Transparent)
+                                                .clickable { activeTab = tab },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = tab.label,
+                                                color = if (active) bg else textSecondary,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(actionIconShape)
-                                .background(surface)
-                                .border(1.dp, cardBorder, actionIconShape)
-                                .clickable(onClick = onToggleFavorite),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Rounded.Check else Icons.Rounded.Add,
-                                contentDescription = if (isFavorite) "Saved" else "Save",
-                                tint = if (isFavorite) detailAccent else textPrimary,
-                                modifier = Modifier.size(actionIconDp)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(actionIconShape)
-                                .background(surface)
-                                .border(1.dp, cardBorder, actionIconShape)
-                                .clickable(onClick = onDownload),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Download,
-                                contentDescription = "Download",
-                                tint = textPrimary,
-                                modifier = Modifier.size(actionIconDp)
-                            )
-                        }
                     }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    // Compact Sleek Frosted Utility Strip (List, Notify, Share, Web)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        UtilityCompactChip(
-                            icon = Icons.Outlined.PlaylistAdd,
-                            label = savedBucket?.displayName ?: "List",
-                            active = savedBucket != null,
-                            surface = surface,
-                            borderColor = cardBorder,
-                            textColor = textPrimary,
-                            accent = detailAccent,
-                            onClick = { showListDialog = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                        UtilityCompactChip(
-                            icon = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
-                            label = "Notify",
-                            active = isNotified,
-                            surface = surface,
-                            borderColor = cardBorder,
-                            textColor = textPrimary,
-                            accent = detailAccent,
-                            onClick = onToggleNotify,
-                            modifier = Modifier.weight(1f)
-                        )
-                        UtilityCompactChip(
-                            icon = Icons.Outlined.Share,
-                            label = "Share",
-                            active = false,
-                            surface = surface,
-                            borderColor = cardBorder,
-                            textColor = textPrimary,
-                            accent = detailAccent,
-                            onClick = onShare,
-                            modifier = Modifier.weight(1f)
-                        )
-                        UtilityCompactChip(
-                            icon = Icons.Outlined.Public,
-                            label = "Web",
-                            active = false,
-                            surface = surface,
-                            borderColor = cardBorder,
-                            textColor = textPrimary,
-                            accent = detailAccent,
-                            onClick = onOpenWeb,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    // Expandable Synopsis directly visible like Screenshot 7
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = details.plot ?: "No synopsis available yet.",
-                            color = textPrimary.copy(alpha = 0.88f),
-                            fontSize = 14.5.sp,
-                            lineHeight = 21.sp,
-                            maxLines = if (showFullPlot) Int.MAX_VALUE else 4,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (showFullPlot) "Less" else "More",
-                            color = Color(0xFF38BDF8),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable { showFullPlot = !showFullPlot }
-                        )
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    // Segmented Switch: Reorderable Episodes | Overview | Comments
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(CircleShape)
-                            .background(surface)
-                            .border(1.dp, cardBorder, CircleShape)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        orderedTabs.forEach { tab ->
-                            val active = tab == activeTab
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (active) textPrimary else Color.Transparent)
-                                    .clickable { activeTab = tab },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    color = if (active) bg else textSecondary,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(2.dp))
                 }
             }
 
@@ -2398,3 +2379,4 @@ fun CastFilmographySheet(
         }
     }
 }
+

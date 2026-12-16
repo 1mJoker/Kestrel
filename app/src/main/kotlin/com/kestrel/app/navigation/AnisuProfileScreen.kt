@@ -80,21 +80,43 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.R
 import com.kestrel.core.designsystem.AtelierBackdropLayer
+import com.kestrel.core.designsystem.KizakuBadgeCatalog
+import com.kestrel.core.designsystem.KizakuBadgeDetailDialog
 import com.kestrel.core.designsystem.KizakuLinkedTrackersRow
+import com.kestrel.core.designsystem.KizakuSigilMedallion
+import com.kestrel.core.designsystem.KizakuUserBadge
 import com.kestrel.core.designsystem.KizakuUserBadgesRow
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
+import com.kestrel.core.preferences.CircleMediaCategory
 import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
+import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.LibraryEntry
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.UserProfile
@@ -145,7 +167,10 @@ fun AnisuProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenEntry: (LibraryEntry) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    catalogRows: List<CatalogRow> = emptyList(),
+    activeProviderName: String? = null,
+    onOpenCommunity: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val accent = settings.colorSwatch.primaryColor()
@@ -155,6 +180,8 @@ fun AnisuProfileScreen(
     var selectedBucket by rememberSaveable { mutableStateOf(WatchlistBucket.FAVOURITES) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showRecommendDialog by remember { mutableStateOf(false) }
+    var showStatsDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = libraryOverlay != null) {
         libraryOverlay = null
@@ -610,7 +637,61 @@ fun AnisuProfileScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(14.dp))
+
+                    // Kizaku Community Quick Actions: Recommend (+), Stats & Badge Shop, Community
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accent.copy(alpha = 0.16f))
+                                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable { showRecommendDialog = true }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Recommend", tint = accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Recommend", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF141821))
+                                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                .clickable { showStatsDialog = true }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.BarChart, contentDescription = "Stats", tint = accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Stats", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF141821))
+                                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                .clickable(onClick = onOpenCommunity)
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Groups, contentDescription = "Community", tint = accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Community", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+
+                    Spacer(Modifier.height(18.dp))
 
                     // Single Dark Rounded Menu Card
                     Column(
@@ -888,4 +969,537 @@ private fun ProfileMenuCardRow(
             modifier = Modifier.size(20.dp)
         )
     }
+
+    if (showRecommendDialog) {
+        ProfileRecommendPickDialog(
+            catalogRows = catalogRows,
+            activeProviderName = activeProviderName,
+            authorHandle = profileName.ifBlank { "Guest" },
+            accent = accent,
+            onAccent = onAccent,
+            onDismiss = { showRecommendDialog = false },
+            onPublished = {
+                showRecommendDialog = false
+                Toast.makeText(context, "Published to Home & Kizaku Community (+25 pts)", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (showStatsDialog) {
+        val totalTracked = (watching + completed + planning + favorites + dropped).distinctBy { it.mediaId }.size
+        val postedRecommendations = atelier.circleCommunity.recommendations.count { rec ->
+            rec.createdByMe || rec.curatorNotes.any { it.isMine }
+        }
+        ProfileStatsAndBadgeShopDialog(
+            profileName = profileName.ifBlank { "Guest" },
+            watchingCount = watching.size,
+            completedCount = completed.size,
+            planningCount = planning.size,
+            favoritesCount = favorites.size,
+            totalTracked = totalTracked,
+            recommendationsCount = postedRecommendations,
+            points = guild.points,
+            purchasedBadgeIds = guild.purchasedBadgeIds,
+            equippedBadgeIds = guild.equippedBadgeIds,
+            accent = accent,
+            onAccent = onAccent,
+            onDismiss = { showStatsDialog = false }
+        )
+    }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfileRecommendPickDialog(
+    catalogRows: List<CatalogRow>,
+    activeProviderName: String?,
+    authorHandle: String,
+    accent: Color,
+    onAccent: Color,
+    onDismiss: () -> Unit,
+    onPublished: () -> Unit
+) {
+    val providerItems = remember(catalogRows) {
+        catalogRows.flatMap { it.items }
+            .filter { it.title.isNotBlank() }
+            .distinctBy { it.id }
+            .take(36)
+    }
+    var searchFilter by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(CircleMediaCategory.ANIME) }
+    var reason by remember { mutableStateOf("") }
+    var customTagInput by remember { mutableStateOf("") }
+    var selectedTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var posterUrl by remember { mutableStateOf("") }
+    var mediaUrl by remember { mutableStateOf("") }
+    var providerId by remember { mutableStateOf("") }
+    var providerName by remember { mutableStateOf(activeProviderName ?: "Circle Curated") }
+    var rating by remember { mutableStateOf(8.6) }
+    var year by remember { mutableIntStateOf(2025) }
+    var isMature by remember { mutableStateOf(false) }
+
+    val filteredItems = remember(providerItems, searchFilter) {
+        if (searchFilter.isBlank()) providerItems
+        else providerItems.filter { it.title.contains(searchFilter.trim(), ignoreCase = true) }
+    }
+    val presetTags = remember {
+        listOf("Must Watch", "Hidden Gem", "Peak Animation", "Story Driven", "Action", "Romance", "Sci-Fi", "Mystery")
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xF6101319))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Recommend to Community", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "Posting as $authorHandle · Shown on Home & Community (+25 pts)",
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            if (providerItems.isNotEmpty()) {
+                OutlinedTextField(
+                    value = searchFilter,
+                    onValueChange = { searchFilter = it },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = accent, modifier = Modifier.size(18.dp)) },
+                    label = {
+                        Text(
+                            text = if (!activeProviderName.isNullOrBlank()) "Search $activeProviderName catalog" else "Search provider catalog",
+                            fontSize = 12.sp
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    )
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(filteredItems, key = { it.id }) { item ->
+                        val picked = title == item.title && posterUrl == item.posterUrl.orEmpty()
+                        Column(
+                            modifier = Modifier
+                                .width(86.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (picked) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                                .border(
+                                    1.dp,
+                                    if (picked) accent else Color.Transparent,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    title = item.title
+                                    posterUrl = item.posterUrl.orEmpty()
+                                    mediaUrl = item.url
+                                    providerId = item.providerId
+                                    providerName = item.providerName
+                                    rating = item.rating ?: 8.5
+                                    year = item.year ?: 2025
+                                    category = when (item.type.name) {
+                                        "ANIME", "OVA" -> CircleMediaCategory.ANIME
+                                        "MOVIE" -> CircleMediaCategory.MOVIES
+                                        "TV_SERIES" -> CircleMediaCategory.SHOWS
+                                        else -> CircleMediaCategory.ANIME
+                                    }
+                                }
+                                .padding(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.72f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1D2230))
+                            ) {
+                                if (!item.posterUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = item.posterUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = item.title,
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Title Name", fontSize = 12.sp) },
+                placeholder = { Text("Pick from provider above or type title...", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White
+                )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CircleMediaCategory.entries.forEach { cat ->
+                    val selected = cat == category
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) accent else Color.White.copy(alpha = 0.08f))
+                            .clickable { category = cat }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = cat.displayLabel,
+                            color = if (selected) onAccent else Color.White.copy(alpha = 0.80f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Text("Tags (up to 5)", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presetTags.forEach { tag ->
+                    val active = tag in selectedTags
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .clickable {
+                                selectedTags = if (active) selectedTags - tag else (selectedTags + tag).take(5)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "#$tag",
+                            color = if (active) accent else Color.White.copy(alpha = 0.80f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = customTagInput,
+                    onValueChange = { customTagInput = it },
+                    label = { Text("Add custom tag", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    )
+                )
+                Button(
+                    onClick = {
+                        val cleaned = customTagInput.trim().removePrefix("#")
+                        if (cleaned.isNotBlank() && cleaned !in selectedTags && selectedTags.size < 5) {
+                            selectedTags = selectedTags + cleaned
+                            customTagInput = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                ) {
+                    Text("Add", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            OutlinedTextField(
+                value = reason,
+                onValueChange = { reason = it },
+                label = { Text("Why recommend this title?", fontSize = 12.sp) },
+                placeholder = { Text("Write a spoiler-free review for users...", fontSize = 12.sp) },
+                minLines = 3,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White
+                )
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .clickable { isMature = !isMature }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Tag as Mature / 18+ content", color = Color.White, fontSize = 13.sp)
+                Text(
+                    text = if (isMature) "Mature" else "Standard",
+                    color = if (isMature) Color(0xFFFB7185) else accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Cancel", color = Color.White)
+                }
+                Button(
+                    onClick = {
+                        KestrelAtelierStore.submitCircleRecommendation(
+                            title = title,
+                            category = category,
+                            reason = reason,
+                            authorHandle = authorHandle,
+                            posterUrl = posterUrl,
+                            mediaUrl = mediaUrl,
+                            providerId = providerId,
+                            providerName = providerName,
+                            rating = rating,
+                            year = year,
+                            isMature = isMature,
+                            tags = selectedTags
+                        )
+                        onPublished()
+                    },
+                    enabled = title.isNotBlank() && reason.isNotBlank(),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                ) {
+                    Text("Upload Pick", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStatsAndBadgeShopDialog(
+    profileName: String,
+    watchingCount: Int,
+    completedCount: Int,
+    planningCount: Int,
+    favoritesCount: Int,
+    totalTracked: Int,
+    recommendationsCount: Int,
+    points: Int,
+    purchasedBadgeIds: Set<String>,
+    equippedBadgeIds: List<String>,
+    accent: Color,
+    onAccent: Color,
+    onDismiss: () -> Unit
+) {
+    var inspectedBadge by remember { mutableStateOf<KizakuUserBadge?>(null) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xF6101319))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("$profileName Stats & Badges", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Earn Watching Points by recommending & tracking titles", color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp)
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.18f))
+                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.EmojiEvents, null, tint = accent, modifier = Modifier.size(14.dp))
+                    Text("$points pts", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileStatBox("Watching", watchingCount.toString(), accent, Modifier.weight(1f))
+                ProfileStatBox("Completed", completedCount.toString(), Color(0xFF34D399), Modifier.weight(1f))
+                ProfileStatBox("Planning", planningCount.toString(), Color(0xFF60A5FA), Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileStatBox("Favorites", favoritesCount.toString(), Color(0xFFF472B6), Modifier.weight(1f))
+                ProfileStatBox("Total Tracked", totalTracked.toString(), Color(0xFFFACC15), Modifier.weight(1f))
+                ProfileStatBox("Picks Shared", recommendationsCount.toString(), accent, Modifier.weight(1f))
+            }
+
+            Text(
+                text = "Badge Shop · 30 Watching Points Each (${equippedBadgeIds.size}/3 Equipped)",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            KizakuBadgeCatalog.shopBadges.forEach { badge ->
+                val owned = badge.id in purchasedBadgeIds
+                val equipped = badge.id in equippedBadgeIds
+                val canAfford = points >= badge.costPoints
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            when {
+                                equipped -> badge.tint.copy(alpha = 0.16f)
+                                owned -> Color.White.copy(alpha = 0.08f)
+                                else -> Color.White.copy(alpha = 0.04f)
+                            }
+                        )
+                        .border(
+                            1.dp,
+                            if (equipped) badge.tint.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.08f),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            if (owned) {
+                                KestrelAtelierStore.toggleEquippedBadge(badge.id)
+                            } else if (canAfford) {
+                                KestrelAtelierStore.purchaseBadge(badge.id, badge.costPoints)
+                            } else {
+                                inspectedBadge = badge
+                            }
+                        }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KizakuSigilMedallion(
+                        badge = badge,
+                        size = 36.dp,
+                        onClick = { inspectedBadge = badge }
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(badge.title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = badge.tierLabel + " · " + if (owned) (if (equipped) "Equipped" else "Owned · Tap to equip") else "${badge.costPoints} pts",
+                            color = if (owned) badge.tint else Color.White.copy(alpha = 0.56f),
+                            fontSize = 11.sp
+                        )
+                    }
+                    if (owned) {
+                        if (equipped) {
+                            Icon(Icons.Rounded.CheckCircle, "Equipped", tint = badge.tint, modifier = Modifier.size(19.dp))
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (canAfford) accent else Color.White.copy(alpha = 0.10f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (canAfford) "Buy ${badge.costPoints}p" else "30 pts",
+                                color = if (canAfford) onAccent else Color.White.copy(alpha = 0.45f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+            ) {
+                Text("Done", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
+    inspectedBadge?.let { active ->
+        KizakuBadgeDetailDialog(badge = active, onDismiss = { inspectedBadge = null })
+    }
+}
+
+@Composable
+private fun ProfileStatBox(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = Color.White.copy(alpha = 0.68f), fontSize = 10.5.sp, maxLines = 1)
+    }
+}
+

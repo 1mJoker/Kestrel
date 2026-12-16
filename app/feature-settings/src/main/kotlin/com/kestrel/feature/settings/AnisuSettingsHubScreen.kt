@@ -138,7 +138,15 @@ import com.kestrel.domain.model.AnisuNavBarSettings
 import com.kestrel.domain.model.AnisuSubtitleAppearance
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.CatalogRow
-import com.kestrel.feature.settings.atelier.KestrelAtelierHubScreen
+import com.kestrel.feature.settings.atelier.CanvasDockWorkbenchPage
+import com.kestrel.feature.settings.atelier.ChromaBackdropAtelierPage
+import com.kestrel.feature.settings.atelier.CinemaDeckAtelierPage
+import com.kestrel.feature.settings.atelier.GuildHallAtelierPage
+import com.kestrel.feature.settings.atelier.PosterShowcaseTunerPage
+import com.kestrel.feature.settings.atelier.RelayGatewayAtelierPage
+import com.kestrel.feature.settings.atelier.SnapshotArchiveAtelierPage
+import com.kestrel.feature.settings.atelier.TitleStageStudioPage
+import com.kestrel.feature.settings.atelier.TransferVaultAtelierPage
 import com.kestrel.domain.model.AppDeviceMode
 import com.kestrel.domain.model.AppThemeMode
 import com.kestrel.domain.model.AppUpdatesOverview
@@ -171,7 +179,6 @@ import kotlin.math.roundToInt
 
 enum class AuraSettingsRoute {
     ROOT,
-    KIZAKU_CRAFT_HUB,
     INTEGRATIONS_AUTH,
     AI_CURATOR,
     APPEARANCE,
@@ -181,6 +188,10 @@ enum class AuraSettingsRoute {
     LAYOUT,
     UI_EDITOR_STUDIO,
     APP_LOGO,
+    CHROMA_SKY,
+    DOCK_FORGE,
+    POSTER_FRAME_TUNER,
+    DETAIL_STAGE_DESIGNER,
     SUBTITLES,
     PLAYER_LOOK,
     LANGUAGE,
@@ -189,6 +200,7 @@ enum class AuraSettingsRoute {
     CINEMA_CONSOLE,
     READING_STUDIO,
     PLAYER_CUSTOMIZER,
+    PLAYBACK_HUD_STUDIO,
     ICON_CREATOR,
     SERVER_SEARCH,
     WATCH_PARTY,
@@ -203,6 +215,9 @@ enum class AuraSettingsRoute {
     UNIVERSAL_SCRAPER,
     HOME_SERVERS,
     KESTREL_PLUG,
+    DOWNLOADS,
+    NET_SHIELD,
+    KIZAKU_COMMUNITY,
     UPDATES,
     SYSTEM,
     BACKUP,
@@ -265,6 +280,10 @@ fun AnisuSettingsHubScreen(
             AuraSettingsRoute.FROSTED_BLUR,
             AuraSettingsRoute.LAYOUT,
             AuraSettingsRoute.APP_LOGO,
+            AuraSettingsRoute.CHROMA_SKY,
+            AuraSettingsRoute.DOCK_FORGE,
+            AuraSettingsRoute.POSTER_FRAME_TUNER,
+            AuraSettingsRoute.DETAIL_STAGE_DESIGNER,
             AuraSettingsRoute.SUBTITLES,
             AuraSettingsRoute.PLAYER_LOOK,
             AuraSettingsRoute.LANGUAGE -> AuraSettingsRoute.APPEARANCE
@@ -274,6 +293,7 @@ fun AnisuSettingsHubScreen(
             AuraSettingsRoute.CINEMA_CONSOLE,
             AuraSettingsRoute.READING_STUDIO,
             AuraSettingsRoute.PLAYER_CUSTOMIZER,
+            AuraSettingsRoute.PLAYBACK_HUD_STUDIO,
             AuraSettingsRoute.SERVER_SEARCH,
             AuraSettingsRoute.WATCH_PARTY -> AuraSettingsRoute.PLAYBACK
             AuraSettingsRoute.ICON_CREATOR -> AuraSettingsRoute.PLAYER_CUSTOMIZER
@@ -325,16 +345,53 @@ fun AnisuSettingsHubScreen(
                     onNavigate = { page = it }
                 )
 
-                AuraSettingsRoute.KIZAKU_CRAFT_HUB -> KestrelAtelierHubScreen(
+                AuraSettingsRoute.CHROMA_SKY -> ChromaBackdropAtelierPage(
+                    settings = settings,
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.DOCK_FORGE -> CanvasDockWorkbenchPage(
+                    settings = settings,
+                    onOpenPosterShowcase = { page = AuraSettingsRoute.POSTER_FRAME_TUNER },
+                    onOpenTitleStage = { page = AuraSettingsRoute.DETAIL_STAGE_DESIGNER },
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.POSTER_FRAME_TUNER -> PosterShowcaseTunerPage(
                     settings = settings,
                     catalogRows = catalogRows,
                     activeProviderName = activeProviderName ?: "Active Provider",
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.DETAIL_STAGE_DESIGNER -> TitleStageStudioPage(
+                    settings = settings,
+                    providerMedia = catalogRows.flatMap { it.items },
+                    activeProviderName = activeProviderName ?: "Active Provider",
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.PLAYBACK_HUD_STUDIO -> CinemaDeckAtelierPage(
+                    settings = settings,
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.DOWNLOADS -> TransferVaultAtelierPage(
+                    settings = settings,
                     downloadManager = downloadManager,
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.NET_SHIELD -> RelayGatewayAtelierPage(
+                    settings = settings,
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.KIZAKU_COMMUNITY -> GuildHallAtelierPage(
+                    settings = settings,
+                    catalogRows = catalogRows,
                     profileDisplayName = activeProfile.name,
                     profileAvatarUrl = activeProfile.avatarUrl,
-                    animeCount = animeCount,
-                    mangaCount = mangaCount,
-                    novelCount = novelCount,
                     onBack = ::navigateUp
                 )
 
@@ -510,6 +567,7 @@ fun AnisuSettingsHubScreen(
                         onOpenCinemaConsole = { page = AuraSettingsRoute.CINEMA_CONSOLE },
                         onOpenReadingStudio = { page = AuraSettingsRoute.READING_STUDIO },
                         onOpenPlayerCustomizer = { page = AuraSettingsRoute.PLAYER_CUSTOMIZER },
+                        onOpenPlaybackHudStudio = { page = AuraSettingsRoute.PLAYBACK_HUD_STUDIO },
                         onOpenServerSearch = { page = AuraSettingsRoute.SERVER_SEARCH },
                         onOpenWatchParty = { page = AuraSettingsRoute.WATCH_PARTY }
                     )
@@ -796,15 +854,13 @@ fun AnisuSettingsHubScreen(
                     onUpdate = onUpdateSettings
                 )
 
-                AuraSettingsRoute.BACKUP -> BackupSettingsContent(
+                AuraSettingsRoute.BACKUP -> SnapshotArchiveAtelierPage(
                     settings = settings,
-                    accent = accent,
-                    onAccent = onAccent,
+                    animeCount = animeCount,
+                    mangaCount = mangaCount,
+                    novelCount = novelCount,
                     onBack = ::navigateUp,
-                    onCreateBackup = onCreateBackup,
-                    onRestoreBackup = onRestoreBackup,
-                    onClearCache = onClearDetailsCache,
-                    onUpdate = onUpdateSettings
+                    onClearCache = onClearDetailsCache
                 )
 
                 AuraSettingsRoute.LICENSE, AuraSettingsRoute.ABOUT -> SimpleInfoPage(
@@ -945,26 +1001,13 @@ private fun SettingsRootContent(
         }
 
         item {
-            SettingsSectionLabel("KIZAKU CRAFT & ENGINE")
-            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                SettingsNavRow(
-                    icon = Icons.Outlined.DashboardCustomize,
-                    title = "Kizaku Craft & Engine",
-                    subtitle = "Sky backdrop, nav dock tabs, poster & detail studio, HUD skins, proxy & vault",
-                    accent = accent,
-                    onClick = { onNavigate(AuraSettingsRoute.KIZAKU_CRAFT_HUB) }
-                )
-            }
-        }
-
-        item {
             SettingsSectionLabel("PERSONALIZATION")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsNavRow(
                         icon = Icons.Outlined.Palette,
                         title = "Appearance",
-                        subtitle = "Theme, emoji effects, nav bar, layout, custom logo, subtitles & language",
+                        subtitle = "Theme, Chroma sky backdrop, dock & poster studios, detail stage & layout",
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.APPEARANCE) }
                     )
@@ -986,7 +1029,7 @@ private fun SettingsRootContent(
                 SettingsNavRow(
                     icon = Icons.Outlined.PlayCircleOutline,
                     title = "Playback & Player",
-                    subtitle = "Sources, quality, audio, gestures, customizer, servers & Watch Party",
+                    subtitle = "Sources, quality, audio, gestures, Playback HUD studio, servers & Watch Party",
                     accent = accent,
                     onClick = { onNavigate(AuraSettingsRoute.PLAYBACK) }
                 )
@@ -1007,6 +1050,37 @@ private fun SettingsRootContent(
                     accent = accent,
                     onClick = { onNavigate(AuraSettingsRoute.EXTENSIONS_HUB) }
                 )
+            }
+        }
+
+        item {
+            SettingsSectionLabel("DOWNLOADS, NETWORK & COMMUNITY")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Download,
+                        title = "Download",
+                        subtitle = "Parallel queues, HLS stream segments, Wi-Fi guard & active downloads",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.DOWNLOADS) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Dns,
+                        title = "Net Shield",
+                        subtitle = "DoH encrypted DNS, SOCKS5/HTTP proxy, User-Agent & connection diagnostics",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.NET_SHIELD) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Group,
+                        title = "Kizaku Community",
+                        subtitle = "User badges, Badge Shop, Circle Picks, standings & community options",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.KIZAKU_COMMUNITY) }
+                    )
+                }
             }
         }
 
@@ -1032,8 +1106,8 @@ private fun SettingsRootContent(
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsNavRow(
                         icon = Icons.Outlined.Backup,
-                        title = "Backup",
-                        subtitle = "Save or restore your data & cache",
+                        title = "Backup & Restore",
+                        subtitle = "Export/import history, enabled settings, installed repos & GitHub Gist sync",
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.BACKUP) }
                     )
@@ -1217,6 +1291,38 @@ private fun AppearanceMenuContent(
                         subtitle = if (settings.customAppLogoPath != null) "Custom gallery logo active" else "Pick any image from your gallery as launcher logo",
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.APP_LOGO) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Explore,
+                        title = "Chroma & Sky Studio",
+                        subtitle = "Atmospheric dusk sky artwork, frosted contrast & OLED ambience",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.CHROMA_SKY) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Dock & Interface Forge",
+                        subtitle = "Enable Extensions, IPTV & Music tabs in nav dock, corner curves & motion",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.DOCK_FORGE) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.ViewCarousel,
+                        title = "Poster Frame Tuner",
+                        subtitle = "Live Provider preview, card presets, scale, aspect ratios & ratings",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.POSTER_FRAME_TUNER) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.DashboardCustomize,
+                        title = "Detail Stage Designer",
+                        subtitle = "Live Details screen editor, section order, tabs & backdrop blur",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.DETAIL_STAGE_DESIGNER) }
                     )
                 }
             }
@@ -2410,6 +2516,7 @@ private fun PlaybackSettingsContent(
     onOpenCinemaConsole: () -> Unit,
     onOpenReadingStudio: () -> Unit,
     onOpenPlayerCustomizer: () -> Unit,
+    onOpenPlaybackHudStudio: () -> Unit,
     onOpenServerSearch: () -> Unit,
     onOpenWatchParty: () -> Unit
 ) {
@@ -2448,6 +2555,14 @@ private fun PlaybackSettingsContent(
                         subtitle = "Customize overlay buttons, vector icons & HUD scale",
                         accent = accent,
                         onClick = onOpenPlayerCustomizer
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    SettingsNavRow(
+                        icon = Icons.Outlined.SmartDisplay,
+                        title = "Playback HUD Studio",
+                        subtitle = "HUD presets, JSON player skins, swipe gauges & smart skip",
+                        accent = accent,
+                        onClick = onOpenPlaybackHudStudio
                     )
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                     SettingsNavRow(
@@ -3690,3 +3805,4 @@ private fun AddonMetaChip(label: String) {
         )
     }
 }
+

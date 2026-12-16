@@ -117,6 +117,11 @@ import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.MediaSummary
 import java.util.Locale
 import kotlin.math.sin
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ShoppingBag
 
 private enum class GuildHallSection(val label: String) {
     WARDROBE("Wardrobe & Badges"),
@@ -338,8 +343,8 @@ fun GuildHallAtelierPage(
             .navigationBarsPadding()
     ) {
         AnisuFrostedTopBar(
-            title = "Kizaku Circle & Badges",
-            subtitle = "User sigil badges, Circle Picks, standings & discussion options",
+            title = "Kizaku Community",
+            subtitle = "Badges, Badge Shop, Recommendations, Standings & Community Options",
             onBack = onBack,
             blurSettings = settings.frostedBlur
         )
@@ -594,6 +599,99 @@ fun GuildHallAtelierPage(
                                                         tint = badge.tint,
                                                         modifier = Modifier.size(20.dp)
                                                     )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 30-pt Anime & Verified Badge Shop (Unlocked via Watching Points)
+                            item {
+                                AtelierSectionHeader("Badge Shop · 30 Watching Points Each (${guild.points} pts available)")
+                            }
+                            item {
+                                AtelierCardGroup {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        KizakuBadgeCatalog.shopBadges.forEach { badge ->
+                                            val owned = badge.id in guild.purchasedBadgeIds
+                                            val equipped = badge.id in guild.equippedBadgeIds
+                                            val canAfford = guild.points >= badge.costPoints
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(
+                                                        when {
+                                                            equipped -> badge.tint.copy(alpha = 0.16f)
+                                                            owned -> Color.White.copy(alpha = 0.08f)
+                                                            else -> Color.White.copy(alpha = 0.04f)
+                                                        }
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        if (equipped) badge.tint.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.08f),
+                                                        RoundedCornerShape(14.dp)
+                                                    )
+                                                    .clickable {
+                                                        if (owned) {
+                                                            KestrelAtelierStore.toggleEquippedBadge(badge.id)
+                                                        } else if (canAfford) {
+                                                            KestrelAtelierStore.purchaseBadge(badge.id, badge.costPoints)
+                                                        }
+                                                    }
+                                                    .padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                KizakuSigilMedallion(badge = badge, size = 38.dp)
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = badge.title,
+                                                        color = Color.White,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = badge.tierLabel + " · " + if (owned) (if (equipped) "Equipped" else "Owned · Tap to equip") else "${badge.costPoints} pts",
+                                                        color = if (owned) badge.tint else Color.White.copy(alpha = 0.56f),
+                                                        fontSize = 11.5.sp
+                                                    )
+                                                }
+                                                IconButton(onClick = { inspectedBadge = badge }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Info,
+                                                        contentDescription = "Inspect badge",
+                                                        tint = Color.White.copy(alpha = 0.65f),
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                if (owned) {
+                                                    if (equipped) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.CheckCircle,
+                                                            contentDescription = "Equipped",
+                                                            tint = badge.tint,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(if (canAfford) accent else Color.White.copy(alpha = 0.10f))
+                                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = if (canAfford) "Buy ${badge.costPoints}p" else "Need ${badge.costPoints}p",
+                                                            color = if (canAfford) onAccent else Color.White.copy(alpha = 0.45f),
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1563,7 +1661,6 @@ fun GuildHallAtelierPage(
                                     title = "Text Formatting & Spoiler Guide",
                                     subtitle = "Bold, italic, quotes, inline code & ||tap-to-reveal spoilers||",
                                     accent = accent,
-                                    badgeText = "Syntax",
                                     onClick = { showFormattingGuide = true }
                                 )
                                 AtelierRowDivider()
@@ -1572,7 +1669,6 @@ fun GuildHallAtelierPage(
                                     title = "Circle Safety & Privacy",
                                     subtitle = "Local-first storage, badge inspection & spoiler etiquette",
                                     accent = accent,
-                                    badgeText = "Info",
                                     onClick = { showPrivacyGuide = true }
                                 )
                             }
@@ -1619,7 +1715,7 @@ fun GuildHallAtelierPage(
             authorHandle = profileDisplayName,
             accent = accent,
             onDismiss = { showSubmitPickDialog = false },
-            onSubmit = { title, category, reason, posterUrl, mediaUrl, providerId, providerName, rating, year, isMature ->
+            onSubmit = { title, category, reason, posterUrl, mediaUrl, providerId, providerName, rating, year, isMature, tags ->
                 KestrelAtelierStore.submitCircleRecommendation(
                     title = title,
                     category = category,
@@ -1631,7 +1727,8 @@ fun GuildHallAtelierPage(
                     providerName = providerName,
                     rating = rating,
                     year = year,
-                    isMature = isMature
+                    isMature = isMature,
+                    tags = tags
                 )
                 showSubmitPickDialog = false
             }
@@ -1995,6 +2092,18 @@ private fun CirclePickGridCard(
             lineHeight = 17.sp
         )
 
+        if (record.tags.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = record.tags.take(3).joinToString(" · ") { "#$it" },
+                color = accent.copy(alpha = 0.90f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
         if (leadCurator != null) {
             Spacer(Modifier.height(4.dp))
             Row(
@@ -2012,7 +2121,7 @@ private fun CirclePickGridCard(
                 if (showUserBadges) {
                     KizakuUserBadgesRow(
                         roleId = leadCurator.authorRole,
-                        equippedBadgeIds = leadCurator.authorBadgeIds.take(1),
+                        equippedBadgeIds = leadCurator.authorBadgeIds.take(2),
                         badgeSize = 15.dp,
                         spacing = 2.dp
                     )
@@ -2323,6 +2432,7 @@ private fun CirclePickNotesDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SubmitCirclePickDialog(
     providerQuickPicks: List<MediaSummary>,
@@ -2339,13 +2449,17 @@ private fun SubmitCirclePickDialog(
         providerName: String,
         rating: Double,
         year: Int,
-        isMature: Boolean
+        isMature: Boolean,
+        tags: List<String>
     ) -> Unit
 ) {
     val onAccent = computeOnAccent(accent)
+    var searchFilter by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(CircleMediaCategory.ANIME) }
     var reason by remember { mutableStateOf("") }
+    var customTagInput by remember { mutableStateOf("") }
+    var selectedTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var posterUrl by remember { mutableStateOf("") }
     var mediaUrl by remember { mutableStateOf("") }
     var providerId by remember { mutableStateOf("") }
@@ -2353,6 +2467,14 @@ private fun SubmitCirclePickDialog(
     var rating by remember { mutableStateOf(8.8) }
     var year by remember { mutableIntStateOf(2025) }
     var isMature by remember { mutableStateOf(false) }
+
+    val filteredPicks = remember(providerQuickPicks, searchFilter) {
+        if (searchFilter.isBlank()) providerQuickPicks
+        else providerQuickPicks.filter { it.title.contains(searchFilter.trim(), ignoreCase = true) }
+    }
+    val presetTags = remember {
+        listOf("Must Watch", "Hidden Gem", "Peak Animation", "Story Driven", "Action", "Romance", "Sci-Fi", "Mystery")
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -2365,23 +2487,31 @@ private fun SubmitCirclePickDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Recommend to Kizaku Circle", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Recommend to Kizaku Community", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = "Posting as $authorHandle · Awards +25 Circle pts",
+                text = "Posting as $authorHandle · Awards +25 Watching Points",
                 color = accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
             if (providerQuickPicks.isNotEmpty()) {
-                Text(
-                    text = "Quick-fill from Active Provider",
-                    color = Color.White.copy(alpha = 0.68f),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                OutlinedTextField(
+                    value = searchFilter,
+                    onValueChange = { searchFilter = it },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = accent, modifier = Modifier.size(18.dp)) },
+                    label = { Text("Search Active Provider Titles", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    )
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(providerQuickPicks, key = { it.id }) { item ->
+                    items(filteredPicks, key = { it.id }) { item ->
                         Column(
                             modifier = Modifier
                                 .width(84.dp)
@@ -2473,10 +2603,70 @@ private fun SubmitCirclePickDialog(
                 }
             }
 
+            Text("Tags (up to 5)", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presetTags.forEach { tag ->
+                    val active = tag in selectedTags
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .clickable {
+                                selectedTags = if (active) selectedTags - tag else (selectedTags + tag).take(5)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "#$tag",
+                            color = if (active) accent else Color.White.copy(alpha = 0.80f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = customTagInput,
+                    onValueChange = { customTagInput = it },
+                    label = { Text("Add custom tag", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    )
+                )
+                Button(
+                    onClick = {
+                        val cleaned = customTagInput.trim().removePrefix("#")
+                        if (cleaned.isNotBlank() && cleaned !in selectedTags && selectedTags.size < 5) {
+                            selectedTags = selectedTags + cleaned
+                            customTagInput = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                ) {
+                    Text("Add", fontWeight = FontWeight.Bold)
+                }
+            }
+
             OutlinedTextField(
                 value = reason,
                 onValueChange = { reason = it },
-                label = { Text("Why should Circle members watch/read this?", fontSize = 12.sp) },
+                label = { Text("Why should community members watch/read this?", fontSize = 12.sp) },
                 placeholder = { Text("Share a spoiler-free pitch...", fontSize = 12.sp) },
                 minLines = 3,
                 maxLines = 5,
@@ -2524,7 +2714,7 @@ private fun SubmitCirclePickDialog(
                 Button(
                     onClick = {
                         if (title.isNotBlank() && reason.isNotBlank()) {
-                            onSubmit(title, category, reason, posterUrl, mediaUrl, providerId, providerName, rating, year, isMature)
+                            onSubmit(title, category, reason, posterUrl, mediaUrl, providerId, providerName, rating, year, isMature, selectedTags)
                         }
                     },
                     enabled = title.isNotBlank() && reason.isNotBlank(),
@@ -2806,3 +2996,4 @@ private fun DossierStatPair(
         }
     }
 }
+

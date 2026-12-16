@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -436,13 +437,14 @@ fun AnisuHomeScreen(
                 }
             }
 
-            // Owner-controlled GitHub Live Signal floating bar above the bottom Navigation Dock
+            // Owner-controlled GitHub Live Signal floating bar cleanly raised above Navigation Dock
             KizakuLiveSignalOverlay(
                 accent = accent,
                 homeVisitTrigger = homeVisitTrigger,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 114.dp)
             )
         }
     }
@@ -537,8 +539,15 @@ private fun HomeCirclePicksRow(
                             .fillMaxWidth()
                             .aspectRatio(0.72f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF1F2430))
+                            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.34f), Color(0xFF1A1F2C)))),
+                        contentAlignment = Alignment.Center
                     ) {
+                        Text(
+                            text = rec.title.trim().take(2).uppercase(),
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Black
+                        )
                         if (rec.posterUrl.isNotBlank()) {
                             AsyncImage(
                                 model = rememberKestrelImageRequest(
@@ -584,6 +593,17 @@ private fun HomeCirclePicksRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (rec.tags.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = rec.tags.take(2).joinToString(" · ") { "#$it" },
+                            color = accent.copy(alpha = 0.88f),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     if (lead != null) {
                         Spacer(Modifier.height(3.dp))
                         Row(
@@ -601,7 +621,7 @@ private fun HomeCirclePicksRow(
                             if (showUserBadges) {
                                 KizakuUserBadgesRow(
                                     roleId = lead.authorRole,
-                                    equippedBadgeIds = lead.authorBadgeIds.take(1),
+                                    equippedBadgeIds = lead.authorBadgeIds.take(2),
                                     badgeSize = 14.dp,
                                     spacing = 2.dp
                                 )
@@ -1368,3 +1388,4 @@ fun AnisuCategoryGridScreen(
         )
     }
 }
+

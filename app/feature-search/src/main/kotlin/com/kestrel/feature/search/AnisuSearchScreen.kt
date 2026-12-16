@@ -80,14 +80,24 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.EmptyStateView
+import com.kestrel.core.designsystem.KizakuBadgeCatalog
+import com.kestrel.core.designsystem.KizakuLinkedTrackersRow
+import com.kestrel.core.designsystem.KizakuUserBadgesRow
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
+import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.GenreCategory
 import com.kestrel.domain.model.MediaSummary
@@ -115,6 +125,9 @@ fun AnisuSearchScreen(
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     var showProviderFilterSheet by remember { mutableStateOf(false) }
+    var isUserSearchMode by rememberSaveable { mutableStateOf(false) }
+    var selectedUserProfile by remember { mutableStateOf<SearchCommunityMember?>(null) }
+    val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
 
     val accent = settings.colorSwatch.primaryColor()
     val onAccent = settings.colorSwatch.onPrimaryColor()
@@ -188,10 +201,10 @@ fun AnisuSearchScreen(
                         textStyle = TextStyle(fontSize = 15.sp, color = Color.White),
                         placeholder = {
                             Text(
-                                text = if (filteredCount > 0) {
-                                    "Search ${activeFilterNames.ifBlank { "filtered" }}..."
-                                } else {
-                                    "Search movies, series, anime..."
+                                text = when {
+                                    isUserSearchMode -> "Search Kizaku users, badges, AL / MAL..."
+                                    filteredCount > 0 -> "Search ${activeFilterNames.ifBlank { "filtered" }}..."
+                                    else -> "Search movies, series, anime..."
                                 },
                                 color = Color.White.copy(alpha = 0.48f),
                                 fontSize = 14.sp,
@@ -342,7 +355,7 @@ fun AnisuSearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(SearchContentCategory.entries) { cat ->
-                    val active = cat == uiState.selectedCategory
+                    val active = !isUserSearchMode && cat == uiState.selectedCategory
                     val chipBg by animateColorAsState(
                         targetValue = if (active) accent else Color.White.copy(alpha = 0.08f),
                         animationSpec = tween(180),
@@ -357,7 +370,10 @@ fun AnisuSearchScreen(
                                 if (active) accent else Color.White.copy(alpha = 0.1f),
                                 CircleShape
                             )
-                            .clickable { onSelectCategory(cat) }
+                            .clickable {
+                                isUserSearchMode = false
+                                onSelectCategory(cat)
+                            }
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         Text(
@@ -369,17 +385,56 @@ fun AnisuSearchScreen(
                         )
                     }
                 }
+                item(key = "users_tab_chip") {
+                    val chipBg by animateColorAsState(
+                        targetValue = if (isUserSearchMode) accent else Color.White.copy(alpha = 0.08f),
+                        animationSpec = tween(180),
+                        label = "aura_search_users"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(chipBg)
+                            .border(
+                                1.dp,
+                                if (isUserSearchMode) accent else Color.White.copy(alpha = 0.1f),
+                                CircleShape
+                            )
+                            .clickable { isUserSearchMode = true }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Users",
+                            color = if (isUserSearchMode) onAccent else Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            fontWeight = if (isUserSearchMode) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(10.dp))
 
-            // Main Search Body (4 states matching 160Hz SearchScreen)
+            // Main Search Body (Users + 4 media states)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
                 when {
+                    // 0. Kizaku Community Users Search
+                    isUserSearchMode -> {
+                        AuraUsersSearchContent(
+                            query = uiState.query,
+                            guild = atelier.guildProfile,
+                            recommendations = atelier.circleCommunity.recommendations,
+                            blurSettings = settings.frostedBlur,
+                            accent = accent,
+                            onAccent = onAccent,
+                            onSelectMember = { selectedUserProfile = it }
+                        )
+                    }
                     // 1. Active Genre Grid
                     uiState.activeGenre != null -> {
                         val activeGenre = uiState.activeGenre
@@ -1139,4 +1194,381 @@ private fun AuraGenreDiscoveryCard(
             }
         }
     }
+
+    selectedUserProfile?.let { member ->
+        SearchMemberDossierDialog(
+            member = member,
+            isFollowing = member.id in atelier.guildProfile.followedMemberIds,
+            accent = accent,
+            onAccent = onAccent,
+            onToggleFollow = {
+                KestrelAtelierStore.updateGuildProfile { g ->
+                    val next = if (member.id in g.followedMemberIds) g.followedMemberIds - member.id else g.followedMemberIds + member.id
+                    g.copy(followedMemberIds = next)
+                }
+            },
+            onDismiss = { selectedUserProfile = null }
+        )
+    }
 }
+
+private data class SearchCommunityMember(
+    val id: String,
+    val handle: String,
+    val subtitle: String,
+    val roleId: String,
+    val badgeIds: List<String>,
+    val points: Int,
+    val watchedCount: Int,
+    val picksCount: Int,
+    val anilist: String = "",
+    val mal: String = "",
+    val simkl: String = "",
+    val trakt: String = "",
+    val isSelf: Boolean = false
+)
+
+@Composable
+private fun AuraUsersSearchContent(
+    query: String,
+    guild: com.kestrel.core.preferences.GuildProfileConfig,
+    recommendations: List<com.kestrel.core.preferences.CircleRecommendationRecord>,
+    blurSettings: com.kestrel.domain.model.FrostedBlurSettings,
+    accent: Color,
+    onAccent: Color,
+    onSelectMember: (SearchCommunityMember) -> Unit
+) {
+    val allMembers = remember(guild, recommendations) {
+        val base = mutableListOf(
+            SearchCommunityMember(
+                id = "self_user",
+                handle = "You",
+                subtitle = "Active Local Profile",
+                roleId = guild.userRole,
+                badgeIds = guild.equippedBadgeIds,
+                points = guild.points,
+                watchedCount = 42,
+                picksCount = recommendations.count { it.createdByMe || it.curatorNotes.any { n -> n.isMine } },
+                anilist = guild.linkedAnilistHandle,
+                mal = guild.linkedMalHandle,
+                simkl = guild.linkedSimklHandle,
+                trakt = guild.linkedTraktHandle,
+                isSelf = true
+            ),
+            SearchCommunityMember(
+                id = "sora_kestrel",
+                handle = "SoraKestrel",
+                subtitle = "Lead Steward · Top 1%",
+                roleId = "lead_steward",
+                badgeIds = listOf("top_rank", "archivist", "verified_gold_crown"),
+                points = 18420,
+                watchedCount = 412,
+                picksCount = 19,
+                anilist = "SoraKestrel",
+                mal = "SoraK"
+            ),
+            SearchCommunityMember(
+                id = "renji_horizon",
+                handle = "RenjiHorizon",
+                subtitle = "Circle Warden · Reviewer",
+                roleId = "warden",
+                badgeIds = listOf("curator", "pioneer", "verified_sky"),
+                points = 15210,
+                watchedCount = 329,
+                picksCount = 14,
+                mal = "RenjiH",
+                simkl = "renji"
+            ),
+            SearchCommunityMember(
+                id = "mikael_drift",
+                handle = "MikaelDrift",
+                subtitle = "Kizaku Architect · Seinen Reader",
+                roleId = "architect",
+                badgeIds = listOf("archivist", "top_rank", "konoha_leaf"),
+                points = 12890,
+                watchedCount = 278,
+                picksCount = 11,
+                anilist = "MikaelDrift",
+                trakt = "mikael"
+            ),
+            SearchCommunityMember(
+                id = "yuki_aether",
+                handle = "YukiAether",
+                subtitle = "Subtitle Linguist · Animator Fan",
+                roleId = "curator",
+                badgeIds = listOf("linguist", "pioneer", "verified_sakura"),
+                points = 10940,
+                watchedCount = 215,
+                picksCount = 16,
+                anilist = "YukiAether"
+            )
+        )
+        recommendations.flatMap { it.curatorNotes }.forEach { note ->
+            if (!note.isMine && base.none { it.handle.equals(note.authorHandle, ignoreCase = true) }) {
+                base += SearchCommunityMember(
+                    id = "member_${note.authorHandle.lowercase(Locale.US)}",
+                    handle = note.authorHandle,
+                    subtitle = "Kizaku Community Curator",
+                    roleId = note.authorRole,
+                    badgeIds = note.authorBadgeIds,
+                    points = 4200,
+                    watchedCount = 96,
+                    picksCount = 1,
+                    anilist = note.linkedAnilist,
+                    mal = note.linkedMal,
+                    simkl = note.linkedSimkl
+                )
+            }
+        }
+        base
+    }
+
+    val filtered = remember(allMembers, query) {
+        val q = query.trim().lowercase(Locale.US)
+        if (q.isBlank()) allMembers
+        else allMembers.filter { m ->
+            val roleTitle = KizakuBadgeCatalog.findById(m.roleId)?.title.orEmpty()
+            m.handle.lowercase(Locale.US).contains(q) ||
+                m.subtitle.lowercase(Locale.US).contains(q) ||
+                roleTitle.lowercase(Locale.US).contains(q) ||
+                m.anilist.lowercase(Locale.US).contains(q) ||
+                m.mal.lowercase(Locale.US).contains(q) ||
+                m.simkl.lowercase(Locale.US).contains(q) ||
+                m.trakt.lowercase(Locale.US).contains(q)
+        }
+    }
+
+    if (filtered.isEmpty()) {
+        EmptyStateView(
+            icon = Icons.Outlined.Search,
+            title = "No matching users",
+            description = "No Kizaku Community user matched \"$query\". Try another handle or badge role.",
+            modifier = Modifier.padding(bottom = 112.dp)
+        )
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        flingBehavior = rememberKestrelFling(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(filtered, key = { it.id }) { member ->
+            val isFollowing = member.id in guild.followedMemberIds
+            AnisuFrostedCard(
+                blurSettings = blurSettings,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectMember(member) }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), Color(0xFF1A202E))))
+                            .border(1.dp, accent.copy(alpha = 0.55f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = member.handle.take(1).uppercase(),
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = member.handle,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            KizakuUserBadgesRow(
+                                roleId = member.roleId,
+                                equippedBadgeIds = member.badgeIds,
+                                badgeSize = 17.dp,
+                                spacing = 3.dp
+                            )
+                        }
+                        Text(
+                            text = "${member.subtitle} · ${member.points} pts",
+                            color = Color.White.copy(alpha = 0.62f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (member.anilist.isNotBlank() || member.mal.isNotBlank() || member.simkl.isNotBlank() || member.trakt.isNotBlank()) {
+                            Spacer(Modifier.height(5.dp))
+                            KizakuLinkedTrackersRow(
+                                anilistHandle = member.anilist,
+                                malHandle = member.mal,
+                                simklHandle = member.simkl,
+                                traktHandle = member.trakt,
+                                compact = true
+                            )
+                        }
+                    }
+                    if (!member.isSelf) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isFollowing) Color.White.copy(alpha = 0.08f) else accent)
+                                .clickable {
+                                    KestrelAtelierStore.updateGuildProfile { g ->
+                                        val next = if (isFollowing) g.followedMemberIds - member.id else g.followedMemberIds + member.id
+                                        g.copy(followedMemberIds = next)
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isFollowing) Icons.Rounded.PersonRemove else Icons.Rounded.PersonAdd,
+                                contentDescription = if (isFollowing) "Unfollow" else "Follow",
+                                tint = if (isFollowing) Color.White else onAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchMemberDossierDialog(
+    member: SearchCommunityMember,
+    isFollowing: Boolean,
+    accent: Color,
+    onAccent: Color,
+    onToggleFollow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xF6101319))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.24f))
+                    .border(1.5.dp, accent, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(member.handle.take(1).uppercase(), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            }
+            Text(member.handle, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(member.subtitle, color = Color.White.copy(alpha = 0.65f), fontSize = 12.5.sp)
+
+            KizakuUserBadgesRow(
+                roleId = member.roleId,
+                equippedBadgeIds = member.badgeIds,
+                badgeSize = 26.dp,
+                spacing = 6.dp,
+                showRolePill = true
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("${member.points}", color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Points", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("${member.watchedCount}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Tracked", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("${member.picksCount}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Picks", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                }
+            }
+
+            KizakuLinkedTrackersRow(
+                anilistHandle = member.anilist,
+                malHandle = member.mal,
+                simklHandle = member.simkl,
+                traktHandle = member.trakt
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!member.isSelf) {
+                    Button(
+                        onClick = onToggleFollow,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isFollowing) Color.White.copy(alpha = 0.12f) else accent,
+                            contentColor = if (isFollowing) Color.White else onAccent
+                        )
+                    ) {
+                        Text(if (isFollowing) "Following" else "Follow", fontWeight = FontWeight.Bold)
+                    }
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White)
+                ) {
+                    Text("Close", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+

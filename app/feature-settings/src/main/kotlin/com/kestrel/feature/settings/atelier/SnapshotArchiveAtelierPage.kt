@@ -102,6 +102,7 @@ fun SnapshotArchiveAtelierPage(
     novelCount: Int = 0,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onClearCache: (() -> Unit)? = null,
     vaultViewModel: VaultSnapshotViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -307,9 +308,8 @@ fun SnapshotArchiveAtelierPage(
                         AtelierNavigationRow(
                             icon = Icons.Rounded.FileUpload,
                             title = "Export Vault Snapshot",
-                            subtitle = "Save watch history, favorites, all settings & installed repositories to a .kestrel file",
+                            subtitle = if (busyCloud) "Preparing vault archive..." else "Save watch history, favorites, all settings & installed repositories to a .kestrel file",
                             accent = accent,
-                            badgeText = if (busyCloud) "Busy" else ".kestrel",
                             onClick = { showExportDialog = true }
                         )
                         AtelierRowDivider()
@@ -318,9 +318,18 @@ fun SnapshotArchiveAtelierPage(
                             title = "Import & Restore Archive",
                             subtitle = "Restore .kestrel, .json, .zip, or .gz backup directly into your library, settings & repos",
                             accent = accent,
-                            badgeText = "Restore",
                             onClick = { importLauncher.launch(arrayOf("*/*")) }
                         )
+                        if (onClearCache != null) {
+                            AtelierRowDivider()
+                            AtelierNavigationRow(
+                                icon = Icons.Rounded.History,
+                                title = "Clear Image & Details Cache",
+                                subtitle = "Free cached thumbnails and provider metadata without touching your data",
+                                accent = accent,
+                                onClick = onClearCache
+                            )
+                        }
                     }
                 }
 
@@ -851,3 +860,4 @@ private suspend fun pullSnapshotFromGithubGist(
         }
     }
 }
+

@@ -357,6 +357,7 @@ fun KizakuLiveSignalOverlay(
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -372,12 +373,16 @@ fun KizakuLiveSignalOverlay(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         Text(
                                             text = "· Tap to expand",
-                                            color = Color.White.copy(alpha = 0.50f),
-                                            fontSize = 10.5.sp
+                                            color = Color.White.copy(alpha = 0.56f),
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                     Spacer(Modifier.height(3.dp))
@@ -724,3 +729,4 @@ fun KizakuLiveSignalOverlay(
         }
     }
 }
+

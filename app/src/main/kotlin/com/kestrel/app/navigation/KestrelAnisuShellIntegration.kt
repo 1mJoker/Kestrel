@@ -395,6 +395,12 @@ fun KestrelAnisuShellHost(
                                 posterUrl = entry.posterUrl
                             )
                         )
+                    },
+                    catalogRows = catalogRows,
+                    activeProviderName = activeProviderName,
+                    onOpenCommunity = {
+                        settingsInitialRouteName = AuraSettingsRoute.KIZAKU_COMMUNITY.name
+                        showingSettings = true
                     }
                 )
                 AtelierNavTabId.EXTENSIONS -> AnisuSettingsHubScreen(
@@ -980,3 +986,4 @@ private fun AuraReaderHubScreen(
         }
     }
 }
+
