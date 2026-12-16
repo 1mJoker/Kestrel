@@ -890,7 +890,42 @@ fun AnisuProfileScreen(
         )
     }
 
+    if (showRecommendDialog) {
+        ProfileRecommendPickDialog(
+            catalogRows = catalogRows,
+            activeProviderName = activeProviderName,
+            authorHandle = profileName.ifBlank { "Guest" },
+            accent = accent,
+            onAccent = onAccent,
+            onDismiss = { showRecommendDialog = false },
+            onPublished = {
+                showRecommendDialog = false
+                Toast.makeText(context, "Published to Home & Kizaku Community (+25 pts)", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
 
+    if (showStatsDialog) {
+        val totalTracked = (watching + completed + planning + favorites + dropped).distinctBy { it.mediaId }.size
+        val postedRecommendations = atelier.circleCommunity.recommendations.count { rec ->
+            rec.createdByMe || rec.curatorNotes.any { it.isMine }
+        }
+        ProfileStatsAndBadgeShopDialog(
+            profileName = profileName.ifBlank { "Guest" },
+            watchingCount = watching.size,
+            completedCount = completed.size,
+            planningCount = planning.size,
+            favoritesCount = favorites.size,
+            totalTracked = totalTracked,
+            recommendationsCount = postedRecommendations,
+            points = guild.points,
+            purchasedBadgeIds = guild.purchasedBadgeIds,
+            equippedBadgeIds = guild.equippedBadgeIds,
+            accent = accent,
+            onAccent = onAccent,
+            onDismiss = { showStatsDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -970,42 +1005,6 @@ private fun ProfileMenuCardRow(
         )
     }
 
-    if (showRecommendDialog) {
-        ProfileRecommendPickDialog(
-            catalogRows = catalogRows,
-            activeProviderName = activeProviderName,
-            authorHandle = profileName.ifBlank { "Guest" },
-            accent = accent,
-            onAccent = onAccent,
-            onDismiss = { showRecommendDialog = false },
-            onPublished = {
-                showRecommendDialog = false
-                Toast.makeText(context, "Published to Home & Kizaku Community (+25 pts)", Toast.LENGTH_SHORT).show()
-            }
-        )
-    }
-
-    if (showStatsDialog) {
-        val totalTracked = (watching + completed + planning + favorites + dropped).distinctBy { it.mediaId }.size
-        val postedRecommendations = atelier.circleCommunity.recommendations.count { rec ->
-            rec.createdByMe || rec.curatorNotes.any { it.isMine }
-        }
-        ProfileStatsAndBadgeShopDialog(
-            profileName = profileName.ifBlank { "Guest" },
-            watchingCount = watching.size,
-            completedCount = completed.size,
-            planningCount = planning.size,
-            favoritesCount = favorites.size,
-            totalTracked = totalTracked,
-            recommendationsCount = postedRecommendations,
-            points = guild.points,
-            purchasedBadgeIds = guild.purchasedBadgeIds,
-            equippedBadgeIds = guild.equippedBadgeIds,
-            accent = accent,
-            onAccent = onAccent,
-            onDismiss = { showStatsDialog = false }
-        )
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
