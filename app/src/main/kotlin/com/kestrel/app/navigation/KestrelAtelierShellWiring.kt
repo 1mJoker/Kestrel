@@ -80,7 +80,7 @@ fun KestrelAtelierShellHost(
             KestrelAtelierHubScreen(
                 settings = settings,
                 catalogRows = activeProviderCatalogRows,
-                activeProviderName = activeProviderName,
+                activeProviderName = activeProviderName ?: "Active Provider",
                 downloadManager = downloadManager,
                 profileDisplayName = profileDisplayName,
                 profileAvatarUrl = profileAvatarUrl,
