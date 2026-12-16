@@ -66,11 +66,6 @@ fun rememberAtelierAccentColor(settings: AnisuUiRedesignSettings): Color {
     }
 }
 
-fun computeOnAccent(accent: Color): Color {
-    val luminance = (0.299f * accent.red) + (0.587f * accent.green) + (0.114f * accent.blue)
-    return if (luminance > 0.62f) Color(0xFF0E1015) else Color.White
-}
-
 /**
  * Full-screen atmospheric backdrop combining Kestrel's Aura Glass ambient engine with
  * Chroma & Sky Studio: Bundled Sky Horizon Wallpaper, Custom Gallery Wallpaper,
