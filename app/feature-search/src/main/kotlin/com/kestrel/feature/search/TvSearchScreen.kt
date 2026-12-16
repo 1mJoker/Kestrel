@@ -107,6 +107,55 @@ private enum class TvSearchTypeFilter(val label: String) {
     SERIES("TV Shows")
 }
 
+private fun tvSearchGlassBarBrush(focused: Boolean): Brush = Brush.verticalGradient(
+    colors = if (focused) {
+        listOf(
+            Color.White.copy(alpha = 0.25f),
+            Color.White.copy(alpha = 0.13f)
+        )
+    } else {
+        listOf(
+            Color.White.copy(alpha = 0.14f),
+            Color(0xFF141A22).copy(alpha = 0.78f)
+        )
+    }
+)
+
+private fun tvSearchGlassPillBrush(focused: Boolean, selected: Boolean = false): Brush = Brush.verticalGradient(
+    colors = when {
+        focused && selected -> listOf(
+            Color.White.copy(alpha = 0.34f),
+            Color.White.copy(alpha = 0.18f)
+        )
+        focused -> listOf(
+            Color.White.copy(alpha = 0.26f),
+            Color.White.copy(alpha = 0.13f)
+        )
+        selected -> listOf(
+            Color.White.copy(alpha = 0.22f),
+            Color.White.copy(alpha = 0.10f)
+        )
+        else -> listOf(
+            Color(0xFF1D2430).copy(alpha = 0.76f),
+            Color(0xFF121720).copy(alpha = 0.72f)
+        )
+    }
+)
+
+private fun tvSearchGlassSurfaceBrush(focused: Boolean = false): Brush = Brush.verticalGradient(
+    colors = if (focused) {
+        listOf(
+            Color.White.copy(alpha = 0.22f),
+            Color(0xFF222A36).copy(alpha = 0.86f)
+        )
+    } else {
+        listOf(
+            Color(0xFF181F29).copy(alpha = 0.80f),
+            Color(0xFF0F141C).copy(alpha = 0.76f)
+        )
+    }
+)
+
 private data class TvNetworkChip(
     val filter: StreamingServiceFilter,
     val label: String,
@@ -370,33 +419,33 @@ private fun TvModernSearchScreen(
                                 shape = CircleShape,
                                 focusedScale = 1.05f,
                                 focusedBorderColor = Color.White,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-                                focusedBackground = Color.White,
-                                unfocusedBackground = Color.Black.copy(alpha = 0.44f),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.20f),
+                                focusedBackground = Color.Transparent,
+                                unfocusedBackground = Color.Transparent,
                                 onClick = { openSidebar?.invoke() }
                             )
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .background(tvSearchGlassPillBrush(pillFocused, selected = false), CircleShape)
+                            .padding(horizontal = 13.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val tint = if (pillFocused) Color.Black else Color.White
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                             contentDescription = "Menu",
-                            tint = tint,
+                            tint = Color.White,
                             modifier = Modifier.size(16.dp)
                         )
                         Icon(
                             imageVector = Icons.Outlined.Search,
                             contentDescription = null,
-                            tint = tint,
+                            tint = Color.White,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = "Search",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = tint
+                            color = Color.White
                         )
                     }
 
@@ -411,24 +460,27 @@ private fun TvModernSearchScreen(
                     }
                 }
 
-                // Full-width Frosted Search Bar with Voice Search
+                // Full-width Frosted Liquid Glass Search Pill Bar with Voice Search
+                var searchBarFocused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .onFocusChanged { searchBarFocused = it.isFocused || it.hasFocus }
                         .tvFocusable(
-                            shape = RoundedCornerShape(16.dp),
-                            focusedScale = 1.005f,
+                            shape = CircleShape,
+                            focusedScale = 1.01f,
                             focusedBorderColor = Color.White,
-                            unfocusedBorderColor = if (searchFocused) Color.White else Color.White.copy(alpha = 0.16f),
-                            focusedBackground = Color.White.copy(alpha = 0.14f),
-                            unfocusedBackground = Color.Black.copy(alpha = 0.42f),
+                            unfocusedBorderColor = if (searchFocused) Color.White else Color.White.copy(alpha = 0.24f),
+                            focusedBackground = Color.Transparent,
+                            unfocusedBackground = Color.Transparent,
                             onClick = {
                                 runCatching { inputFocusRequester.requestFocus() }
                                 keyboardController?.show()
                             }
                         )
-                        .padding(horizontal = 16.dp),
+                        .background(tvSearchGlassBarBrush(searchBarFocused || searchFocused), CircleShape)
+                        .padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -498,16 +550,18 @@ private fun TvModernSearchScreen(
                                 .tvFocusable(
                                     shape = CircleShape,
                                     focusedBorderColor = Color.White,
-                                    focusedBackground = Color.White,
-                                    unfocusedBackground = Color.White.copy(alpha = 0.14f),
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedBackground = Color.Transparent,
+                                    unfocusedBackground = Color.Transparent,
                                     onClick = { onLiveQueryChanged("") }
-                                ),
+                                )
+                                .background(tvSearchGlassPillBrush(clearFocused), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Clear",
-                                tint = if (clearFocused) Color.Black else Color.White,
+                                tint = Color.White,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -521,27 +575,27 @@ private fun TvModernSearchScreen(
                                 shape = CircleShape,
                                 focusedScale = 1.04f,
                                 focusedBorderColor = Color.White,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedBackground = Color.White,
-                                unfocusedBackground = Color.White.copy(alpha = 0.12f),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                                focusedBackground = Color.Transparent,
+                                unfocusedBackground = Color.Transparent,
                                 onClick = launchVoiceSearch
                             )
+                            .background(tvSearchGlassPillBrush(voiceFocused), CircleShape)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        val vTint = if (voiceFocused) Color.Black else Color.White.copy(alpha = 0.92f)
                         Icon(
                             imageVector = Icons.Outlined.Mic,
                             contentDescription = "Voice Search",
-                            tint = vTint,
+                            tint = Color.White.copy(alpha = 0.94f),
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = "Voice",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = vTint
+                            color = Color.White.copy(alpha = 0.94f)
                         )
                     }
                 }
@@ -553,13 +607,13 @@ private fun TvModernSearchScreen(
                         .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    // LEFT: On-Screen D-Pad Keyboard Card
+                    // LEFT: On-Screen D-Pad Frosted Liquid Glass Keyboard Card
                     Column(
                         modifier = Modifier
                             .width(292.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black.copy(alpha = 0.42f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                            .background(tvSearchGlassSurfaceBrush(false), RoundedCornerShape(20.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
                             .padding(13.dp),
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
@@ -598,18 +652,19 @@ private fun TvModernSearchScreen(
                                                     shape = RoundedCornerShape(10.dp),
                                                     focusedScale = 1.07f,
                                                     focusedBorderColor = Color.White,
-                                                    unfocusedBorderColor = Color.White.copy(alpha = 0.07f),
-                                                    focusedBackground = Color.White,
-                                                    unfocusedBackground = Color.White.copy(alpha = 0.10f),
+                                                    unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                                                    focusedBackground = Color.Transparent,
+                                                    unfocusedBackground = Color.Transparent,
                                                     onClick = { onLiveQueryChanged(state.query + keyChar) }
-                                                ),
+                                                )
+                                                .background(tvSearchGlassPillBrush(keyFocused), RoundedCornerShape(10.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = keyChar,
                                                 fontSize = 14.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (keyFocused) Color.Black else Color.White
+                                                color = Color.White
                                             )
                                         }
                                     }
@@ -637,22 +692,23 @@ private fun TvModernSearchScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         focusedScale = 1.04f,
                                         focusedBorderColor = Color.White,
-                                        unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
-                                        focusedBackground = Color.White,
-                                        unfocusedBackground = Color.White.copy(alpha = 0.11f),
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                        focusedBackground = Color.Transparent,
+                                        unfocusedBackground = Color.Transparent,
                                         onClick = {
                                             if (state.query.isNotEmpty() && !state.query.endsWith(' ')) {
                                                 onLiveQueryChanged(state.query + " ")
                                             }
                                         }
-                                    ),
+                                    )
+                                    .background(tvSearchGlassPillBrush(spaceFocused), RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "SPACE",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (spaceFocused) Color.Black else Color.White
+                                    color = Color.White
                                 )
                             }
 
@@ -666,21 +722,22 @@ private fun TvModernSearchScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         focusedScale = 1.04f,
                                         focusedBorderColor = Color.White,
-                                        unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
-                                        focusedBackground = Color.White,
-                                        unfocusedBackground = Color.White.copy(alpha = 0.11f),
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                        focusedBackground = Color.Transparent,
+                                        unfocusedBackground = Color.Transparent,
                                         onClick = {
                                             if (state.query.isNotEmpty()) {
                                                 onLiveQueryChanged(state.query.dropLast(1))
                                             }
                                         }
-                                    ),
+                                    )
+                                    .background(tvSearchGlassPillBrush(bkFocused), RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.Backspace,
                                     contentDescription = "Backspace",
-                                    tint = if (bkFocused) Color.Black else Color.White,
+                                    tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -695,18 +752,19 @@ private fun TvModernSearchScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         focusedScale = 1.04f,
                                         focusedBorderColor = Color.White,
-                                        unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
-                                        focusedBackground = Color.White,
-                                        unfocusedBackground = Color.White.copy(alpha = 0.11f),
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                        focusedBackground = Color.Transparent,
+                                        unfocusedBackground = Color.Transparent,
                                         onClick = { onLiveQueryChanged("") }
-                                    ),
+                                    )
+                                    .background(tvSearchGlassPillBrush(clrFocused), RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "CLEAR",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (clrFocused) Color.Black else Color.White
+                                    color = Color.White
                                 )
                             }
 
@@ -720,17 +778,18 @@ private fun TvModernSearchScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         focusedScale = 1.04f,
                                         focusedBorderColor = Color.White,
-                                        unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
-                                        focusedBackground = Color.White,
-                                        unfocusedBackground = Color.White.copy(alpha = 0.11f),
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                                        focusedBackground = Color.Transparent,
+                                        unfocusedBackground = Color.Transparent,
                                         onClick = launchVoiceSearch
-                                    ),
+                                    )
+                                    .background(tvSearchGlassPillBrush(micFocused), RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Mic,
                                     contentDescription = "Voice",
-                                    tint = if (micFocused) Color.Black else Color.White,
+                                    tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -759,11 +818,12 @@ private fun TvModernSearchScreen(
                                             shape = CircleShape,
                                             focusedScale = 1.05f,
                                             focusedBorderColor = Color.White,
-                                            unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.12f),
-                                            focusedBackground = Color.White,
-                                            unfocusedBackground = if (selected) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.36f),
+                                            unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.16f),
+                                            focusedBackground = Color.Transparent,
+                                            unfocusedBackground = Color.Transparent,
                                             onClick = { onSelectNetwork(chip.filter) }
                                         )
+                                        .background(tvSearchGlassPillBrush(chipFocused, selected), CircleShape)
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -786,8 +846,8 @@ private fun TvModernSearchScreen(
                                     Text(
                                         text = chip.label,
                                         fontSize = 12.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (chipFocused) Color.Black else Color.White,
+                                        fontWeight = if (selected || chipFocused) FontWeight.Bold else FontWeight.Medium,
+                                        color = Color.White,
                                         maxLines = 1
                                     )
                                 }
@@ -802,30 +862,30 @@ private fun TvModernSearchScreen(
                                             shape = CircleShape,
                                             focusedScale = 1.05f,
                                             focusedBorderColor = Color.White,
-                                            unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
-                                            focusedBackground = Color.White,
-                                            unfocusedBackground = Color.Black.copy(alpha = 0.36f),
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                                            focusedBackground = Color.Transparent,
+                                            unfocusedBackground = Color.Transparent,
                                             onClick = {
                                                 typeFilter = TvSearchTypeFilter.ALL
                                                 onResetFilters()
                                             }
                                         )
+                                        .background(tvSearchGlassPillBrush(resetFocused), CircleShape)
                                         .padding(horizontal = 11.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    val rTint = if (resetFocused) Color.Black else Color.White.copy(alpha = 0.88f)
                                     Icon(
                                         imageVector = Icons.Outlined.Refresh,
                                         contentDescription = "Reset",
-                                        tint = rTint,
+                                        tint = Color.White.copy(alpha = 0.92f),
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
                                         text = "Reset",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = rTint
+                                        color = Color.White.copy(alpha = 0.92f)
                                     )
                                 }
                             }
@@ -848,18 +908,19 @@ private fun TvModernSearchScreen(
                                                 shape = CircleShape,
                                                 focusedScale = 1.05f,
                                                 focusedBorderColor = Color.White,
-                                                unfocusedBorderColor = if (selected) Color.White else Color.White.copy(alpha = 0.12f),
-                                                focusedBackground = Color.White,
-                                                unfocusedBackground = if (selected) Color.White.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.36f),
+                                                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.16f),
+                                                focusedBackground = Color.Transparent,
+                                                unfocusedBackground = Color.Transparent,
                                                 onClick = { typeFilter = filter }
                                             )
+                                            .background(tvSearchGlassPillBrush(fFocused, selected), CircleShape)
                                             .padding(horizontal = 14.dp, vertical = 5.dp)
                                     ) {
                                         Text(
                                             text = filter.label,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (selected || fFocused) Color.Black else Color.White
+                                            color = Color.White
                                         )
                                     }
                                 }
@@ -1000,38 +1061,38 @@ private fun TvSearchProviderSelectorPill(
                 focusedScale = 1.05f,
                 focusedBorderColor = Color.White,
                 unfocusedBorderColor = if (selectedProviderName != null) {
-                    colors.accent.copy(alpha = 0.65f)
+                    colors.accent.copy(alpha = 0.72f)
                 } else {
-                    Color.White.copy(alpha = 0.22f)
+                    Color.White.copy(alpha = 0.24f)
                 },
-                focusedBackground = Color.White,
-                unfocusedBackground = Color.Black.copy(alpha = 0.50f),
+                focusedBackground = Color.Transparent,
+                unfocusedBackground = Color.Transparent,
                 focusRequester = focusRequester,
                 onClick = onClick
             )
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .background(tvSearchGlassPillBrush(focused, selectedProviderName != null), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        val tint = if (focused) Color.Black else Color.White.copy(alpha = 0.94f)
         Icon(
             imageVector = if (selectedProviderName != null) Icons.Outlined.Extension else Icons.Outlined.Public,
             contentDescription = null,
-            tint = if (focused) Color.Black else if (selectedProviderName != null) colors.accent else Color.White.copy(alpha = 0.90f),
+            tint = if (selectedProviderName != null) colors.accent else Color.White.copy(alpha = 0.92f),
             modifier = Modifier.size(15.dp)
         )
         Text(
             text = label,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = tint,
+            color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 175.dp)
         )
         if (isLoading) {
             CircularProgressIndicator(
-                color = if (focused) Color.Black else colors.accent,
+                color = colors.accent,
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(12.dp)
             )
@@ -1040,17 +1101,17 @@ private fun TvSearchProviderSelectorPill(
                 text = providerCount.toString(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (focused) Color.White else Color.White.copy(alpha = 0.85f),
+                color = Color.White,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (focused) Color.Black.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.16f))
+                    .background(Color.White.copy(alpha = if (focused) 0.24f else 0.16f))
                     .padding(horizontal = 6.dp, vertical = 1.dp)
             )
         }
         Icon(
             imageVector = Icons.Outlined.KeyboardArrowDown,
             contentDescription = "Switch Search Provider",
-            tint = tint.copy(alpha = 0.85f),
+            tint = Color.White.copy(alpha = 0.88f),
             modifier = Modifier.size(16.dp)
         )
     }
@@ -1127,17 +1188,18 @@ private fun TvSearchProviderPickerModal(
                             shape = CircleShape,
                             focusedScale = 1.08f,
                             focusedBorderColor = Color.White,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-                            focusedBackground = Color.White,
-                            unfocusedBackground = Color.White.copy(alpha = 0.08f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                            focusedBackground = Color.Transparent,
+                            unfocusedBackground = Color.Transparent,
                             onClick = onDismiss
-                        ),
+                        )
+                        .background(tvSearchGlassPillBrush(closeFocused), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Close",
-                        tint = if (closeFocused) Color.Black else Color.White,
+                        tint = Color.White,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1183,19 +1245,19 @@ private fun TvSearchProviderPickerModal(
                         focusedScale = 1.02f,
                         focusedBorderColor = Color.White,
                         unfocusedBorderColor = colors.accent.copy(alpha = 0.45f),
-                        focusedBackground = Color.White,
-                        unfocusedBackground = colors.accent.copy(alpha = 0.22f),
+                        focusedBackground = Color.Transparent,
+                        unfocusedBackground = Color.Transparent,
                         onClick = onOpenExtensions
                     )
+                    .background(tvSearchGlassPillBrush(extFocused, selected = true), RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                val eTint = if (extFocused) Color.Black else Color.White
                 Icon(
                     imageVector = Icons.Outlined.Extension,
                     contentDescription = null,
-                    tint = eTint,
+                    tint = Color.White,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1203,7 +1265,7 @@ private fun TvSearchProviderPickerModal(
                     text = "Manage Extensions",
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = eTint
+                    color = Color.White
                 )
             }
         }
@@ -1230,12 +1292,13 @@ private fun TvSearchProviderRow(
                 shape = RoundedCornerShape(13.dp),
                 focusedScale = 1.02f,
                 focusedBorderColor = Color.White,
-                unfocusedBorderColor = if (selected) colors.accent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.08f),
-                focusedBackground = Color.White,
-                unfocusedBackground = if (selected) colors.accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f),
+                unfocusedBorderColor = if (selected) colors.accent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.10f),
+                focusedBackground = Color.Transparent,
+                unfocusedBackground = Color.Transparent,
                 focusRequester = focusRequester,
                 onClick = onClick
             )
+            .background(tvSearchGlassPillBrush(focused, selected), RoundedCornerShape(13.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp)
@@ -1244,13 +1307,13 @@ private fun TvSearchProviderRow(
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(if (focused) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.10f)),
+                .background(Color.White.copy(alpha = if (focused) 0.18f else 0.10f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (isAll) Icons.Outlined.Public else Icons.Outlined.Extension,
                 contentDescription = null,
-                tint = if (focused) Color.Black else if (selected) colors.accent else Color.White.copy(alpha = 0.88f),
+                tint = if (selected) colors.accent else Color.White.copy(alpha = 0.90f),
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -1262,14 +1325,14 @@ private fun TvSearchProviderRow(
                 text = name,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (focused) Color.Black else Color.White,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 fontSize = 11.sp,
-                color = if (focused) Color.Black.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.62f),
+                color = Color.White.copy(alpha = 0.66f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1279,7 +1342,7 @@ private fun TvSearchProviderRow(
                 modifier = Modifier
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(if (focused) Color.Black else colors.accent),
+                    .background(colors.accent),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1307,18 +1370,19 @@ private fun TvKeyboardModeChip(
                 shape = CircleShape,
                 focusedScale = 1.05f,
                 focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBackground = Color.White,
-                unfocusedBackground = if (selected) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f),
+                focusedBackground = Color.Transparent,
+                unfocusedBackground = Color.Transparent,
                 onClick = onClick
             )
+            .background(tvSearchGlassPillBrush(focused, selected), CircleShape)
             .padding(horizontal = 14.dp, vertical = 5.dp)
     ) {
         Text(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = if (focused) Color.Black else Color.White
+            color = Color.White
         )
     }
 }
@@ -1561,31 +1625,34 @@ private fun TvClassicSearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                var classicBarFocused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(54.dp)
+                        .height(50.dp)
+                        .onFocusChanged { classicBarFocused = it.isFocused || it.hasFocus }
                         .tvFocusable(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = CircleShape,
                             focusedScale = 1.01f,
                             focusedBorderColor = Color.White,
-                            unfocusedBorderColor = if (searchFocused) Color.White else colors.borderSubtle,
-                            focusedBackground = colors.surface,
-                            unfocusedBackground = colors.surface,
+                            unfocusedBorderColor = if (searchFocused) Color.White else Color.White.copy(alpha = 0.22f),
+                            focusedBackground = Color.Transparent,
+                            unfocusedBackground = Color.Transparent,
                             onClick = {
                                 runCatching { inputFocusRequester.requestFocus() }
                                 keyboardController?.show()
                             }
                         )
-                        .padding(horizontal = 18.dp),
+                        .background(tvSearchGlassBarBrush(classicBarFocused || searchFocused), CircleShape)
+                        .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Search,
                         contentDescription = null,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(22.dp)
+                        tint = Color.White.copy(alpha = 0.84f),
+                        modifier = Modifier.size(20.dp)
                     )
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (state.query.isEmpty()) {
@@ -1595,7 +1662,7 @@ private fun TvClassicSearchScreen(
                                 } else {
                                     "Search movies, series & anime..."
                                 },
-                                color = colors.textMuted,
+                                color = Color.White.copy(alpha = 0.56f),
                                 fontSize = 15.sp
                             )
                         }
@@ -1604,8 +1671,8 @@ private fun TvClassicSearchScreen(
                             onValueChange = onQueryChanged,
                             singleLine = true,
                             textStyle = TextStyle(
-                                color = colors.textPrimary,
-                                fontSize = 16.sp,
+                                color = Color.White,
+                                fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             cursorBrush = SolidColor(colors.accent),
@@ -1631,47 +1698,55 @@ private fun TvClassicSearchScreen(
                         )
                     }
                     if (state.query.isNotEmpty()) {
+                        var clrFocused by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(30.dp)
+                                .onFocusChanged { clrFocused = it.isFocused || it.hasFocus }
                                 .tvFocusable(
                                     shape = CircleShape,
                                     focusedBorderColor = Color.White,
-                                    focusedBackground = colors.surfaceHigh,
-                                    unfocusedBackground = colors.surfaceLow,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedBackground = Color.Transparent,
+                                    unfocusedBackground = Color.Transparent,
                                     onClick = { onQueryChanged("") }
-                                ),
+                                )
+                                .background(tvSearchGlassPillBrush(clrFocused), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Clear",
-                                tint = colors.textPrimary,
+                                tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
 
+                var searchBtnFocused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
-                        .height(54.dp)
+                        .height(50.dp)
+                        .onFocusChanged { searchBtnFocused = it.isFocused || it.hasFocus }
                         .tvFocusable(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = CircleShape,
                             focusedScale = 1.05f,
                             focusedBorderColor = Color.White,
-                            focusedBackground = colors.accent,
-                            unfocusedBackground = colors.accent.copy(alpha = 0.85f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
+                            focusedBackground = Color.Transparent,
+                            unfocusedBackground = Color.Transparent,
                             onClick = submitAndSave
                         )
+                        .background(tvSearchGlassPillBrush(searchBtnFocused, selected = true), CircleShape)
                         .padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Search",
-                        fontSize = 15.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = colors.onAccent
+                        color = Color.White
                     )
                 }
 
@@ -1690,24 +1765,27 @@ private fun TvClassicSearchScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(TvSearchTypeFilter.entries) { filter ->
                     val selected = typeFilter == filter
+                    var filterFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
+                            .onFocusChanged { filterFocused = it.isFocused || it.hasFocus }
                             .tvFocusable(
                                 shape = CircleShape,
                                 focusedScale = 1.05f,
                                 focusedBorderColor = Color.White,
-                                unfocusedBorderColor = if (selected) colors.accent else colors.borderSubtle,
-                                focusedBackground = if (selected) Color.White else colors.surfaceHigh,
-                                unfocusedBackground = if (selected) colors.accent else colors.surfaceLow,
+                                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
+                                focusedBackground = Color.Transparent,
+                                unfocusedBackground = Color.Transparent,
                                 onClick = { typeFilter = filter }
                             )
+                            .background(tvSearchGlassPillBrush(filterFocused, selected), CircleShape)
                             .padding(horizontal = 16.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = filter.label,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selected) Color.Black else colors.textPrimary
+                            color = Color.White
                         )
                     }
                 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +54,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -86,14 +85,39 @@ enum class TvPlayerPopup {
 
 private enum class TvLanguageTab { AUDIO, SUBTITLE }
 
+private fun tvClassicGlassPopupBrush(): Brush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xD6222C3D),
+        Color(0xEB101520)
+    )
+)
+
+private fun tvClassicGlassPillBrush(focused: Boolean, active: Boolean): Brush = when {
+    focused -> Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.42f),
+            Color(0x9C475C78),
+            Color.White.copy(alpha = 0.22f)
+        )
+    )
+    active -> Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.28f),
+            Color(0x7A2C3B52),
+            Color.White.copy(alpha = 0.14f)
+        )
+    )
+    else -> Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.16f),
+            Color(0x66161D29)
+        )
+    )
+}
+
 /**
- * TV Remote-First Player HUD matching the reference Video layout:
- * - Top-left: Title + Episode ("Assassination Classroom • S01 E01")
- * - Center: Translucent Play / Pause or Buffering circle (prominent when paused/buffering/focused)
- * - Bottom bar: Thin sleek white seekbar with timestamps underneath,
- *   "Press v down button to change settings" hint (or back hint when popup open),
- *   and right-aligned pills: |<, >|, Quality (1080P), Speed (1.0x), Resize (Fit), Language
- * - Floating popups above the pills for Quality, Speed, Fit/Fill/Stretch, and Audio/Subtitle tracks
+ * TV Remote-First Classic Pill Bar HUD with translucent Liquid-Glass focus highlights
+ * (no solid opaque white focus boxes) + inline Episodes strip support.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -112,6 +136,9 @@ fun TvPlayerHudOverlay(
     hasPrevEpisode: Boolean,
     nextEpisode: Episode?,
     episodes: List<Episode> = emptyList(),
+    currentEpisodeId: String? = null,
+    fallbackBackdropUrl: String? = null,
+    posterHeaders: Map<String, String> = emptyMap(),
     audioTracks: List<TrackOption>,
     subtitleTracks: List<TrackOption>,
     disableSubtitles: Boolean,
@@ -122,6 +149,7 @@ fun TvPlayerHudOverlay(
     onSeekTo: (Long) -> Unit,
     onPreviousEpisode: () -> Unit,
     onNextEpisode: () -> Unit,
+    onSelectEpisode: (Episode) -> Unit = {},
     onSelectSource: (StreamSource) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onSelectResizeMode: (Int) -> Unit,
@@ -134,6 +162,7 @@ fun TvPlayerHudOverlay(
     showOsdClock: Boolean = true,
     showSizeBadges: Boolean = true,
     showAddonLogos: Boolean = true,
+    onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scale = buttonScale.coerceIn(0.75f, 1.60f)
@@ -147,7 +176,10 @@ fun TvPlayerHudOverlay(
     val episodesPillFocus = remember { FocusRequester() }
     val languagePillFocus = remember { FocusRequester() }
     val popupFirstFocus = remember { FocusRequester() }
+    val episodeStripFirstFocus = remember { FocusRequester() }
     var previousPopup by remember { mutableStateOf(TvPlayerPopup.NONE) }
+
+    val showInlineEpisodes = activePopup == TvPlayerPopup.EPISODES && episodes.isNotEmpty()
 
     LaunchedEffect(visible, activePopup) {
         if (visible && activePopup == TvPlayerPopup.NONE) {
@@ -160,14 +192,17 @@ fun TvPlayerHudOverlay(
             }
             delay(40)
             runCatching { targetFocus.requestFocus() }
-        } else if (activePopup != TvPlayerPopup.NONE && activePopup != TvPlayerPopup.EPISODES) {
+        } else if (showInlineEpisodes) {
+            delay(60)
+            runCatching { episodeStripFirstFocus.requestFocus() }
+        } else if (activePopup != TvPlayerPopup.NONE) {
             runCatching { popupFirstFocus.requestFocus() }
         }
         previousPopup = activePopup
     }
 
     AnimatedVisibility(
-        visible = (visible || activePopup != TvPlayerPopup.NONE) && activePopup != TvPlayerPopup.EPISODES,
+        visible = visible || activePopup != TvPlayerPopup.NONE,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier.fillMaxSize()
@@ -187,7 +222,7 @@ fun TvPlayerHudOverlay(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(if (showInlineEpisodes) 320.dp else 220.dp)
                     .background(
                         Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))
                     )
@@ -206,11 +241,11 @@ fun TvPlayerHudOverlay(
                     .padding(start = 36.dp, end = 180.dp, top = 26.dp, bottom = 26.dp)
             )
 
-            // Top-Right OSD Clock & Ends-At time (controlled by TV Playback -> Show Clock in OSD)
+            // Top-Right OSD Clock & Ends-At time
             if (showOsdClock) {
                 var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(visible) {
-                    while (visible) {
+                LaunchedEffect(visible || activePopup != TvPlayerPopup.NONE) {
+                    while (visible || activePopup != TvPlayerPopup.NONE) {
                         nowMs = System.currentTimeMillis()
                         delay(1000L)
                     }
@@ -245,7 +280,7 @@ fun TvPlayerHudOverlay(
                 }
             }
 
-            // Center Play/Pause Badge (always interactive; visibly translucent when paused, buffering, or focused)
+            // Center Frosted Glass Play/Pause Orb
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -255,11 +290,21 @@ fun TvPlayerHudOverlay(
                         shape = CircleShape,
                         focusedScale = 1.08f,
                         focusedBorderColor = Color.White,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedBackground = Color.Black.copy(alpha = 0.62f),
-                        unfocusedBackground = if (!isPlaying || isBuffering) Color.Black.copy(alpha = 0.45f) else Color.Transparent,
+                        unfocusedBorderColor = if (!isPlaying || isBuffering) Color.White.copy(alpha = 0.45f) else Color.Transparent,
+                        focusedBackground = Color.Transparent,
+                        unfocusedBackground = Color.Transparent,
                         onClick = onTogglePlayPause
-                    ),
+                    )
+                    .let { base ->
+                        if (centerFocused || !isPlaying || isBuffering) {
+                            base.background(
+                                tvClassicGlassPillBrush(focused = centerFocused, active = !isPlaying),
+                                CircleShape
+                            )
+                        } else {
+                            base
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -281,286 +326,324 @@ fun TvPlayerHudOverlay(
                 }
             }
 
-            // Floating Popup Menus above the Bottom Action Pills
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 36.dp, bottom = 100.dp + (18.dp * scale))
-            ) {
-                when (activePopup) {
-                    TvPlayerPopup.QUALITY -> {
-                        val sourcesList = allSources.ifEmpty { listOf(currentSource) }
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xEB151821))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                                .padding(8.dp)
-                        ) {
-                            itemsIndexed(sourcesList, key = { idx, s -> "${s.id}_$idx" }) { idx, src ->
-                                val selected = src.id == currentSource.id
-                                var focused by remember { mutableStateOf(false) }
-                                Row(
-                                    modifier = Modifier
-                                        .onFocusChanged { focused = it.isFocused }
-                                        .tvFocusable(
-                                            shape = RoundedCornerShape(10.dp),
-                                            focusedScale = 1.05f,
-                                            focusedBorderColor = Color.White,
-                                            unfocusedBorderColor = Color.Transparent,
-                                            focusedBackground = Color.White,
-                                            unfocusedBackground = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                                            focusRequester = if (selected || (idx == 0 && sourcesList.none { it.id == currentSource.id })) popupFirstFocus else null,
-                                            onClick = {
-                                                onSelectSource(src)
-                                                onChangePopup(TvPlayerPopup.NONE)
-                                            }
-                                        )
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val labelParts = buildList {
-                                        if (showSizeBadges && src.qualityLabel.isNotBlank()) add(src.qualityLabel)
-                                        if (showAddonLogos && src.extractorName.isNotBlank()) add(src.extractorName)
-                                        if (isEmpty()) add(src.qualityLabel.ifBlank { src.providerName })
-                                    }
-                                    Text(
-                                        text = labelParts.joinToString(" • "),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (focused) Color.Black else Color.White
-                                    )
-                                    if (selected) {
-                                        Icon(
-                                            Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = if (focused) Color.Black else greenActive,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    TvPlayerPopup.SPEED -> {
-                        val speeds = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xEB151821))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                                .padding(8.dp)
-                        ) {
-                            speeds.forEach { spd ->
-                                val selected = kotlin.math.abs(playbackSpeed - spd) < 0.05f
-                                var focused by remember { mutableStateOf(false) }
-                                Row(
-                                    modifier = Modifier
-                                        .onFocusChanged { focused = it.isFocused }
-                                        .tvFocusable(
-                                            shape = RoundedCornerShape(10.dp),
-                                            focusedScale = 1.05f,
-                                            focusedBorderColor = Color.White,
-                                            unfocusedBorderColor = Color.Transparent,
-                                            focusedBackground = Color.White,
-                                            unfocusedBackground = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                                            focusRequester = if (selected) popupFirstFocus else null,
-                                            onClick = {
-                                                onSelectSpeed(spd)
-                                                onChangePopup(TvPlayerPopup.NONE)
-                                            }
-                                        )
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(
-                                        text = "${spd}x",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (focused) Color.Black else Color.White
-                                    )
-                                    if (selected) {
-                                        Icon(
-                                            Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = if (focused) Color.Black else greenActive,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    TvPlayerPopup.RESIZE -> {
-                        val modes = listOf(
-                            AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
-                            AspectRatioFrameLayout.RESIZE_MODE_FILL to "Fill",
-                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Stretch"
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xEB151821))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                                .padding(8.dp)
-                        ) {
-                            modes.forEach { (mode, label) ->
-                                val selected = resizeMode == mode
-                                var focused by remember { mutableStateOf(false) }
-                                Row(
-                                    modifier = Modifier
-                                        .onFocusChanged { focused = it.isFocused }
-                                        .tvFocusable(
-                                            shape = RoundedCornerShape(10.dp),
-                                            focusedScale = 1.05f,
-                                            focusedBorderColor = Color.White,
-                                            unfocusedBorderColor = Color.Transparent,
-                                            focusedBackground = Color.White,
-                                            unfocusedBackground = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                                            focusRequester = if (selected) popupFirstFocus else null,
-                                            onClick = {
-                                                onSelectResizeMode(mode)
-                                                onChangePopup(TvPlayerPopup.NONE)
-                                            }
-                                        )
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (focused) Color.Black else Color.White
-                                    )
-                                    if (selected) {
-                                        Icon(
-                                            Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = if (focused) Color.Black else greenActive,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    TvPlayerPopup.LANGUAGE -> {
-                        Column(
-                            modifier = Modifier
-                                .width(290.dp)
-                                .height(310.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xEB151821))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = if (langTab == TvLanguageTab.AUDIO) "Audio" else "Subtitle",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            )
-
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (langTab == TvLanguageTab.AUDIO) {
-                                    item(key = "audio_default") {
-                                        val selected = !hasCustomAudioOverride
-                                        TvLanguageTrackRow(
-                                            label = "Original Audio (Default)",
-                                            selected = selected,
-                                            greenActive = greenActive,
-                                            focusRequester = popupFirstFocus,
-                                            onClick = onResetAudioDefault
-                                        )
-                                    }
-                                    itemsIndexed(audioTracks, key = { idx, t -> "aud_${t.id}_$idx" }) { _, track ->
-                                        val selected = hasCustomAudioOverride && track.isSelected
-                                        val richLabel = buildList {
-                                            add(track.label)
-                                            track.channelTag?.let { add(it) }
-                                        }.joinToString(" • ")
-                                        TvLanguageTrackRow(
-                                            label = richLabel,
-                                            selected = selected,
-                                            greenActive = greenActive,
-                                            onClick = { onSelectAudio(track) }
-                                        )
-                                    }
-                                } else {
-                                    item(key = "sub_off") {
-                                        TvLanguageTrackRow(
-                                            label = "Off",
-                                            selected = disableSubtitles,
-                                            greenActive = greenActive,
-                                            focusRequester = popupFirstFocus,
-                                            onClick = onDisableSubtitles
-                                        )
-                                    }
-                                    itemsIndexed(subtitleTracks, key = { idx, t -> "sub_${t.id}_$idx" }) { _, track ->
-                                        val selected = !disableSubtitles && track.isSelected
-                                        TvLanguageTrackRow(
-                                            label = track.label,
-                                            selected = selected,
-                                            greenActive = greenActive,
-                                            onClick = { onSelectSubtitle(track) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Audio | Subtitle switcher at bottom of popup
-                            Row(
+            // Inline Episodes Strip or Floating Popup Menus above the Bottom Action Pills
+            if (showInlineEpisodes) {
+                TvInlineEpisodeStripVisibility(
+                    visible = true,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .fillMaxWidth(0.58f)
+                        .padding(end = 36.dp, bottom = 104.dp + (18.dp * scale))
+                ) {
+                    TvInlineEpisodeStrip(
+                        episodes = episodes,
+                        currentEpisodeId = currentEpisodeId,
+                        fallbackBackdropUrl = fallbackBackdropUrl,
+                        posterHeaders = posterHeaders,
+                        firstItemFocus = episodeStripFirstFocus,
+                        onSelectEpisode = onSelectEpisode,
+                        onDismiss = {
+                            onChangePopup(TvPlayerPopup.NONE)
+                            onUserInteraction()
+                        },
+                        onUserInteraction = onUserInteraction
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 36.dp, bottom = 100.dp + (18.dp * scale))
+                ) {
+                    when (activePopup) {
+                        TvPlayerPopup.QUALITY -> {
+                            val sourcesList = allSources.ifEmpty { listOf(currentSource) }
+                            LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tvClassicGlassPopupBrush())
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                                    .padding(8.dp)
                             ) {
-                                listOf(TvLanguageTab.AUDIO to "Audio", TvLanguageTab.SUBTITLE to "Subtitle").forEach { (tab, label) ->
-                                    val selected = langTab == tab
+                                itemsIndexed(sourcesList, key = { idx, s -> "${s.id}_$idx" }) { idx, src ->
+                                    val selected = src.id == currentSource.id
                                     var focused by remember { mutableStateOf(false) }
-                                    Box(
+                                    val shape = RoundedCornerShape(10.dp)
+                                    Row(
                                         modifier = Modifier
-                                            .weight(1f)
                                             .onFocusChanged { focused = it.isFocused }
                                             .tvFocusable(
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = shape,
+                                                focusedScale = 1.05f,
                                                 focusedBorderColor = Color.White,
-                                                focusedBackground = if (selected) greenActive else Color.White,
-                                                unfocusedBackground = if (selected) greenActive else Color.White.copy(alpha = 0.08f),
-                                                onClick = { langTab = tab }
+                                                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.36f) else Color.Transparent,
+                                                focusedBackground = Color.Transparent,
+                                                unfocusedBackground = Color.Transparent,
+                                                focusRequester = if (selected || (idx == 0 && sourcesList.none { it.id == currentSource.id })) popupFirstFocus else null,
+                                                onClick = {
+                                                    onSelectSource(src)
+                                                    onChangePopup(TvPlayerPopup.NONE)
+                                                }
                                             )
-                                            .padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
+                                            .background(tvClassicGlassPillBrush(focused, selected), shape)
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val labelParts = buildList {
+                                            if (showSizeBadges && src.qualityLabel.isNotBlank()) add(src.qualityLabel)
+                                            if (showAddonLogos && src.extractorName.isNotBlank()) add(src.extractorName)
+                                            if (isEmpty()) add(src.qualityLabel.ifBlank { src.providerName })
+                                        }
+                                        Text(
+                                            text = labelParts.joinToString(" • "),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = if (focused) Color.White else greenActive,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        TvPlayerPopup.SPEED -> {
+                            val speeds = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tvClassicGlassPopupBrush())
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                                    .padding(8.dp)
+                            ) {
+                                speeds.forEach { spd ->
+                                    val selected = kotlin.math.abs(playbackSpeed - spd) < 0.05f
+                                    var focused by remember { mutableStateOf(false) }
+                                    val shape = RoundedCornerShape(10.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .tvFocusable(
+                                                shape = shape,
+                                                focusedScale = 1.05f,
+                                                focusedBorderColor = Color.White,
+                                                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.36f) else Color.Transparent,
+                                                focusedBackground = Color.Transparent,
+                                                unfocusedBackground = Color.Transparent,
+                                                focusRequester = if (selected) popupFirstFocus else null,
+                                                onClick = {
+                                                    onSelectSpeed(spd)
+                                                    onChangePopup(TvPlayerPopup.NONE)
+                                                }
+                                            )
+                                            .background(tvClassicGlassPillBrush(focused, selected), shape)
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${spd}x",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = if (focused) Color.White else greenActive,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        TvPlayerPopup.RESIZE -> {
+                            val modes = listOf(
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
+                                AspectRatioFrameLayout.RESIZE_MODE_FILL to "Fill",
+                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Stretch"
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tvClassicGlassPopupBrush())
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                                    .padding(8.dp)
+                            ) {
+                                modes.forEach { (mode, label) ->
+                                    val selected = resizeMode == mode
+                                    var focused by remember { mutableStateOf(false) }
+                                    val shape = RoundedCornerShape(10.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .tvFocusable(
+                                                shape = shape,
+                                                focusedScale = 1.05f,
+                                                focusedBorderColor = Color.White,
+                                                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.36f) else Color.Transparent,
+                                                focusedBackground = Color.Transparent,
+                                                unfocusedBackground = Color.Transparent,
+                                                focusRequester = if (selected) popupFirstFocus else null,
+                                                onClick = {
+                                                    onSelectResizeMode(mode)
+                                                    onChangePopup(TvPlayerPopup.NONE)
+                                                }
+                                            )
+                                            .background(tvClassicGlassPillBrush(focused, selected), shape)
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
                                             text = label,
-                                            color = if (focused && !selected) Color.Black else Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
                                         )
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = if (focused) Color.White else greenActive,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    else -> Unit
+                        TvPlayerPopup.LANGUAGE -> {
+                            Column(
+                                modifier = Modifier
+                                    .width(290.dp)
+                                    .height(310.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(tvClassicGlassPopupBrush())
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(16.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (langTab == TvLanguageTab.AUDIO) "Audio" else "Subtitle",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (langTab == TvLanguageTab.AUDIO) {
+                                        item(key = "audio_default") {
+                                            val selected = !hasCustomAudioOverride
+                                            TvLanguageTrackRow(
+                                                label = "Original Audio (Default)",
+                                                selected = selected,
+                                                greenActive = greenActive,
+                                                focusRequester = popupFirstFocus,
+                                                onClick = onResetAudioDefault
+                                            )
+                                        }
+                                        itemsIndexed(audioTracks, key = { idx, t -> "aud_${t.id}_$idx" }) { _, track ->
+                                            val selected = hasCustomAudioOverride && track.isSelected
+                                            val richLabel = buildList {
+                                                add(track.label)
+                                                track.channelTag?.let { add(it) }
+                                            }.joinToString(" • ")
+                                            TvLanguageTrackRow(
+                                                label = richLabel,
+                                                selected = selected,
+                                                greenActive = greenActive,
+                                                onClick = { onSelectAudio(track) }
+                                            )
+                                        }
+                                    } else {
+                                        item(key = "sub_off") {
+                                            TvLanguageTrackRow(
+                                                label = "Off",
+                                                selected = disableSubtitles,
+                                                greenActive = greenActive,
+                                                focusRequester = popupFirstFocus,
+                                                onClick = onDisableSubtitles
+                                            )
+                                        }
+                                        itemsIndexed(subtitleTracks, key = { idx, t -> "sub_${t.id}_$idx" }) { _, track ->
+                                            val selected = !disableSubtitles && track.isSelected
+                                            TvLanguageTrackRow(
+                                                label = track.label,
+                                                selected = selected,
+                                                greenActive = greenActive,
+                                                onClick = { onSelectSubtitle(track) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    listOf(TvLanguageTab.AUDIO to "Audio", TvLanguageTab.SUBTITLE to "Subtitle").forEach { (tab, label) ->
+                                        val selected = langTab == tab
+                                        var focused by remember { mutableStateOf(false) }
+                                        val shape = RoundedCornerShape(10.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .onFocusChanged { focused = it.isFocused }
+                                                .tvFocusable(
+                                                    shape = shape,
+                                                    focusedBorderColor = Color.White,
+                                                    focusedBackground = Color.Transparent,
+                                                    unfocusedBackground = Color.Transparent,
+                                                    onClick = { langTab = tab }
+                                                )
+                                                .background(
+                                                    if (selected) {
+                                                        Brush.verticalGradient(listOf(greenActive, greenActive.copy(alpha = 0.8f)))
+                                                    } else {
+                                                        tvClassicGlassPillBrush(focused, false)
+                                                    },
+                                                    shape
+                                                )
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> Unit
+                    }
                 }
             }
 
-            // Bottom HUD: Hint + Right-Aligned Pill Controls + Thin Seekbar + Timestamps below
+            // Bottom HUD: Hint + Right-Aligned Frosted Pill Controls + Thin Seekbar + Timestamps below
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -621,7 +704,6 @@ fun TvPlayerHudOverlay(
                         }
                     }
 
-                    // Right-aligned Pill Controls: |<  >|  1080P  1.0x  Fit  Language
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp * scale),
                         verticalAlignment = Alignment.CenterVertically
@@ -704,7 +786,7 @@ fun TvPlayerHudOverlay(
                     }
                 }
 
-                // Thin Sleek Seekbar + Timestamps underneath (matching Reference Video)
+                // Thin Sleek Seekbar + Timestamps underneath
                 val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
                 var seekFocused by remember { mutableStateOf(false) }
 
@@ -761,7 +843,7 @@ fun TvPlayerHudOverlay(
                             )
                         }
                         val thumbSize = if (seekFocused) 14.dp else 10.dp
-                        val maxOffsetPx = (constraints.maxWidth - with(androidx.compose.ui.platform.LocalDensity.current) { thumbSize.toPx() }).coerceAtLeast(0f)
+                        val maxOffsetPx = (constraints.maxWidth - with(LocalDensity.current) { thumbSize.toPx() }).coerceAtLeast(0f)
                         Box(
                             modifier = Modifier
                                 .offset { IntOffset((maxOffsetPx * progress).roundToInt(), 0) }
@@ -803,19 +885,28 @@ private fun TvLanguageTrackRow(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
             .tvFocusable(
-                shape = RoundedCornerShape(10.dp),
+                shape = shape,
                 focusedScale = 1.02f,
                 focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBackground = Color.White,
-                unfocusedBackground = if (selected) greenActive else Color.Transparent,
+                unfocusedBorderColor = if (selected) Color.White.copy(alpha = 0.32f) else Color.Transparent,
+                focusedBackground = Color.Transparent,
+                unfocusedBackground = Color.Transparent,
                 focusRequester = focusRequester,
                 onClick = onClick
+            )
+            .background(
+                when {
+                    focused -> tvClassicGlassPillBrush(focused = true, active = selected)
+                    selected -> Brush.verticalGradient(listOf(greenActive.copy(alpha = 0.85f), greenActive.copy(alpha = 0.65f)))
+                    else -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                },
+                shape
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -823,7 +914,7 @@ private fun TvLanguageTrackRow(
     ) {
         Text(
             text = label,
-            color = if (focused) Color.Black else Color.White,
+            color = Color.White,
             fontSize = 13.sp,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
@@ -834,7 +925,7 @@ private fun TvLanguageTrackRow(
             Icon(
                 Icons.Outlined.Check,
                 contentDescription = null,
-                tint = if (focused) Color.Black else Color.White,
+                tint = Color.White,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -849,25 +940,27 @@ private fun TvHudIconPill(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp * scale)
     Box(
         modifier = Modifier
             .onFocusChanged { focused = it.isFocused }
             .tvFocusable(
-                shape = RoundedCornerShape(10.dp * scale),
+                shape = shape,
                 focusedScale = 1.06f,
                 focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBackground = Color.White,
-                unfocusedBackground = Color.White.copy(alpha = 0.16f),
+                unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                focusedBackground = Color.Transparent,
+                unfocusedBackground = Color.Transparent,
                 onClick = onClick
             )
+            .background(tvClassicGlassPillBrush(focused = focused, active = false), shape)
             .padding(horizontal = 11.dp * scale, vertical = 7.dp * scale),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (focused) Color.Black else Color.White,
+            tint = Color.White,
             modifier = Modifier.size(18.dp * scale)
         )
     }
@@ -882,20 +975,21 @@ private fun TvHudPill(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val lightBg = focused || active
+    val shape = RoundedCornerShape(10.dp * scale)
     Box(
         modifier = Modifier
             .onFocusChanged { focused = it.isFocused }
             .tvFocusable(
-                shape = RoundedCornerShape(10.dp * scale),
+                shape = shape,
                 focusedScale = 1.06f,
                 focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBackground = Color.White,
-                unfocusedBackground = if (active) Color.White else Color.White.copy(alpha = 0.16f),
+                unfocusedBorderColor = if (active) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.24f),
+                focusedBackground = Color.Transparent,
+                unfocusedBackground = Color.Transparent,
                 focusRequester = focusRequester,
                 onClick = onClick
             )
+            .background(tvClassicGlassPillBrush(focused = focused, active = active), shape)
             .padding(horizontal = 14.dp * scale, vertical = 7.dp * scale)
     ) {
         Text(
@@ -903,7 +997,7 @@ private fun TvHudPill(
             fontSize = (12f * scale).sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            color = if (lightBg) Color.Black else Color.White
+            color = Color.White
         )
     }
 }

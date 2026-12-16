@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
@@ -1735,6 +1736,289 @@ internal fun TvContinueWatchingStylePreviewBox(
 }
 
 @Composable
+internal fun TvPlayerUiStylePreviewBox(
+    style: TvPlayerUiStyle,
+    selected: Boolean
+) {
+    val colors = KestrelTheme.colors
+    val glassFill = Brush.verticalGradient(
+        listOf(
+            if (selected) colors.accent.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.22f),
+            Color(0x88141B26)
+        )
+    )
+    val rimColor = if (selected) colors.accent.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.34f)
+    val orbFill = if (selected) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.34f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(66.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0A0E15))
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.accent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 7.dp)
+    ) {
+        // Top preview bar: mini title left + mini clock right
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.55f))
+            )
+            Box(
+                modifier = Modifier
+                    .width(18.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.40f))
+            )
+        }
+
+        // Bottom wireframe corresponding to each style
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            // Seekbar line
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.24f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.45f)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(orbFill)
+                )
+            }
+
+            when (style) {
+                TvPlayerUiStyle.GLASS_TRIPLE_CAPSULE -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(26.dp)
+                                .height(13.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, CircleShape)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(15.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.9.dp, rimColor, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(orbFill)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(46.dp)
+                                .height(13.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, CircleShape)
+                        )
+                    }
+                }
+
+                TvPlayerUiStyle.GLASS_MATRIX_CONSOLE -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .height(12.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, CircleShape)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(13.dp)
+                                .clip(CircleShape)
+                                .background(orbFill)
+                                .border(0.9.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(32.dp)
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, RoundedCornerShape(4.dp))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(32.dp)
+                                .height(12.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, CircleShape)
+                        )
+                    }
+                }
+
+                TvPlayerUiStyle.GLASS_SPLIT_DOCK -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(22.dp)
+                                .height(13.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, CircleShape)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(42.dp)
+                                .height(14.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(orbFill)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(70.dp)
+                                .height(13.dp)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(0.8.dp, rimColor, CircleShape)
+                        )
+                    }
+                }
+
+                TvPlayerUiStyle.GLASS_MINIMAL_STRIP -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(2) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(glassFill)
+                                    .border(0.7.dp, rimColor, CircleShape)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 3.dp)
+                                .size(13.dp)
+                                .clip(CircleShape)
+                                .background(orbFill)
+                                .border(0.9.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                        )
+                        repeat(5) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(glassFill)
+                                    .border(0.7.dp, rimColor, CircleShape)
+                            )
+                        }
+                    }
+                }
+
+                TvPlayerUiStyle.CINEMA_DOCK -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(glassFill)
+                            .border(0.8.dp, rimColor, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(orbFill))
+                            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            repeat(4) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
+                            }
+                        }
+                    }
+                }
+
+                TvPlayerUiStyle.CLASSIC_HUD -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(4) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .width(22.dp)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(glassFill)
+                                    .border(0.6.dp, rimColor, RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun <T> TvChoicePickerDialog(
     title: String,
     subtitle: String? = null,
@@ -1909,8 +2193,8 @@ internal fun TvConfirmDialog(
                             focusedScale = 1.03f,
                             focusedBorderColor = Color.White,
                             unfocusedBorderColor = colors.accent,
-                            focusedBackground = Color.White,
-                            unfocusedBackground = colors.accent,
+                            focusedBackground = colors.accent,
+                            unfocusedBackground = colors.accent.copy(alpha = 0.85f),
                             focusRequester = confirmFocus,
                             onClick = {
                                 onConfirm()

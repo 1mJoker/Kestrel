@@ -775,6 +775,97 @@ fun TvSettingsScreen(
                                     }
                                 }
 
+                                item(key = "tv_cust_player_ui_style") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(rowBg)
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                text = "TV Player UI Style",
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.textPrimary
+                                            )
+                                            Text(
+                                                text = "Choose any Liquid Glass or classic TV player layout (TV only — Phone player stays unchanged).",
+                                                fontSize = 12.sp,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            TvPlayerUiStyle.entries.chunked(2).forEach { rowStyles ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    rowStyles.forEach { style ->
+                                                        val selected = state.appCustomize.tvPlayerUiStyle == style
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .tvFocusable(
+                                                                    shape = RoundedCornerShape(12.dp),
+                                                                    focusedScale = 1.025f,
+                                                                    focusedBorderColor = Color.White,
+                                                                    unfocusedBorderColor = if (selected) colors.accent else colors.borderSubtle,
+                                                                    focusedBackground = if (selected) colors.accentDim else colors.surfaceHigh,
+                                                                    unfocusedBackground = if (selected) colors.accentDim else colors.surfaceLow,
+                                                                    onClick = { viewModel.setTvPlayerUiStyle(style) }
+                                                                )
+                                                                .padding(12.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            TvPlayerUiStylePreviewBox(
+                                                                style = style,
+                                                                selected = selected
+                                                            )
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Text(
+                                                                    text = style.displayName,
+                                                                    fontSize = 13.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = colors.textPrimary,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f)
+                                                                )
+                                                                if (selected) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Outlined.Check,
+                                                                        contentDescription = "Selected",
+                                                                        tint = colors.accent,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                            Text(
+                                                                text = style.subtitle,
+                                                                fontSize = 11.sp,
+                                                                lineHeight = 15.sp,
+                                                                color = colors.textSecondary,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                    if (rowStyles.size == 1) {
+                                                        Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 item(key = "tv_cust_player_ui") {
                                     Column(
                                         modifier = Modifier
@@ -791,7 +882,7 @@ fun TvSettingsScreen(
                                             color = colors.textPrimary
                                         )
                                         Text(
-                                            text = "Choose whether the Movie & Anime TV player wraps controls inside a frosted glass bar (default) or floats without a bar",
+                                            text = "Applies when using Cinema Minimal Dock: wrap controls inside a frosted glass bar or float borderless",
                                             fontSize = 12.sp,
                                             color = colors.textSecondary
                                         )

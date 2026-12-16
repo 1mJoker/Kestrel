@@ -74,13 +74,29 @@ enum class TvPlayerUiStyle(
     val displayName: String,
     val subtitle: String
 ) {
-    CLASSIC_HUD(
-        "Classic Pill Bar",
-        "Bottom quality/speed/resize/language pills with center play button"
+    GLASS_TRIPLE_CAPSULE(
+        "Glass Triple Capsule",
+        "Three frosted glass capsules for utilities, transport & quick controls"
+    ),
+    GLASS_MATRIX_CONSOLE(
+        "Glass Matrix Console",
+        "Dual glass pills, open transport & 2x3 frosted quick-control box"
+    ),
+    GLASS_SPLIT_DOCK(
+        "Glass Split Dock",
+        "Compact left pill, center glass play orb & wide right frosted console"
+    ),
+    GLASS_MINIMAL_STRIP(
+        "Glass Floating Orbs",
+        "Centered row of translucent frosted glass circles below the seekbar"
     ),
     CINEMA_DOCK(
         "Cinema Minimal Dock",
-        "Minimal HUD with ends-at clock, circular icons & frosted audio dock"
+        "Minimal HUD with clock, circular icons & inline episode strip"
+    ),
+    CLASSIC_HUD(
+        "Classic Pill Bar",
+        "Bottom quality/speed/resize/language pills with center play button"
     )
 }
 
@@ -340,7 +356,7 @@ data class AppCustomizeSettings(
     val tvPosterScale: Float = 1.2f,
     val tvEpisodeScale: Float = 1.5f,
     val tvEpisodeTextScale: Float = 1.3f,
-    val tvPlayerUiStyle: TvPlayerUiStyle = TvPlayerUiStyle.CINEMA_DOCK,
+    val tvPlayerUiStyle: TvPlayerUiStyle = TvPlayerUiStyle.GLASS_TRIPLE_CAPSULE,
     val tvPlayerShowGlassBar: Boolean = true,
     val tvHomeHeaderStyle: TvHomeHeaderStyle = TvHomeHeaderStyle.CINEMATIC_HERO,
     val tvHeaderScale: Float = 1.3f,

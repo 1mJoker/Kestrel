@@ -1899,85 +1899,154 @@ fun PlayerScreen(
                     .build()
             }
 
-            TvCinemaPlayerHudOverlay(
-                visible = controlsVisible,
-                title = session.details.title,
-                subtitleLabel = cinemaSubtitleLabel,
-                isPlaying = isPlaying,
-                isBuffering = isBuffering,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                currentSource = session.selectedSource,
-                allSources = session.links.streams,
-                playbackSpeed = state.playbackSpeed,
-                resizeMode = resizeModes[resizeModeIndex],
-                audioGainDb = audioGainDb,
-                hasPrevEpisode = prevEp != null,
-                nextEpisode = nextEp,
-                episodes = session.details.episodes,
-                currentEpisodeId = session.selectedEpisode?.id,
-                fallbackBackdropUrl = session.details.backdropUrl ?: session.details.posterUrl,
-                posterHeaders = session.details.posterHeaders,
-                showGlassBar = appCustomize.tvPlayerShowGlassBar,
-                audioTracks = audioOpts,
-                subtitleTracks = subOpts,
-                disableSubtitles = !anySubSelected,
-                hasCustomAudioOverride = hasCustomAudioOverride,
-                activePopup = tvPopup,
-                onChangePopup = { popup ->
-                    tvPopup = popup
-                    interactionNonce++
-                },
-                onTogglePlayPause = {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                    interactionNonce++
-                },
-                onSeekTo = handleTvSeek,
-                onReplay10s = {
-                    handleTvSeek((positionMs - 10_000L).coerceAtLeast(0L))
-                },
-                onPreviousEpisode = {
-                    prevEp?.let { viewModel.playEpisode(it) }
-                },
-                onNextEpisode = {
-                    nextEp?.let { viewModel.playEpisode(it) }
-                },
-                onSelectEpisode = { ep ->
-                    tvPopup = TvPlayerPopup.NONE
-                    controlsVisible = false
-                    interactionNonce++
-                    if (ep.id != session.selectedEpisode?.id) {
-                        viewModel.playEpisode(ep)
-                    }
-                },
-                onSelectSource = handleTvSelectSource,
-                onSelectSpeed = { spd ->
-                    viewModel.setPlaybackSpeed(spd)
-                },
-                onSelectResizeMode = { mode ->
-                    val idx = resizeModes.indexOf(mode)
-                    if (idx >= 0) resizeModeIndex = idx
-                },
-                onChangeAudioGainDb = { db ->
-                    audioGainDb = db.coerceIn(0, 10)
-                },
-                onSelectAudio = handleTvSelectAudio,
-                onResetAudioDefault = handleTvResetAudioDefault,
-                onSelectSubtitle = handleTvSelectSubtitle,
-                onDisableSubtitles = handleTvDisableSubtitles,
-                formatTimeFn = ::formatTime,
-                videoTracks = videoOpts,
-                hasCustomVideoOverride = hasCustomVideoOverride,
-                videoMaxHeightCap = tvVideoMaxHeightCap,
-                onSelectVideoQuality = handleTvSelectVideoQuality,
-                onResetVideoAuto = handleTvResetVideoAuto,
-                onChangeVideoQualityCap = handleTvChangeVideoQualityCap,
-                uiScale = appCustomize.tvCinemaPlayerUiScale,
-                showOsdClock = appCustomize.tvOsdClock,
-                showSizeBadges = appCustomize.tvStreamSizeBadges,
-                showAddonLogos = appCustomize.tvShowAddonLogos,
-                onUserInteraction = { interactionNonce++ }
-            )
+            if (appCustomize.tvPlayerUiStyle == TvPlayerUiStyle.CLASSIC_HUD) {
+                TvPlayerHudOverlay(
+                    visible = controlsVisible,
+                    title = session.details.title,
+                    episodeLabel = cinemaSubtitleLabel,
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    currentSource = session.selectedSource,
+                    allSources = session.links.streams,
+                    playbackSpeed = state.playbackSpeed,
+                    resizeMode = resizeModes[resizeModeIndex],
+                    hasPrevEpisode = prevEp != null,
+                    nextEpisode = nextEp,
+                    episodes = session.details.episodes,
+                    currentEpisodeId = session.selectedEpisode?.id,
+                    fallbackBackdropUrl = session.details.backdropUrl ?: session.details.posterUrl,
+                    posterHeaders = session.details.posterHeaders,
+                    audioTracks = audioOpts,
+                    subtitleTracks = subOpts,
+                    disableSubtitles = !anySubSelected,
+                    hasCustomAudioOverride = hasCustomAudioOverride,
+                    activePopup = tvPopup,
+                    onChangePopup = { popup ->
+                        tvPopup = popup
+                        interactionNonce++
+                    },
+                    onTogglePlayPause = {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                        interactionNonce++
+                    },
+                    onSeekTo = handleTvSeek,
+                    onPreviousEpisode = {
+                        prevEp?.let { viewModel.playEpisode(it) }
+                    },
+                    onNextEpisode = {
+                        nextEp?.let { viewModel.playEpisode(it) }
+                    },
+                    onSelectEpisode = { ep ->
+                        tvPopup = TvPlayerPopup.NONE
+                        controlsVisible = false
+                        interactionNonce++
+                        if (ep.id != session.selectedEpisode?.id) {
+                            viewModel.playEpisode(ep)
+                        }
+                    },
+                    onSelectSource = handleTvSelectSource,
+                    onSelectSpeed = { spd ->
+                        viewModel.setPlaybackSpeed(spd)
+                    },
+                    onSelectResizeMode = { mode ->
+                        val idx = resizeModes.indexOf(mode)
+                        if (idx >= 0) resizeModeIndex = idx
+                    },
+                    onSelectAudio = handleTvSelectAudio,
+                    onResetAudioDefault = handleTvResetAudioDefault,
+                    onSelectSubtitle = handleTvSelectSubtitle,
+                    onDisableSubtitles = handleTvDisableSubtitles,
+                    formatTimeFn = ::formatTime,
+                    buttonScale = appCustomize.tvClassicPlayerButtonScale,
+                    showOsdClock = appCustomize.tvOsdClock,
+                    showSizeBadges = appCustomize.tvStreamSizeBadges,
+                    showAddonLogos = appCustomize.tvShowAddonLogos,
+                    onUserInteraction = { interactionNonce++ }
+                )
+            } else {
+                TvCinemaPlayerHudOverlay(
+                    visible = controlsVisible,
+                    title = session.details.title,
+                    subtitleLabel = cinemaSubtitleLabel,
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    currentSource = session.selectedSource,
+                    allSources = session.links.streams,
+                    playbackSpeed = state.playbackSpeed,
+                    resizeMode = resizeModes[resizeModeIndex],
+                    audioGainDb = audioGainDb,
+                    hasPrevEpisode = prevEp != null,
+                    nextEpisode = nextEp,
+                    episodes = session.details.episodes,
+                    currentEpisodeId = session.selectedEpisode?.id,
+                    fallbackBackdropUrl = session.details.backdropUrl ?: session.details.posterUrl,
+                    posterHeaders = session.details.posterHeaders,
+                    showGlassBar = appCustomize.tvPlayerShowGlassBar,
+                    playerStyle = appCustomize.tvPlayerUiStyle,
+                    audioTracks = audioOpts,
+                    subtitleTracks = subOpts,
+                    disableSubtitles = !anySubSelected,
+                    hasCustomAudioOverride = hasCustomAudioOverride,
+                    activePopup = tvPopup,
+                    onChangePopup = { popup ->
+                        tvPopup = popup
+                        interactionNonce++
+                    },
+                    onTogglePlayPause = {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                        interactionNonce++
+                    },
+                    onSeekTo = handleTvSeek,
+                    onReplay10s = {
+                        handleTvSeek((positionMs - 10_000L).coerceAtLeast(0L))
+                    },
+                    onPreviousEpisode = {
+                        prevEp?.let { viewModel.playEpisode(it) }
+                    },
+                    onNextEpisode = {
+                        nextEp?.let { viewModel.playEpisode(it) }
+                    },
+                    onSelectEpisode = { ep ->
+                        tvPopup = TvPlayerPopup.NONE
+                        controlsVisible = false
+                        interactionNonce++
+                        if (ep.id != session.selectedEpisode?.id) {
+                            viewModel.playEpisode(ep)
+                        }
+                    },
+                    onSelectSource = handleTvSelectSource,
+                    onSelectSpeed = { spd ->
+                        viewModel.setPlaybackSpeed(spd)
+                    },
+                    onSelectResizeMode = { mode ->
+                        val idx = resizeModes.indexOf(mode)
+                        if (idx >= 0) resizeModeIndex = idx
+                    },
+                    onChangeAudioGainDb = { db ->
+                        audioGainDb = db.coerceIn(0, 10)
+                    },
+                    onSelectAudio = handleTvSelectAudio,
+                    onResetAudioDefault = handleTvResetAudioDefault,
+                    onSelectSubtitle = handleTvSelectSubtitle,
+                    onDisableSubtitles = handleTvDisableSubtitles,
+                    formatTimeFn = ::formatTime,
+                    videoTracks = videoOpts,
+                    hasCustomVideoOverride = hasCustomVideoOverride,
+                    videoMaxHeightCap = tvVideoMaxHeightCap,
+                    onSelectVideoQuality = handleTvSelectVideoQuality,
+                    onResetVideoAuto = handleTvResetVideoAuto,
+                    onChangeVideoQualityCap = handleTvChangeVideoQualityCap,
+                    uiScale = appCustomize.tvCinemaPlayerUiScale,
+                    showOsdClock = appCustomize.tvOsdClock,
+                    showSizeBadges = appCustomize.tvStreamSizeBadges,
+                    showAddonLogos = appCustomize.tvShowAddonLogos,
+                    onUserInteraction = { interactionNonce++ }
+                )
+            }
         }
 
         // Main Phone Player HUD (when unlocked, non-TV layout, and drawer closed)
