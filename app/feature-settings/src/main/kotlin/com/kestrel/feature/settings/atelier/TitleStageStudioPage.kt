@@ -140,6 +140,8 @@ fun TitleStageStudioPage(
             listOf(
                 MediaSummary(
                     id = "preview_frieren",
+                    providerId = "preview",
+                    providerName = "Preview",
                     url = "",
                     title = "Frieren: Beyond Journey's End",
                     posterUrl = "https://image.tmdb.org/t/p/w500/dqZENchTd7lp5zht7BdlqM7RBhD.jpg",
@@ -149,6 +151,8 @@ fun TitleStageStudioPage(
                 ),
                 MediaSummary(
                     id = "preview_severance",
+                    providerId = "preview",
+                    providerName = "Preview",
                     url = "",
                     title = "Severance",
                     posterUrl = "https://image.tmdb.org/t/p/w500/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg",
@@ -180,7 +184,7 @@ fun TitleStageStudioPage(
     val actionShape = atelierIconShapeFor(stage.actionIconShape)
     val actionIconSize = (stage.actionIconSizeDp * 0.78f).coerceIn(14f, 22f).dp
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().statusBarsPadding()) {
         WithoutPlatformOverscroll {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -191,10 +195,8 @@ fun TitleStageStudioPage(
                         title = "Detail Stage Designer",
                         subtitle = if (activeProviderName.isNotBlank()) "Live from $activeProviderName" else "Real Details screen preview",
                         onBack = onBack,
-                        modifier = Modifier
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        trailingContent = {
+                        blurSettings = settings.frostedBlur,
+                        trailing = {
                             TextButton(
                                 onClick = {
                                     KestrelAtelierStore.updateTitleStage {
@@ -256,8 +258,7 @@ fun TitleStageStudioPage(
                 // Authentic Live Details Screen Replica Preview
                 item {
                     AtelierCardGroup(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        backgroundColor = previewBg
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     ) {
                         Column(
                             modifier = Modifier
@@ -689,9 +690,10 @@ fun TitleStageStudioPage(
                         AtelierSliderRow(
                             icon = Icons.Rounded.FormatSize,
                             title = "Action Icon Size",
+                            subtitle = "Size of the action buttons on the Details screen (16-28 dp)",
                             value = stage.actionIconSizeDp.toFloat(),
                             valueRange = 16f..28f,
-                            valueLabel = "${stage.actionIconSizeDp}dp",
+                            displayValue = "${stage.actionIconSizeDp}dp",
                             accent = accent,
                             onValueChange = { v ->
                                 KestrelAtelierStore.updateTitleStage { it.copy(actionIconSizeDp = v.toInt()) }
@@ -758,7 +760,7 @@ fun TitleStageStudioPage(
 
                 item {
                     AtelierCardGroup {
-                        AtelierSwitchRow(
+                        AtelierToggleRow(
                             icon = Icons.Rounded.ColorLens,
                             title = "Use Poster Dominant Color",
                             subtitle = "Blend gradient backdrop smoothly with title poster palette",
@@ -769,7 +771,7 @@ fun TitleStageStudioPage(
                             }
                         )
                         AtelierRowDivider()
-                        AtelierSwitchRow(
+                        AtelierToggleRow(
                             icon = Icons.Rounded.Brightness2,
                             title = "Pure OLED Details Canvas",
                             subtitle = "True #000000 background beneath hero banner fade",
@@ -843,9 +845,10 @@ fun TitleStageStudioPage(
                         AtelierSliderRow(
                             icon = Icons.Rounded.BlurOn,
                             title = "Blur Strength",
+                            subtitle = "How strongly the backdrop artwork is blurred",
                             value = stage.blurAmountPx.toFloat(),
                             valueRange = 0f..40f,
-                            valueLabel = "${stage.blurAmountPx}px",
+                            displayValue = "${stage.blurAmountPx}px",
                             accent = accent,
                             onValueChange = { v ->
                                 KestrelAtelierStore.updateTitleStage { it.copy(blurAmountPx = v.toInt()) }
@@ -855,9 +858,10 @@ fun TitleStageStudioPage(
                         AtelierSliderRow(
                             icon = Icons.Rounded.Brightness6,
                             title = "Backdrop Brightness",
+                            subtitle = "Dim or brighten the backdrop behind the title",
                             value = stage.backdropBrightnessPercent.toFloat(),
                             valueRange = 20f..100f,
-                            valueLabel = "${stage.backdropBrightnessPercent}%",
+                            displayValue = "${stage.backdropBrightnessPercent}%",
                             accent = accent,
                             onValueChange = { v ->
                                 KestrelAtelierStore.updateTitleStage { it.copy(backdropBrightnessPercent = v.toInt()) }
@@ -871,3 +875,47 @@ fun TitleStageStudioPage(
     }
 }
 
+/** Titled, horizontally scrolling single-choice chip row used by the Detail Stage Designer. */
+@Composable
+private fun <T> AtelierChoiceChipsRow(
+    title: String,
+    items: List<T>,
+    selected: T,
+    labelFor: (T) -> String,
+    accent: Color,
+    onAccent: Color,
+    onSelect: (T) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items.forEach { item ->
+                val isSelected = item == selected
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) accent else Color.White.copy(alpha = 0.06f))
+                        .border(
+                            1.dp,
+                            if (isSelected) accent else Color.White.copy(alpha = 0.10f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelect(item) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = labelFor(item),
+                        color = if (isSelected) onAccent else Color.White.copy(alpha = 0.80f),
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}

@@ -106,6 +106,8 @@ import com.kestrel.core.designsystem.rememberDynamicPosterColor
 import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
 import com.kestrel.core.preferences.AtelierDetailBackdropSource
+import com.kestrel.core.preferences.AtelierDetailBlurScope
+import com.kestrel.core.preferences.AtelierDetailBlurTint
 import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.CastFilmographyItem
 import com.kestrel.domain.model.CastPersonFilmography
