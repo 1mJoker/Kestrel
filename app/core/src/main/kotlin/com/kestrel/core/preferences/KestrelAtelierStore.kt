@@ -70,8 +70,25 @@ data class ChromaBackdropConfig(
     val customWallpaperUri: String = "",
     val retainWallpaperOriginalColor: Boolean = false,
     val logoMotionStyle: AtelierLogoMotionStyle = AtelierLogoMotionStyle.ORBIT_PULSE,
-    val customLogoUri: String = ""
+    val customLogoUri: String = "",
+    // ---- Page Stage Backdrop (full-screen blurred page background + glass cards) ----
+    val stageEnabled: Boolean = false,
+    val stageBlurStyle: AtelierDetailBlurStyle = AtelierDetailBlurStyle.PRISM_AURORA,
+    val stageBlurPipeline: AtelierDetailBlurPipeline = AtelierDetailBlurPipeline.GPU_RENDER,
+    val stageBlurScope: AtelierDetailBlurScope = AtelierDetailBlurScope.FULL_SCREEN,
+    val stageArtSource: AtelierStageArtSource = AtelierStageArtSource.MESH_GLOW,
+    val stageBlurTint: AtelierDetailBlurTint = AtelierDetailBlurTint.TINTED,
+    val stageUseAccentColor: Boolean = true,
+    val stageGlassCards: Boolean = true,
+    val stageBlurAmountPx: Int = 24,
+    val stageBrightnessPercent: Int = 78
 )
+
+@Serializable
+enum class AtelierStageArtSource(val displayLabel: String) {
+    MESH_GLOW("Mesh Glow"),
+    WALLPAPER("Wallpaper Art")
+}
 
 // ==================== 2. DOCK & INTERFACE FORGE ====================
 

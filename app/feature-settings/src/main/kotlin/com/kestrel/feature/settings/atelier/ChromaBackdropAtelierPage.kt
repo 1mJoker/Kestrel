@@ -312,6 +312,10 @@ fun ChromaBackdropAtelierPage(
                     }
                 }
 
+                item { AtelierSectionHeader("Page Stage Backdrop") }
+
+                item { PageStageControlsGroup(accent = accent) }
+
                 item { AtelierSectionHeader("Theme Polarity & Palette") }
 
                 item {

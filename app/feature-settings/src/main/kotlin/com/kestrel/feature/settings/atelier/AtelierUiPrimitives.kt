@@ -73,8 +73,12 @@ fun AtelierCardGroup(
     val shape = RoundedCornerShape(radius)
     val isMinimal = atelier.canvasDock.settingsTilePreset == AtelierSettingsTilePreset.MINIMAL_OUTLINE
     val isOled = atelier.chroma.oledBlack
+    // Page Stage Backdrop -> Glass Cards: translucent glass so the full-screen stage shows through.
+    val isStageGlass = atelier.chroma.stageEnabled && atelier.chroma.stageGlassCards
 
     val baseBg = when {
+        isStageGlass && isOled -> Color(0xFF0A0C10).copy(alpha = 0.58f)
+        isStageGlass -> Color(0xFF14121C).copy(alpha = 0.50f)
         isMinimal -> Color(0xFF101319).copy(alpha = 0.42f)
         isOled -> Color(0xFF0A0C10).copy(alpha = 0.90f)
         else -> Color(0xFF16191F).copy(alpha = 0.78f)
@@ -97,8 +101,8 @@ fun AtelierCardGroup(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isMinimal) 0.16f else 0.18f),
-                        Color.White.copy(alpha = 0.05f)
+                        Color.White.copy(alpha = if (isMinimal) 0.16f else if (isStageGlass) 0.24f else 0.18f),
+                        Color.White.copy(alpha = if (isStageGlass) 0.08f else 0.05f)
                     )
                 ),
                 shape = shape

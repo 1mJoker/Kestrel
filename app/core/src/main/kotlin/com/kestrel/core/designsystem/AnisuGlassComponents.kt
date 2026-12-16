@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuColorSwatch
 import com.kestrel.domain.model.AnisuNavBarSettings
 import com.kestrel.domain.model.AnisuUiRedesignSettings
@@ -129,6 +131,18 @@ fun AnisuAmbientCirclesBackground(
     modifier: Modifier = Modifier,
     dynamicTintColor: Color? = null
 ) {
+    // Page Stage Backdrop (Appearance -> Theme & Background): when enabled, every page that
+    // uses the ambient background gets the same full-screen blurred stage.
+    val stageAtelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    if (stageAtelier.chroma.stageEnabled) {
+        AtelierPageStageBackdrop(
+            settings = settings,
+            modifier = modifier,
+            dynamicTintColor = dynamicTintColor
+        )
+        return
+    }
+
     val bgColor = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
     val accent = dynamicTintColor?.takeIf { it != Color.Transparent } ?: settings.colorSwatch.primaryColor()
     val secondary = dynamicTintColor?.takeIf { it != Color.Transparent }?.copy(alpha = 0.85f)
@@ -344,13 +358,19 @@ fun AnisuFrostedCard(
         else blurSettings.cardFrostedOpacityPercent
     ).coerceIn(15, 100) / 100f
 
+    // Page Stage Backdrop -> Glass Cards: let the full-screen stage show through the cards.
+    val stageCfg by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val stageGlass = stageCfg.chroma.stageEnabled && stageCfg.chroma.stageGlassCards
+    val glassOpacity = if (stageGlass) (opacityFraction * 0.62f).coerceIn(0.26f, 1f) else opacityFraction
+
     val sheenAlpha = (blurSettings.topSpecularSheenPercent.coerceIn(0, 40) / 100f)
     val borderAlpha = (blurSettings.borderRimOpacityPercent.coerceIn(0, 50) / 100f)
+        .let { if (stageGlass) (it + 0.05f).coerceAtMost(0.5f) else it }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(baseTint.copy(alpha = opacityFraction))
+            .background(baseTint.copy(alpha = glassOpacity))
             .background(
                 Brush.verticalGradient(
                     colors = listOf(

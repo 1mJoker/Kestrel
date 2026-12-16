@@ -60,10 +60,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kestrel.core.designsystem.AtelierPageStageBackdrop
 import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.kestrelNavClearance
 import com.kestrel.core.designsystem.parseAccentHex
+import com.kestrel.core.preferences.KestrelAtelierStore
+import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.AppAppearanceSettings
+import com.kestrel.feature.settings.atelier.PageStageControlsGroup
 import com.kestrel.domain.model.AppThemePreset
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -82,6 +87,17 @@ internal fun AppAppearancePage(
 
     val customColor = remember(settings.customAccentHex) {
         parseAccentHex(settings.customAccentHex)
+    }
+
+    val stageAtelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+    if (stageAtelier.chroma.stageEnabled) {
+        // Live preview: the Page Stage Backdrop is painted behind this page too.
+        AtelierPageStageBackdrop(
+            settings = AnisuUiRedesignSettings(amoledBlack = settings.amoledBlack),
+            dynamicTintColor = colors.accent
+        )
     }
 
     LazyColumn(
@@ -216,6 +232,20 @@ internal fun AppAppearancePage(
             }
         }
 
+        item(key = "appearance_stage_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "BACKGROUND STAGE",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                PageStageControlsGroup(accent = colors.accent)
+            }
+        }
+
         item(key = "appearance_display_section") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -330,6 +360,7 @@ internal fun AppAppearancePage(
                 }
             }
         }
+    }
     }
 
     if (showCustomDialog) {

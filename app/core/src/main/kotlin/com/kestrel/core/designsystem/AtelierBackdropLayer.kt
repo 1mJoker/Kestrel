@@ -86,7 +86,13 @@ fun AtelierBackdropLayer(
     val hasWallpaper = chroma.customWallpaperUri.isNotBlank() || chroma.useBundledSkyBackdrop
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (!hasWallpaper) {
+        if (chroma.stageEnabled) {
+            // Page Stage Backdrop: full-screen blurred / mesh glow background for the whole page.
+            AtelierPageStageBackdrop(
+                settings = settings,
+                dynamicTintColor = dynamicTintColor
+            )
+        } else if (!hasWallpaper) {
             if (isLight) {
                 Box(
                     modifier = Modifier
