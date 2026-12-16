@@ -328,7 +328,7 @@ fun AnisuSettingsHubScreen(
                 AuraSettingsRoute.KIZAKU_CRAFT_HUB -> KestrelAtelierHubScreen(
                     settings = settings,
                     catalogRows = catalogRows,
-                    activeProviderName = activeProviderName,
+                    activeProviderName = activeProviderName ?: "Active Provider",
                     downloadManager = downloadManager,
                     profileDisplayName = activeProfile.name,
                     profileAvatarUrl = activeProfile.avatarUrl,

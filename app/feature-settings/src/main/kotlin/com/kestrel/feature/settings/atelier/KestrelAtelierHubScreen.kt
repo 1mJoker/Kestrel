@@ -222,7 +222,7 @@ private fun CraftHubRoot(
 
     val optionalTabCount = atelier.canvasDock.visibleTabs.count { it.isOptionalExtra }
     val proxyStatus = if (deck.netShield.isTunnelActive()) {
-        "${deck.netShield.tunnelProtocol.displayLabel} Active"
+        "${deck.netShield.tunnelProtocol.label} Active"
     } else if (deck.netShield.encryptedDnsEnabled) {
         "DoH Shield"
     } else {
