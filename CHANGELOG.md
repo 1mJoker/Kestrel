@@ -2,6 +2,24 @@
 
 All notable changes to **Kestrel** are listed here. Newest version on top.
 
+## [0.7.0] - 2026-12-16
+
+### Added
+- Added **Kizaku Craft & Engine** (Settings → Kizaku Craft & Engine): one hub for Chroma & Sky Studio, Dock & Interface Forge, Poster Frame Tuner, Detail Stage Designer, Playback HUD Studio, NetTunnel & Privacy, Parallel Vault Engine, Kizaku Circle & Badges and Vault Snapshot Sync.
+- Added Chroma & Sky Studio: the bundled sky wallpaper (or a gallery wallpaper) as a global backdrop, Midnight / Daylight / System polarity, OLED black, accent bloom, film grain and launch emblem motion.
+- Added Dock & Interface Forge: optional Extensions, IPTV and Music tabs for the navigation dock (hidden by default), tab reordering, 14 icon shapes, nav bar presets, bottom margin and fullscreen immersive mode.
+- Added Poster Frame Tuner: live preview of the active provider's first 3 posters, 5 card presets, aspect ratio, 16:9 landscape cards and title line count; Home now follows these settings.
+- Added Detail Stage Designer: drag-and-drop layout editor for the Details page buttons and blocks, plus backdrop blur style, scope, source and tint; the Details page renders your saved layout live.
+- Added Playback HUD Studio: HUD themes, custom JSON skins, 3-zone touch gestures (brightness / overlay tap / volume), swipe indicators, seek track styles, hold-to-speed-up, MegaSkip, auto-skip rules and per-button HUD placement.
+- Added NetTunnel & Privacy: request User-Agent identity, strict TLS verification, encrypted DNS (DoH) with upstream picker, HTTP / SOCKS5 proxy with live latency probe, and Clear Cookies.
+- Added Parallel Vault Engine: custom download folder, preferred quality, Wi-Fi only downloads, parallel queue cap, HLS lanes, file split streams, auto-retry of interrupted chunks and a live queue with Pause / Resume / Cancel / Clear Finished.
+- Added Kizaku Circle & Badges: equippable user sigil badges, linked tracker chips (AniList, MAL, Simkl, Trakt), Circle Picks with voting and curator notes on Home, and comment voting with spoiler blocks on Details.
+- Added Live Signal: edit `live_broadcast.json` on GitHub to show a live message card (with Telegram / Discord buttons) on Home without shipping an update.
+- Added Vault Snapshot Sync: selective `.kestrel` backup and full restore of library, repositories, extensions, plugins and settings, multi-format import (`.kestrel`, `.anymex`, `.tachibk`, `.proto.gz`, `.zip`) and private GitHub Gist sync.
+
+### Fixed
+- Fixed the CI build failure of the previous Kizaku Craft drop: wrong Coil package imports, missing Details / Download / NetShield members, mismatched Hub and primitive parameters.
+
 ## [0.6.1] - 2026-12-14
 
 ### Added

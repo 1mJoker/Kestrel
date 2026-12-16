@@ -2,9 +2,14 @@
 package com.kestrel.core.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,154 +54,193 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kestrel.core.preferences.AtelierDockLayout
-import com.kestrel.core.preferences.AtelierDockTabId
-import com.kestrel.core.preferences.AtelierNavIndicatorStyle
+import com.kestrel.core.preferences.AtelierNavBarPreset
+import com.kestrel.core.preferences.AtelierNavTabId
 import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 
-fun AtelierDockTabId.iconVector(): ImageVector = when (this) {
-    AtelierDockTabId.HOME -> Icons.Rounded.Home
-    AtelierDockTabId.SEARCH -> Icons.Rounded.Search
-    AtelierDockTabId.READER -> Icons.Rounded.AutoStories
-    AtelierDockTabId.SCHEDULE -> Icons.Rounded.CalendarMonth
-    AtelierDockTabId.PROFILE -> Icons.Rounded.Person
-    AtelierDockTabId.EXTENSIONS -> Icons.Rounded.Extension
-    AtelierDockTabId.IPTV -> Icons.Rounded.LiveTv
-    AtelierDockTabId.MUSIC -> Icons.Rounded.MusicNote
+fun AtelierNavTabId.iconVector(): ImageVector = when (this) {
+    AtelierNavTabId.HOME -> Icons.Rounded.Home
+    AtelierNavTabId.SEARCH -> Icons.Rounded.Search
+    AtelierNavTabId.READER -> Icons.Rounded.AutoStories
+    AtelierNavTabId.SCHEDULE -> Icons.Rounded.CalendarMonth
+    AtelierNavTabId.PROFILE -> Icons.Rounded.Person
+    AtelierNavTabId.EXTENSIONS -> Icons.Rounded.Extension
+    AtelierNavTabId.IPTV -> Icons.Rounded.LiveTv
+    AtelierNavTabId.MUSIC -> Icons.Rounded.MusicNote
 }
 
-fun AtelierDockTabId.toAnisuNavTab(): AnisuNavTab = AnisuNavTab(
-    route = routeKey,
-    label = label,
-    icon = iconVector()
-)
-
 /**
- * Renders the user-configured Kestrel navigation dock:
- * - Honors visibleTabs ordering and optional Extensions / IPTV / Music visibility (hidden by default)
- * - Supports Dynamic Pill (selected tab expands with label) or Kestrel's native AnisuFloatingGlassNavBar
- * - Honors Translucent Nav, Bottom Horizontal Margin, and Radius Multiplier
+ * Live configurable Aura Glass bottom navigation dock honoring:
+ * - User-enabled & reordered tabs (Home, Search, Reader, Schedule, Profile + optional Extensions, IPTV, Music)
+ * - Preset styles: Aura Glass (classic floating liquid dock), Dynamic Capsule (active pill with label), Edge Dock
+ * - Translucent glass toggle, custom bottom margin, and corner radius multiplier
  */
 @Composable
 fun AtelierConfigurableNavBar(
-    selectedTab: AtelierDockTabId,
-    onSelectTab: (AtelierDockTabId) -> Unit,
+    selectedTab: AtelierNavTabId,
+    onSelectTab: (AtelierNavTabId) -> Unit,
     settings: AnisuUiRedesignSettings,
     hidden: Boolean,
     modifier: Modifier = Modifier
 ) {
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
     val dock = atelier.canvasDock
-    val visibleTabs = dock.visibleTabs
-    if (visibleTabs.isEmpty()) return
-
-    val selectedIndex = visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
+    val tabs = dock.visibleTabs.ifEmpty {
+        listOf(
+            AtelierNavTabId.HOME,
+            AtelierNavTabId.SEARCH,
+            AtelierNavTabId.READER,
+            AtelierNavTabId.SCHEDULE,
+            AtelierNavTabId.PROFILE
+        )
+    }
     val accent = rememberAtelierAccentColor(settings)
     val onAccent = computeOnAccent(accent)
+    val haptic = LocalHapticFeedback.current
 
-    // When Classic Dock is chosen, delegate directly to Kestrel's elastic AnisuFloatingGlassNavBar
-    if (dock.navIndicatorStyle == AtelierNavIndicatorStyle.CLASSIC_DOCK) {
-        val navTabs = remember(visibleTabs) { visibleTabs.map { it.toAnisuNavTab() } }
-        AnisuFloatingGlassNavBar(
-            tabs = navTabs,
-            selectedIndex = selectedIndex,
-            onSelectTab = { idx ->
-                visibleTabs.getOrNull(idx)?.let(onSelectTab)
-            },
-            navSettings = settings.navBar.copy(
-                opacityPercent = if (dock.translucentNav) 55 else 92
-            ),
-            blurSettings = settings.frostedBlur,
-            colorSwatch = settings.colorSwatch,
-            hidden = hidden,
-            modifier = modifier.padding(horizontal = (dock.bottomNavMarginDp * 0.35f).dp)
-        )
+    // When using Aura Glass default preset, delegate to Kestrel's signature AnisuFloatingGlassNavBar
+    // with the live user-configured tab list so Kestrel's physics glass lens works identically!
+    if (dock.navBarPreset == AtelierNavBarPreset.AURA_GLASS) {
+        val mappedTabs = remember(tabs) {
+            tabs.map { AnisuNavTab(route = it.name.lowercase(), label = it.displayLabel, icon = it.iconVector()) }
+        }
+        val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(bottom = (dock.navBottomMarginDp - 14).coerceAtLeast(0).dp)
+        ) {
+            AnisuFloatingGlassNavBar(
+                tabs = mappedTabs,
+                selectedIndex = selectedIndex,
+                onSelectTab = { idx ->
+                    tabs.getOrNull(idx)?.let(onSelectTab)
+                },
+                navSettings = if (dock.translucentNav) settings.navBar else settings.navBar.copy(opacityPercent = 95),
+                blurSettings = settings.frostedBlur,
+                colorSwatch = settings.colorSwatch,
+                hidden = hidden,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
         return
     }
 
-    // Dynamic Pill Dock: selected tab expands to reveal its label, others stay compact icons
-    val haptic = LocalHapticFeedback.current
-    val horizontalInset by animateDpAsState(
-        targetValue = if (dock.dockLayout == AtelierDockLayout.LEGACY) {
-            (dock.bottomNavMarginDp * 0.45f).coerceIn(8f, 44f).dp
-        } else {
-            (dock.bottomNavMarginDp * 0.65f).coerceIn(12f, 56f).dp
-        },
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
-        label = "dock_inset"
+    val isEdgeDock = dock.navBarPreset == AtelierNavBarPreset.EDGE_DOCK
+    val cornerDp = if (isEdgeDock) {
+        0.dp
+    } else {
+        (30f * dock.radiusMultiplier).coerceIn(14f, 38f).dp
+    }
+    val barAlpha = if (dock.translucentNav) {
+        (settings.navBar.opacityPercent.coerceIn(55, 92) / 100f)
+    } else {
+        0.96f
+    }
+    val bottomPadding by animateDpAsState(
+        targetValue = if (isEdgeDock) 0.dp else dock.navBottomMarginDp.coerceIn(0, 32).dp,
+        label = "nav_margin"
     )
-    val cornerDp = (28f * dock.radiusMultiplier).coerceIn(12f, 36f).dp
-    val surfaceAlpha = if (dock.translucentNav) 0.70f else 0.95f
 
-    AnimatedVisibility(visible = !hidden, modifier = modifier) {
+    AnimatedVisibility(
+        visible = !hidden,
+        enter = fadeIn() + slideInVertically { it / 2 },
+        exit = fadeOut() + slideOutVertically { it / 2 },
+        modifier = modifier
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = horizontalInset, vertical = 12.dp),
+                .padding(
+                    horizontal = if (isEdgeDock) 0.dp else 14.dp,
+                    vertical = bottomPadding
+                ),
             contentAlignment = Alignment.Center
         ) {
+            val shape = if (isEdgeDock) {
+                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            } else {
+                RoundedCornerShape(cornerDp)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(62.dp)
-                    .clip(RoundedCornerShape(cornerDp))
-                    .background(Color(0xFF10131A).copy(alpha = surfaceAlpha))
+                    .shadow(if (isEdgeDock) 0.dp else 18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(shape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF171B24).copy(alpha = barAlpha),
+                                Color(0xFF0E1117).copy(alpha = (barAlpha + 0.08f).coerceAtMost(0.98f))
+                            )
+                        )
+                    )
                     .border(
                         width = 1.dp,
-                        color = Color.White.copy(alpha = if (dock.translucentNav) 0.16f else 0.09f),
-                        shape = RoundedCornerShape(cornerDp)
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.24f),
+                                Color.White.copy(alpha = 0.06f)
+                            )
+                        ),
+                        shape = shape
                     )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                visibleTabs.forEach { tab ->
+                val compactMode = tabs.size >= 6
+                tabs.forEach { tab ->
                     val isSelected = tab == selectedTab
-                    val pillBg by animateColorAsState(
-                        targetValue = if (isSelected) accent else Color.Transparent,
-                        label = "pill_bg_${tab.routeKey}"
-                    )
-                    val contentTint by animateColorAsState(
-                        targetValue = if (isSelected) onAccent else Color.White.copy(alpha = 0.68f),
-                        label = "pill_tint_${tab.routeKey}"
-                    )
-
+                    val interaction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
-                            .height(48.dp)
+                            .then(if (isSelected && !compactMode) Modifier else Modifier.weight(1f, fill = false))
+                            .height(44.dp)
+                            .animateContentSize(
+                                animationSpec = spring(
+                                    dampingRatio = 0.72f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
                             .clip(CircleShape)
-                            .background(pillBg)
+                            .background(if (isSelected) accent else Color.Transparent)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = interaction,
                                 indication = null
                             ) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelectTab(tab)
                             }
-                            .padding(horizontal = if (isSelected) 16.dp else 11.dp),
+                            .padding(
+                                horizontal = when {
+                                    isSelected && compactMode -> 11.dp
+                                    isSelected -> 16.dp
+                                    compactMode -> 9.dp
+                                    else -> 12.dp
+                                }
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = tab.iconVector(),
-                            contentDescription = tab.label,
-                            tint = contentTint,
-                            modifier = Modifier.size(21.dp)
+                            contentDescription = tab.displayLabel,
+                            tint = if (isSelected) onAccent else Color.White.copy(alpha = 0.66f),
+                            modifier = Modifier.size(if (compactMode) 20.dp else 22.dp)
                         )
-                        AnimatedVisibility(visible = isSelected) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(Modifier.width(7.dp))
-                                Text(
-                                    text = tab.label,
-                                    color = contentTint,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                        if (isSelected && dock.navBarPreset == AtelierNavBarPreset.DYNAMIC_CAPSULE) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = tab.displayLabel,
+                                color = onAccent,
+                                fontSize = if (compactMode) 11.5.sp else 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip
+                            )
                         }
                     }
                 }

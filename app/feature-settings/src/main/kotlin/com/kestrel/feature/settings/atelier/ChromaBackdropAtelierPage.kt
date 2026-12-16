@@ -2,9 +2,16 @@
 package com.kestrel.feature.settings.atelier
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,31 +26,38 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ColorLens
-import androidx.compose.material.icons.outlined.Contrast
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Grain
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Brightness2
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.Flare
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.InvertColors
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -64,31 +79,34 @@ import com.kestrel.core.R
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.computeOnAccent
-import com.kestrel.core.designsystem.parseAccentHex
+import com.kestrel.core.designsystem.parseHexColorOrNull
 import com.kestrel.core.designsystem.rememberAtelierAccentColor
-import com.kestrel.core.preferences.AtelierBrightness
-import com.kestrel.core.preferences.AtelierChromaOrigin
-import com.kestrel.core.preferences.AtelierCrestMotion
-import com.kestrel.core.preferences.AtelierGrainLevel
+import com.kestrel.core.preferences.AtelierFilmGrainLevel
+import com.kestrel.core.preferences.AtelierLogoMotionStyle
+import com.kestrel.core.preferences.AtelierPaletteSource
+import com.kestrel.core.preferences.AtelierThemePolarity
 import com.kestrel.core.preferences.AtelierTonalHarmony
 import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
+import kotlin.math.roundToInt
 
-private val AtelierAccentPresets = listOf(
-    "Sage" to "#8EE596",
-    "Coral" to "#F97316",
-    "Crimson" to "#F28B82",
-    "Blush" to "#F4A5C1",
-    "Sky" to "#38BDF8",
-    "Amber" to "#FBBF24",
-    "Teal" to "#2DD4BF",
-    "Chalk" to "#F5F5F7"
+private val AccentSeedSwatches = listOf(
+    "#5AB8FF", "#38BDF8", "#34D399", "#FACC15", "#FB923C", "#F43F5E", "#E2E8F0", "#22D3EE"
 )
 
+/**
+ * Chroma & Sky Studio:
+ * - Polarity (Midnight / Daylight / System Sync) & OLED True Black
+ * - Palette Source (Kizaku Palette / Wallpaper Adaptive / Custom Accent Hex)
+ * - Tonal Harmonies, Ambient Bloom & Film Grain Overlay
+ * - Sky Horizon Backdrop (bundled user image) + Custom Gallery Wallpaper + Retain Original Color
+ * - Launch Emblem Motion (10 live-animated styles + Replay + Custom GIF/WebP/Image picker)
+ */
 @Composable
 fun ChromaBackdropAtelierPage(
     settings: AnisuUiRedesignSettings,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
@@ -96,14 +114,28 @@ fun ChromaBackdropAtelierPage(
     val accent = rememberAtelierAccentColor(settings)
     val onAccent = computeOnAccent(accent)
 
-    var showHarmonyDialog by remember { mutableStateOf(false) }
-    var showMotionDialog by remember { mutableStateOf(false) }
-    var showHexDialog by remember { mutableStateOf(false) }
-    var hexDraft by remember { mutableStateOf(chroma.customAccentHex) }
+    var hexDraft by remember(chroma.customSeedHex) { mutableStateOf(chroma.customSeedHex) }
+    var replayEpoch by remember { mutableIntStateOf(0) }
 
     val wallpaperPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            KestrelAtelierStore.updateChroma {
+                it.copy(customWallpaperUri = uri.toString(), useBundledSkyBackdrop = false)
+            }
+        }
+    }
+
+    val customEmblemPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
         if (uri != null) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
@@ -113,553 +145,498 @@ fun ChromaBackdropAtelierPage(
             }
             KestrelAtelierStore.updateChroma {
                 it.copy(
-                    customWallpaperUri = uri.toString(),
-                    useBundledSkyWallpaper = false,
-                    liquidGlassEnabled = true
+                    customLogoUri = uri.toString(),
+                    logoMotionStyle = AtelierLogoMotionStyle.CUSTOM_MEDIA
                 )
             }
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        WithoutPlatformOverscroll {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 104.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Daylight vs Obsidian Dark visual window cards
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        listOf(
-                            AtelierBrightness.DAYLIGHT to "Daylight",
-                            AtelierBrightness.OBSIDIAN to "Obsidian Dark"
-                        ).forEach { (mode, title) ->
-                            val selected = chroma.brightness == mode
-                            val isLight = mode == AtelierBrightness.DAYLIGHT
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Color(0xFF141720).copy(alpha = 0.80f))
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) accent else Color.White.copy(alpha = 0.12f),
-                                        shape = RoundedCornerShape(20.dp)
-                                    )
-                                    .clickable {
-                                        KestrelAtelierStore.updateChroma { it.copy(brightness = mode) }
-                                    }
-                                    .padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(74.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (isLight) Color(0xFFF5F6FA) else Color(0xFF0E1016))
-                                        .padding(10.dp)
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFF87171)))
-                                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFBBF24)))
-                                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF4ADE80)))
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .weight(1f)
-                                                .height(10.dp)
-                                                .clip(CircleShape)
-                                                .background(accent)
-                                        )
-                                        Box(
-                                            Modifier
-                                                .weight(1.4f)
-                                                .height(10.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isLight) Color(0xFFCBD5E1)
-                                                    else Color.White.copy(alpha = 0.18f)
-                                                )
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = title,
-                                    color = Color.White,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Chroma Origin & Swatches
-                item {
-                    AtelierSectionHeader("Chroma Source")
-                    AtelierCardGroup {
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.Palette,
-                            title = "Kestrel Native Palette",
-                            subtitle = "Preserve Kestrel's default signature swatch system",
-                            checked = chroma.chromaOrigin == AtelierChromaOrigin.NATIVE_KESTREL,
-                            accent = accent,
-                            onCheckedChange = { checked ->
-                                KestrelAtelierStore.updateChroma {
-                                    it.copy(
-                                        chromaOrigin = if (checked) AtelierChromaOrigin.NATIVE_KESTREL
-                                        else AtelierChromaOrigin.CUSTOM_SWATCH
-                                    )
-                                }
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.Image,
-                            title = "Wallpaper Dynamic Tone",
-                            subtitle = "Sample accent tones directly from your active sky backdrop",
-                            checked = chroma.chromaOrigin == AtelierChromaOrigin.WALLPAPER_DYNAMIC,
-                            accent = accent,
-                            onCheckedChange = { checked ->
-                                KestrelAtelierStore.updateChroma {
-                                    it.copy(
-                                        chromaOrigin = if (checked) AtelierChromaOrigin.WALLPAPER_DYNAMIC
-                                        else AtelierChromaOrigin.NATIVE_KESTREL
-                                    )
-                                }
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.ColorLens,
-                            title = "Custom Accent Swatch",
-                            subtitle = "Pick a dedicated highlight hue for buttons, tabs, and sliders",
-                            checked = chroma.chromaOrigin == AtelierChromaOrigin.CUSTOM_SWATCH,
-                            accent = accent,
-                            onCheckedChange = { checked ->
-                                KestrelAtelierStore.updateChroma {
-                                    it.copy(
-                                        chromaOrigin = if (checked) AtelierChromaOrigin.CUSTOM_SWATCH
-                                        else AtelierChromaOrigin.NATIVE_KESTREL
-                                    )
-                                }
-                            }
-                        )
-                        if (chroma.chromaOrigin == AtelierChromaOrigin.CUSTOM_SWATCH) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(Color.White.copy(alpha = 0.06f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                                        .clickable {
-                                            hexDraft = chroma.customAccentHex
-                                            showHexDialog = true
-                                        },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                Brush.sweepGradient(
-                                                    listOf(
-                                                        Color(0xFFF87171),
-                                                        Color(0xFFFBBF24),
-                                                        Color(0xFF4ADE80),
-                                                        Color(0xFF38BDF8),
-                                                        Color(0xFFF472B6),
-                                                        Color(0xFFF87171)
-                                                    )
-                                                )
-                                            )
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text("Hex", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                                }
-                                AtelierAccentPresets.forEach { (label, hex) ->
-                                    val swatchColor = parseAccentHex(hex, accent)
-                                    val isChosen = chroma.customAccentHex.equals(hex, ignoreCase = true)
-                                    Column(
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(Color.White.copy(alpha = if (isChosen) 0.11f else 0.04f))
-                                            .border(
-                                                width = if (isChosen) 1.5.dp else 1.dp,
-                                                color = if (isChosen) swatchColor else Color.White.copy(alpha = 0.10f),
-                                                shape = RoundedCornerShape(16.dp)
-                                            )
-                                            .clickable {
-                                                KestrelAtelierStore.updateChroma {
-                                                    it.copy(customAccentHex = hex)
-                                                }
-                                            },
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (isChosen) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    tint = computeOnAccent(swatchColor),
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(label, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Surface Appearance
-                item {
-                    AtelierSectionHeader("Surface & Texture")
-                    AtelierCardGroup {
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.AutoAwesome,
-                            title = "Ambient Bloom",
-                            subtitle = "Soft radial luminescence behind floating surfaces",
-                            checked = chroma.bloomEnabled,
-                            accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateChroma { it.copy(bloomEnabled = v) }
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierNavigationRow(
-                            icon = Icons.Outlined.Contrast,
-                            title = "Tonal Harmony",
-                            subtitle = chroma.tonalHarmony.label,
-                            accent = accent,
-                            onClick = { showHarmonyDialog = true }
-                        )
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.Grain,
-                            title = "Analog Film Grain",
-                            subtitle = "Apply a subtle cinema grain texture across surfaces",
-                            checked = chroma.grainEnabled,
-                            accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateChroma { it.copy(grainEnabled = v) }
-                            }
-                        )
-                        if (chroma.grainEnabled) {
-                            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                                Text(
-                                    text = "Grain Density",
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                AtelierSegmentedBar(
-                                    options = AtelierGrainLevel.entries.map { it to it.label },
-                                    selected = chroma.grainLevel,
-                                    accent = accent,
-                                    onSelect = { lvl ->
-                                        KestrelAtelierStore.updateChroma { it.copy(grainLevel = lvl) }
-                                    }
-                                )
-                            }
-                        }
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.DarkMode,
-                            title = "True OLED Black",
-                            subtitle = "Use pitch-black #000000 canvas for AMOLED screens",
-                            checked = chroma.oledBlack,
-                            accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateChroma { it.copy(oledBlack = v) }
-                            }
-                        )
-                    }
-                }
-
-                // Provided Sky Background & Liquid Glass Mode
-                item {
-                    AtelierSectionHeader("Liquid Backdrop & Wallpaper")
-                    AtelierCardGroup {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp)
-                                .height(152.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                        ) {
-                            if (chroma.customWallpaperUri.isNotBlank()) {
-                                AsyncImage(
-                                    model = chroma.customWallpaperUri,
-                                    contentDescription = "Selected custom wallpaper",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(id = R.drawable.kestrel_sky_backdrop),
-                                    contentDescription = "Default Kestrel sky observatory wallpaper",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color.Transparent,
-                                                Color.Black.copy(alpha = if (chroma.retainOriginalWallpaperColor) 0.52f else 0.76f)
-                                            )
-                                        )
-                                    )
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text = if (chroma.customWallpaperUri.isNotBlank()) "Custom Gallery Wallpaper"
-                                    else "Kestrel Sky Observatory Wallpaper",
-                                    color = Color.White,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (chroma.retainOriginalWallpaperColor) "Original image fidelity preserved"
-                                    else "Adaptive accent tint scrim active",
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    fontSize = 11.5.sp
-                                )
-                            }
-                        }
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.WaterDrop,
-                            title = "Liquid Glass Canvas",
-                            subtitle = "Enable translucent glass cards and dock over your wallpaper",
-                            checked = chroma.liquidGlassEnabled,
-                            accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateChroma { it.copy(liquidGlassEnabled = v) }
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierNavigationRow(
-                            icon = Icons.Outlined.Image,
-                            title = "Choose Liquid Background",
-                            subtitle = "Pick a custom high-resolution wallpaper from device photos",
-                            accent = accent,
-                            onClick = {
-                                wallpaperPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.ColorLens,
-                            title = "Retain Original Wallpaper Color",
-                            subtitle = "Preserve crisp native colors and contrast without heavy tinting",
-                            checked = chroma.retainOriginalWallpaperColor,
-                            accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateChroma {
-                                    it.copy(retainOriginalWallpaperColor = v)
-                                }
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierNavigationRow(
-                            icon = Icons.Outlined.RestartAlt,
-                            title = "Reset to Provided Sky Picture",
-                            subtitle = "Restore Kestrel's bundled sky-ocean background image",
-                            accent = accent,
-                            onClick = {
-                                KestrelAtelierStore.updateChroma {
-                                    it.copy(
-                                        customWallpaperUri = "",
-                                        useBundledSkyWallpaper = true,
-                                        retainOriginalWallpaperColor = true
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
-
-                // Miscellaneous
-                item {
-                    AtelierSectionHeader("Brand Emblem")
-                    AtelierCardGroup {
-                        AtelierNavigationRow(
-                            icon = Icons.Outlined.AutoAwesome,
-                            title = "Crest Motion Style",
-                            subtitle = chroma.crestMotion.label,
-                            accent = accent,
-                            onClick = { showMotionDialog = true }
-                        )
-                    }
-                }
-            }
-        }
-
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
         AnisuFrostedTopBar(
-            title = "Chroma & Backdrop",
+            title = "Chroma & Sky Studio",
+            subtitle = "Sky backdrop, palette, bloom, grain & launch emblem motion",
             onBack = onBack,
             blurSettings = settings.frostedBlur
         )
-    }
 
-    if (showHarmonyDialog) {
-        AlertDialog(
-            onDismissRequest = { showHarmonyDialog = false },
-            containerColor = Color(0xFF141720),
-            title = { Text("Tonal Harmonies", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AtelierTonalHarmony.entries.forEach { harmony ->
-                        val active = chroma.tonalHarmony == harmony
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) Color.White.copy(alpha = 0.10f) else Color.Transparent)
-                                .clickable {
-                                    KestrelAtelierStore.updateChroma { it.copy(tonalHarmony = harmony) }
-                                    showHarmonyDialog = false
+        WithoutPlatformOverscroll {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item { AtelierSectionHeader("Canvas Backdrop & Sky Horizon") }
+
+                item {
+                    AtelierCardGroup {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(148.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                            ) {
+                                when {
+                                    chroma.customWallpaperUri.isNotBlank() -> {
+                                        AsyncImage(
+                                            model = chroma.customWallpaperUri,
+                                            contentDescription = "Selected Wallpaper",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    chroma.useBundledSkyBackdrop -> {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.kestrel_sky_backdrop),
+                                            contentDescription = "Sky Horizon",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    else -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(Color(0xFF0E121B), accent.copy(alpha = 0.32f), Color(0xFF0A0C0F))
+                                                    )
+                                                )
+                                        )
+                                    }
                                 }
-                                .padding(horizontal = 10.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                harmony.previewColors.forEach { hexLong ->
-                                    Box(
-                                        Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(hexLong))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    Color.Black.copy(alpha = if (chroma.retainWallpaperOriginalColor) 0.35f else 0.72f)
+                                                )
+                                            )
+                                        )
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(14.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            chroma.customWallpaperUri.isNotBlank() -> "Custom Gallery Backdrop"
+                                            chroma.useBundledSkyBackdrop -> "Sky Horizon Wallpaper Active"
+                                            else -> "Aura Glass Ambient Default"
+                                        },
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (chroma.retainWallpaperOriginalColor) {
+                                            "Original photo vibrancy preserved"
+                                        } else {
+                                            "Tuned with Aura dark scrim for contrast"
+                                        },
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 11.5.sp
                                     )
                                 }
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Text(harmony.label, color = Color.White, modifier = Modifier.weight(1f))
-                            if (active) {
-                                Icon(Icons.Rounded.Check, null, tint = accent, modifier = Modifier.size(18.dp))
+
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        KestrelAtelierStore.updateChroma {
+                                            it.copy(useBundledSkyBackdrop = true, customWallpaperUri = "")
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                                ) {
+                                    Icon(Icons.Rounded.Landscape, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Sky Backdrop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { wallpaperPicker.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Image, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Gallery", color = Color.White, fontSize = 12.sp)
+                                }
+                            }
+                            if (chroma.useBundledSkyBackdrop || chroma.customWallpaperUri.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        KestrelAtelierStore.updateChroma {
+                                            it.copy(useBundledSkyBackdrop = false, customWallpaperUri = "")
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.RestartAlt, null, tint = accent, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Reset to Aura Ambient Backdrop", color = accent, fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.InvertColors,
+                            title = "Preserve Original Photo Tone",
+                            subtitle = "Keep full wallpaper luminance instead of heavy dark tinting",
+                            checked = chroma.retainWallpaperOriginalColor,
+                            accent = accent,
+                            onCheckedChange = { v ->
+                                KestrelAtelierStore.updateChroma { it.copy(retainWallpaperOriginalColor = v) }
+                            }
+                        )
+                    }
+                }
+
+                item { AtelierSectionHeader("Theme Polarity & Palette") }
+
+                item {
+                    AtelierCardGroup {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("Surface Polarity", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            AtelierSegmentedBar(
+                                options = AtelierThemePolarity.entries.map { it to it.displayLabel },
+                                selected = chroma.themePolarity,
+                                accent = accent,
+                                onSelect = { p -> KestrelAtelierStore.updateChroma { it.copy(themePolarity = p) } }
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text("Accent Source", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            AtelierSegmentedBar(
+                                options = AtelierPaletteSource.entries.map { it to it.displayLabel },
+                                selected = chroma.paletteSource,
+                                accent = accent,
+                                onSelect = { src -> KestrelAtelierStore.updateChroma { it.copy(paletteSource = src) } }
+                            )
+
+                            if (chroma.paletteSource == AtelierPaletteSource.CUSTOM_SEED) {
+                                Spacer(Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AccentSeedSwatches.forEach { hex ->
+                                        val swatch = parseHexColorOrNull(hex) ?: accent
+                                        val selected = chroma.customSeedHex.equals(hex, ignoreCase = true)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch)
+                                                .border(
+                                                    width = if (selected) 2.5.dp else 1.dp,
+                                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable {
+                                                    hexDraft = hex
+                                                    KestrelAtelierStore.updateChroma { it.copy(customSeedHex = hex) }
+                                                }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = hexDraft,
+                                    onValueChange = { raw ->
+                                        hexDraft = raw
+                                        if (parseHexColorOrNull(raw) != null) {
+                                            KestrelAtelierStore.updateChroma { it.copy(customSeedHex = raw.trim()) }
+                                        }
+                                    },
+                                    label = { Text("Custom Accent Hex (#RRGGBB)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = accent,
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.Brightness2,
+                            title = "OLED Pitch Black",
+                            subtitle = "Pure #000000 canvas for zero-glow dark screens",
+                            checked = chroma.oledBlack,
+                            accent = accent,
+                            onCheckedChange = { v -> KestrelAtelierStore.updateChroma { it.copy(oledBlack = v) } }
+                        )
+                    }
+                }
+
+                item { AtelierSectionHeader("Atmosphere, Bloom & Film Grain") }
+
+                item {
+                    AtelierCardGroup {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AtelierPrefixIcon(Icons.Rounded.ColorLens, accent)
+                                Spacer(Modifier.width(12.dp))
+                                Text("Tonal Harmony", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AtelierTonalHarmony.entries.forEach { harmony ->
+                                    val selected = harmony == chroma.tonalHarmony
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (selected) accent else Color.White.copy(alpha = 0.08f))
+                                            .clickable {
+                                                KestrelAtelierStore.updateChroma { it.copy(tonalHarmony = harmony) }
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = harmony.displayLabel,
+                                            color = if (selected) onAccent else Color.White.copy(alpha = 0.80f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        AtelierRowDivider()
+                        AtelierSliderRow(
+                            icon = Icons.Rounded.Flare,
+                            title = "Ambient Bloom Glow",
+                            subtitle = "Soft top-corner radiance blended over canvas",
+                            value = chroma.ambientBloomIntensity,
+                            valueRange = 0f..1f,
+                            displayValue = "${(chroma.ambientBloomIntensity * 100).roundToInt()}%",
+                            accent = accent,
+                            onValueChange = { v -> KestrelAtelierStore.updateChroma { it.copy(ambientBloomIntensity = v) } }
+                        )
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.Grain,
+                            title = "Cinema Film Grain",
+                            subtitle = "Subtle analog texture across dark translucent cards",
+                            checked = chroma.filmGrainOverlay,
+                            accent = accent,
+                            onCheckedChange = { v -> KestrelAtelierStore.updateChroma { it.copy(filmGrainOverlay = v) } }
+                        )
+                        if (chroma.filmGrainOverlay) {
+                            AtelierRowDivider()
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                AtelierSegmentedBar(
+                                    options = AtelierFilmGrainLevel.entries.map { it to it.displayLabel },
+                                    selected = chroma.filmGrainLevel,
+                                    accent = accent,
+                                    onSelect = { lvl -> KestrelAtelierStore.updateChroma { it.copy(filmGrainLevel = lvl) } }
+                                )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showHarmonyDialog = false }) {
-                    Text("Close", color = accent)
-                }
-            }
-        )
-    }
 
-    if (showMotionDialog) {
-        AlertDialog(
-            onDismissRequest = { showMotionDialog = false },
-            containerColor = Color(0xFF141720),
-            title = { Text("Crest Motion Style", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AtelierCrestMotion.entries.forEach { motion ->
-                        val active = chroma.crestMotion == motion
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f))
-                                .clickable {
-                                    KestrelAtelierStore.updateChroma { it.copy(crestMotion = motion) }
-                                    showMotionDialog = false
+                item { AtelierSectionHeader("Launch Emblem Motion (10 Styles)") }
+
+                item {
+                    AtelierCardGroup {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            EmblemMotionLiveStage(
+                                style = chroma.logoMotionStyle,
+                                customLogoUri = chroma.customLogoUri,
+                                accent = accent,
+                                replayEpoch = replayEpoch
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { replayEpoch++ },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Replay Motion", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
-                                .padding(12.dp)
-                        ) {
-                            Text(motion.label, color = Color.White, fontWeight = FontWeight.SemiBold)
-                            Text(motion.subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
+                                OutlinedButton(
+                                    onClick = { customEmblemPicker.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Pick GIF / Logo", color = Color.White, fontSize = 12.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AtelierLogoMotionStyle.entries.forEach { motion ->
+                                    val selected = motion == chroma.logoMotionStyle
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
+                                            .border(
+                                                1.dp,
+                                                if (selected) accent else Color.White.copy(alpha = 0.07f),
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable {
+                                                KestrelAtelierStore.updateChroma { it.copy(logoMotionStyle = motion) }
+                                                replayEpoch++
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (motion == AtelierLogoMotionStyle.CUSTOM_MEDIA) Icons.Rounded.Image else Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = if (selected) accent else Color.White.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(motion.displayLabel, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(motion.description, color = Color.White.copy(alpha = 0.54f), fontSize = 11.sp)
+                                        }
+                                        if (selected) {
+                                            Icon(Icons.Rounded.Tune, null, tint = accent, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMotionDialog = false }) {
-                    Text("Done", color = accent)
-                }
             }
-        )
+        }
     }
+}
 
-    if (showHexDialog) {
-        AlertDialog(
-            onDismissRequest = { showHexDialog = false },
-            containerColor = Color(0xFF141720),
-            title = { Text("Custom Accent Hex", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = hexDraft,
-                    onValueChange = { hexDraft = it },
-                    singleLine = true,
-                    label = { Text("Hex Color (e.g. #8EE596)") }
+@Composable
+private fun EmblemMotionLiveStage(
+    style: AtelierLogoMotionStyle,
+    customLogoUri: String,
+    accent: Color,
+    replayEpoch: Int
+) {
+    val transition = rememberInfiniteTransition(label = "emblem_motion_$replayEpoch")
+    val pulse by transition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    val spin by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
+        label = "spin"
+    )
+    val floatY by transition.animateFloat(
+        initialValue = -8f,
+        targetValue = 8f,
+        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "floatY"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(126.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF0D1017))
+            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(18.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        val motionModifier = when (style) {
+            AtelierLogoMotionStyle.NONE -> Modifier
+            AtelierLogoMotionStyle.ORBIT_PULSE, AtelierLogoMotionStyle.HALO_BLOOM, AtelierLogoMotionStyle.HEARTBEAT_GLOW ->
+                Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse }
+            AtelierLogoMotionStyle.KINETIC_RING, AtelierLogoMotionStyle.PRISM_SHIMMER ->
+                Modifier.graphicsLayer { rotationZ = spin }
+            AtelierLogoMotionStyle.SKY_FLOAT, AtelierLogoMotionStyle.AURORA_SWEEP ->
+                Modifier.graphicsLayer { translationY = floatY }
+            AtelierLogoMotionStyle.GLASS_FLIP ->
+                Modifier.graphicsLayer { rotationY = spin * 0.5f }
+            AtelierLogoMotionStyle.CUSTOM_MEDIA ->
+                Modifier.graphicsLayer { scaleX = 0.96f + (pulse - 0.9f) * 0.35f; scaleY = 0.96f + (pulse - 0.9f) * 0.35f }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .then(motionModifier)
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.35f), Color(0xFF1A202E))
+                    )
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val cleaned = hexDraft.trim().let { if (it.startsWith("#")) it else "#$it" }
-                        if (cleaned.length == 7 && cleaned.drop(1).all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
-                            KestrelAtelierStore.updateChroma { it.copy(customAccentHex = cleaned) }
-                            showHexDialog = false
-                        }
-                    }
-                ) {
-                    Text("Apply", color = accent)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showHexDialog = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
-                }
+                .border(2.dp, accent, RoundedCornerShape(22.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (style == AtelierLogoMotionStyle.CUSTOM_MEDIA && customLogoUri.isNotBlank()) {
+                AsyncImage(
+                    model = customLogoUri,
+                    contentDescription = "Custom Emblem",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = "K",
+                    color = Color.White,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Black
+                )
             }
+        }
+        Text(
+            text = style.displayLabel,
+            color = Color.White.copy(alpha = 0.60f),
+            fontSize = 11.sp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp)
         )
     }
 }

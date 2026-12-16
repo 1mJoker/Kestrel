@@ -77,6 +77,7 @@ import com.kestrel.core.preferences.CaptionTypeface
 import com.kestrel.core.preferences.CinemaConsoleConfig
 import com.kestrel.core.preferences.CinemaOrientationLock
 import com.kestrel.core.preferences.CinemaTonePalette
+import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.core.preferences.rememberCinemaConsoleConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -106,6 +107,8 @@ fun KestrelStudioPlayerScreen(
     val rootView = LocalView.current
     val activity = remember(context) { context.findHostingActivity() }
     val config = rememberCinemaConsoleConfig()
+    val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val deck = atelier.cinemaDeck
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val themeAccent = KestrelTheme.colors.accent
@@ -242,18 +245,24 @@ fun KestrelStudioPlayerScreen(
         }
     }
 
-    // 7. Smart Segment Auto-Skip (OP / ED / Recap / Bypass Once Per Session)
+    // 7. Smart Segment Auto-Skip (OP / ED / Recap / Bypass Once Per Session — synced with Playback HUD Studio)
+    val effectiveSmartSkip = config.smartBypassEnabled || deck.smartChapterSkip
+    val effectiveAutoOp = config.autoBypassOpening || deck.autoSkipOpening
+    val effectiveAutoEd = config.autoBypassEnding || deck.autoSkipEnding
+    val effectiveAutoRecap = config.autoBypassRecap || deck.autoSkipRecap
+    val effectiveOncePerRun = config.bypassOncePerRun || deck.skipOncePerEpisode
+
     LaunchedEffect(
         attachedPlayer,
         uiState.skipSegments,
-        config.smartBypassEnabled,
-        config.autoBypassOpening,
-        config.autoBypassEnding,
-        config.autoBypassRecap,
-        config.bypassOncePerRun
+        effectiveSmartSkip,
+        effectiveAutoOp,
+        effectiveAutoEd,
+        effectiveAutoRecap,
+        effectiveOncePerRun
     ) {
         val player = attachedPlayer ?: return@LaunchedEffect
-        if (!config.smartBypassEnabled) return@LaunchedEffect
+        if (!effectiveSmartSkip) return@LaunchedEffect
         while (true) {
             delay(500L)
             val pos = player.currentPosition
@@ -262,13 +271,13 @@ fun KestrelStudioPlayerScreen(
             }
             if (hit != null) {
                 val shouldAutoSkip = when (hit.type) {
-                    SkipSegmentType.INTRO -> config.autoBypassOpening
-                    SkipSegmentType.OUTRO, SkipSegmentType.CREDITS -> config.autoBypassEnding
-                    SkipSegmentType.RECAP -> config.autoBypassRecap
+                    SkipSegmentType.INTRO -> effectiveAutoOp
+                    SkipSegmentType.OUTRO, SkipSegmentType.CREDITS -> effectiveAutoEd
+                    SkipSegmentType.RECAP -> effectiveAutoRecap
                 }
                 val segKey = "${hit.type.name}_${hit.startMs}"
                 val alreadySkipped = segKey in skippedSegmentIds
-                if (shouldAutoSkip && (!config.bypassOncePerRun || !alreadySkipped)) {
+                if (shouldAutoSkip && (!effectiveOncePerRun || !alreadySkipped)) {
                     skippedSegmentIds.add(segKey)
                     undoSkipTargetMs = pos
                     undoSkipLabel = "Skipped ${hit.type.defaultLabel}"

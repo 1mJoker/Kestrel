@@ -79,10 +79,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
+import androidx.compose.material.icons.rounded.ThumbUp
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
+import com.kestrel.core.designsystem.AtelierBackdropLayer
+import com.kestrel.core.designsystem.KizakuLiveSignalOverlay
+import com.kestrel.core.designsystem.KizakuLiveSignalStore
+import com.kestrel.core.designsystem.KizakuUserBadgesRow
 import com.kestrel.core.designsystem.POSTER_REQUEST_HEIGHT
 import com.kestrel.core.designsystem.POSTER_REQUEST_WIDTH
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
@@ -91,6 +103,11 @@ import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
+import com.kestrel.core.preferences.AtelierCardPreset
+import com.kestrel.core.preferences.CircleMediaCategory
+import com.kestrel.core.preferences.CircleRecommendationRecord
+import com.kestrel.core.preferences.KestrelAtelierStore
+import kotlinx.coroutines.launch
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.MediaDetails
@@ -153,7 +170,7 @@ fun AnisuHomeScreen(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(
+        AtelierBackdropLayer(
             settings = settings,
             dynamicTintColor = if (effectiveDynamicBg && dynamicBgColor != Color.Transparent) {
                 dynamicBgColor
@@ -195,10 +212,52 @@ fun AnisuHomeScreen(
             prioritized + extraRows
         }
 
+        val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val liveSignalScope = rememberCoroutineScope()
+        var homeVisitTrigger by remember { mutableIntStateOf(0) }
+
+        LaunchedEffect(Unit) {
+            homeVisitTrigger++
+            KizakuLiveSignalStore.refreshFromGithub(context, force = true)
+        }
+
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    homeVisitTrigger++
+                    liveSignalScope.launch {
+                        KizakuLiveSignalStore.refreshFromGithub(context, force = false)
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+        val showcase = atelier.posterShowcase
+        val circleConfig = atelier.circleCommunity
+        val visibleCirclePicks = remember(circleConfig, favoriteIds) {
+            if (!circleConfig.showCirclePicks) {
+                emptyList()
+            } else {
+                circleConfig.recommendations
+                    .filter { rec ->
+                        val nsfwAllowed = !circleConfig.hideNsfwPicks || !rec.isMature
+                        val libraryAllowed = !circleConfig.filterByLibraryStatus || rec.id !in favoriteIds
+                        nsfwAllowed && libraryAllowed
+                    }
+                    .sortedByDescending { rec -> rec.baseVotes + (circleConfig.userVotes[rec.id] ?: 0) }
+            }
+        }
         val accent = settings.colorSwatch.primaryColor()
         val onAccent = settings.colorSwatch.onPrimaryColor()
         val pullRefreshState = rememberPullToRefreshState()
-        val posterWidthDp = (122f * settings.posterSizeScale.coerceIn(0.75f, 1.40f)).dp
+        val baseCardWidth = if (showcase.landscapeCards) 196f else 122f
+        val posterScale = (showcase.cardScalePercent.coerceIn(75, 140) / 100f) *
+            settings.posterSizeScale.coerceIn(0.75f, 1.40f)
+        val posterWidthDp = (baseCardWidth * posterScale).coerceIn(88f, 260f).dp
 
         Box(modifier = Modifier.fillMaxSize()) {
             PullToRefreshBox(
@@ -348,6 +407,18 @@ fun AnisuHomeScreen(
                     }
                 }
             } else {
+                if (visibleCirclePicks.isNotEmpty()) {
+                    item(key = "kizaku_circle_picks_row", contentType = "circle_picks") {
+                        HomeCirclePicksRow(
+                            picks = visibleCirclePicks,
+                            userVotes = circleConfig.userVotes,
+                            showUserBadges = atelier.guildProfile.showUserBadges,
+                            accent = accent,
+                            onOpenDetails = onOpenDetails
+                        )
+                    }
+                }
+
                 itemsIndexed(
                     orderedRows,
                     key = { idx, row -> "${row.providerId}_${row.id}_$idx" },
@@ -361,6 +432,181 @@ fun AnisuHomeScreen(
                     )
                 }
             }
+                    }
+                }
+            }
+
+            // Owner-controlled GitHub Live Signal floating bar above the bottom Navigation Dock
+            KizakuLiveSignalOverlay(
+                accent = accent,
+                homeVisitTrigger = homeVisitTrigger,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 96.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeCirclePicksRow(
+    picks: List<CircleRecommendationRecord>,
+    userVotes: Map<String, Int>,
+    showUserBadges: Boolean,
+    accent: Color,
+    onOpenDetails: (MediaSummary) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp, bottom = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Circle Picks",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "CURATED",
+                        color = accent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.6.sp
+                    )
+                }
+            }
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            itemsIndexed(picks, key = { _, rec -> rec.id }) { _, rec ->
+                val lead = rec.curatorNotes.firstOrNull()
+                val netVotes = rec.baseVotes + (userVotes[rec.id] ?: 0)
+                val mappedType = when (rec.category) {
+                    CircleMediaCategory.ANIME -> MediaType.ANIME
+                    CircleMediaCategory.MOVIES -> MediaType.MOVIE
+                    CircleMediaCategory.SHOWS -> MediaType.TV_SERIES
+                    CircleMediaCategory.MANGA -> MediaType.OTHER
+                }
+                Column(
+                    modifier = Modifier
+                        .width(142.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xCC151821))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+                        .clickable {
+                            onOpenDetails(
+                                MediaSummary(
+                                    id = rec.id,
+                                    providerId = rec.providerId.ifBlank { "circle_curated" },
+                                    providerName = rec.providerName.ifBlank { "Circle Picks" },
+                                    title = rec.title,
+                                    url = rec.mediaUrl.ifBlank { "kestrel://circle/${rec.id}" },
+                                    type = mappedType,
+                                    posterUrl = rec.posterUrl.ifBlank { null },
+                                    year = rec.year,
+                                    rating = rec.rating
+                                )
+                            )
+                        }
+                        .padding(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.72f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF1F2430))
+                    ) {
+                        if (rec.posterUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = rememberKestrelImageRequest(
+                                    rec.posterUrl,
+                                    width = POSTER_REQUEST_WIDTH,
+                                    height = POSTER_REQUEST_HEIGHT
+                                ),
+                                contentDescription = rec.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ThumbUp,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "$netVotes",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        text = rec.title,
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (lead != null) {
+                        Spacer(Modifier.height(3.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = lead.authorHandle,
+                                color = Color.White.copy(alpha = 0.60f),
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (showUserBadges) {
+                                KizakuUserBadgesRow(
+                                    roleId = lead.authorRole,
+                                    equippedBadgeIds = lead.authorBadgeIds.take(1),
+                                    badgeSize = 14.dp,
+                                    spacing = 2.dp
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -927,13 +1173,35 @@ fun AnisuPosterCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val showcase = atelier.posterShowcase
+    val radiusDp = atelier.canvasDock.cardRoundnessDp.coerceIn(4, 28).dp
+    val effectiveRatio = if (showcase.landscapeCards) {
+        1.77f
+    } else {
+        showcase.aspectRatio.ratio.coerceIn(0.55f, 1.85f)
+    }
+    val cardShape = RoundedCornerShape(radiusDp)
     val interactionSource = remember { MutableInteractionSource() }
+    val imageUrl = if (showcase.landscapeCards) {
+        item.backdropUrl?.takeIf { it.isNotBlank() } ?: item.posterUrl
+    } else {
+        item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backdropUrl
+    }
     val imageRequest = rememberKestrelImageRequest(
-        url = item.posterUrl,
+        url = imageUrl,
         headers = item.posterHeaders,
         width = POSTER_REQUEST_WIDTH,
         height = POSTER_REQUEST_HEIGHT
     )
+    val ratingBadge = if (showcase.showRatingBadge) {
+        item.rating?.takeIf { it > 0.0 }?.let { "★ ${String.format(Locale.US, "%.1f", it)}" }
+    } else {
+        null
+    }
+    val isOverlayTitle = showcase.cardPreset == AtelierCardPreset.LUMEN_GLASS ||
+        showcase.cardPreset == AtelierCardPreset.EDGE_SLEEK
+
     Column(
         modifier = modifier
             .kestrelPressScale(interactionSource = interactionSource, pressedScale = 0.94f)
@@ -942,13 +1210,31 @@ fun AnisuPosterCard(
                 indication = null,
                 onClick = onClick
             )
+            .then(
+                if (showcase.cardPreset == AtelierCardPreset.KIZAKU_TALL) {
+                    Modifier
+                        .clip(cardShape)
+                        .background(Color(0xFF141822).copy(alpha = 0.82f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), cardShape)
+                        .padding(6.dp)
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.68f)
-                .clip(RoundedCornerShape(14.dp))
+                .aspectRatio(effectiveRatio)
+                .clip(cardShape)
                 .background(Color(0xFF181B22))
+                .then(
+                    if (showcase.cardPreset == AtelierCardPreset.LUMEN_GLASS) {
+                        Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), cardShape)
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             AsyncImage(
                 model = imageRequest,
@@ -956,10 +1242,17 @@ fun AnisuPosterCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            // Clean poster art: no "HD" badge; only display a subtle star rating when available
-            val ratingBadge = item.rating
-                ?.takeIf { it > 0.0 }
-                ?.let { "★ ${String.format(Locale.US, "%.1f", it)}" }
+            if (isOverlayTitle) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.86f))
+                            )
+                        )
+                )
+            }
             if (ratingBadge != null) {
                 Box(
                     modifier = Modifier
@@ -977,17 +1270,51 @@ fun AnisuPosterCard(
                     )
                 }
             }
+            if (showcase.showProviderBadge && item.providerName.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = item.providerName.take(10),
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (isOverlayTitle && showcase.titleMaxLines > 0) {
+                Text(
+                    text = item.title,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = showcase.titleMaxLines.coerceIn(1, 3),
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 15.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                )
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = item.title,
-            color = Color.White.copy(alpha = 0.92f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            lineHeight = 16.sp
-        )
+        if (!isOverlayTitle && showcase.titleMaxLines > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = item.title,
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = 13.sp,
+                fontWeight = if (showcase.cardPreset == AtelierCardPreset.GALLERY_CLASSIC) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = showcase.titleMaxLines.coerceIn(1, 3),
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 16.sp
+            )
+        }
     }
 }
 

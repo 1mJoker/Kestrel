@@ -3,7 +3,6 @@ package com.kestrel.core.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.kestrel.core.network.KestrelNetShieldRuntime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,385 +10,570 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-// ============================================================================
-// 1. CHROMA & BACKDROP ATELIER
-// ============================================================================
+// ==================== 1. CHROMA & SKY STUDIO ====================
 
 @Serializable
-enum class AtelierBrightness(val label: String) {
-    OBSIDIAN("Obsidian Dark"),
-    DAYLIGHT("Daylight")
+enum class AtelierThemePolarity(val displayLabel: String) {
+    DARK("Midnight"),
+    LIGHT("Daylight"),
+    SYSTEM("System Sync")
 }
 
 @Serializable
-enum class AtelierChromaOrigin(val label: String) {
-    NATIVE_KESTREL("Kestrel Native"),
-    WALLPAPER_DYNAMIC("Wallpaper Dynamic"),
-    CUSTOM_SWATCH("Custom Accent")
+enum class AtelierPaletteSource(val displayLabel: String) {
+    NATIVE("Kizaku Palette"),
+    WALLPAPER_DYNAMIC("Wallpaper Adaptive"),
+    CUSTOM_SEED("Custom Accent")
 }
 
 @Serializable
-enum class AtelierTonalHarmony(val label: String, val previewColors: List<Long>) {
-    TONAL_SPOT("Tonal Spot", listOf(0xFF8EE596, 0xFF28452D, 0xFF141A15)),
-    FIDELITY("Fidelity", listOf(0xFF68D984, 0xFF1F5E32, 0xFF0F1C14)),
-    MONOCHROME("Monochrome", listOf(0xFFF4F4F6, 0xFF71717A, 0xFF18181B)),
-    NEUTRAL("Neutral", listOf(0xFFCBD5E1, 0xFF475569, 0xFF1E293B)),
-    VIBRANT("Vibrant", listOf(0xFF34D399, 0xFF059669, 0xFF064E3B)),
-    EXPRESSIVE("Expressive", listOf(0xFFF97316, 0xFF38BDF8, 0xFF1F2937)),
-    CONTENT("Content", listOf(0xFF7DD3FC, 0xFF34D399, 0xFF17202A)),
-    RAINBOW("Rainbow", listOf(0xFFFBBF24, 0xFF34D399, 0xFF38BDF8)),
-    FRUIT_SALAD("Fruit Salad", listOf(0xFFFACC15, 0xFFFB923C, 0xFF4ADE80))
+enum class AtelierTonalHarmony(val displayLabel: String) {
+    BALANCED("Balanced Glass"),
+    VIBRANT("Vivid Prism"),
+    EXPRESSIVE("Expressive Mist"),
+    MONOCHROME("Monochrome Ink"),
+    FIDELITY("True Fidelity")
 }
 
 @Serializable
-enum class AtelierGrainLevel(val label: String, val alpha: Float) {
-    LOW("Low", 0.032f),
-    MEDIUM("Medium", 0.068f),
-    HIGH("High", 0.115f)
+enum class AtelierFilmGrainLevel(val displayLabel: String, val alpha: Float) {
+    LOW("Subtle", 0.045f),
+    MEDIUM("Balanced", 0.09f),
+    HIGH("Cinema", 0.15f)
 }
 
 @Serializable
-enum class AtelierCrestMotion(val label: String, val subtitle: String) {
-    STATIC("Static Crest", "Zero motion for minimal distraction"),
-    GLIDE("Kestrel Glide", "Gentle vertical lift on brand headers"),
-    BREATHE("Breathing Halo", "Soft rhythmic accent pulse"),
-    SHEEN("Glass Sheen", "Periodic specular highlight sweep")
+enum class AtelierLogoMotionStyle(val displayLabel: String, val description: String) {
+    NONE("Static Emblem", "No launch animation"),
+    ORBIT_PULSE("Orbit Pulse", "Breathing halo ring expansion"),
+    PRISM_SHIMMER("Prism Shimmer", "Diagonal light sweep across emblem"),
+    SKY_FLOAT("Sky Float", "Weightless vertical hover drift"),
+    KINETIC_RING("Kinetic Ring", "Rotating aura orbit stroke"),
+    AURORA_SWEEP("Aurora Sweep", "Dual-tone radial crest glow"),
+    GLASS_FLIP("Glass Flip", "Smooth 3D perspective turn"),
+    HALO_BLOOM("Halo Bloom", "Luminous radial burst pulse"),
+    HEARTBEAT_GLOW("Heartbeat Glow", "Double-beat rhythmic luminance"),
+    CUSTOM_MEDIA("Custom GIF / Image", "Use your own animated GIF, WebP or logo")
 }
 
 @Serializable
-data class AtelierChromaConfig(
-    val brightness: AtelierBrightness = AtelierBrightness.OBSIDIAN,
-    val chromaOrigin: AtelierChromaOrigin = AtelierChromaOrigin.NATIVE_KESTREL,
-    val customAccentHex: String = "#8EE596",
-    val tonalHarmony: AtelierTonalHarmony = AtelierTonalHarmony.CONTENT,
-    val bloomEnabled: Boolean = true,
-    val grainEnabled: Boolean = false,
-    val grainLevel: AtelierGrainLevel = AtelierGrainLevel.LOW,
+data class ChromaBackdropConfig(
+    val themePolarity: AtelierThemePolarity = AtelierThemePolarity.DARK,
+    val paletteSource: AtelierPaletteSource = AtelierPaletteSource.NATIVE,
+    val customSeedHex: String = "#5AB8FF",
     val oledBlack: Boolean = false,
-    val liquidGlassEnabled: Boolean = true,
-    /** Empty string = bundled R.drawable.kestrel_sky_backdrop (user's provided sky wallpaper) */
+    val tonalHarmony: AtelierTonalHarmony = AtelierTonalHarmony.BALANCED,
+    val ambientBloomIntensity: Float = 0.45f,
+    val filmGrainOverlay: Boolean = false,
+    val filmGrainLevel: AtelierFilmGrainLevel = AtelierFilmGrainLevel.MEDIUM,
+    val useBundledSkyBackdrop: Boolean = false,
     val customWallpaperUri: String = "",
-    val useBundledSkyWallpaper: Boolean = true,
-    val retainOriginalWallpaperColor: Boolean = true,
-    val crestMotion: AtelierCrestMotion = AtelierCrestMotion.GLIDE
+    val retainWallpaperOriginalColor: Boolean = false,
+    val logoMotionStyle: AtelierLogoMotionStyle = AtelierLogoMotionStyle.ORBIT_PULSE,
+    val customLogoUri: String = ""
 )
 
-// ============================================================================
-// 2. CANVAS, COMPONENT GALLERY & OPTIONAL NAVIGATION TABS
-// ============================================================================
+// ==================== 2. DOCK & INTERFACE FORGE ====================
 
 @Serializable
-enum class AtelierDockLayout(val label: String) {
-    MODERN("Modern"),
-    LEGACY("Legacy")
+enum class AtelierNavTabId(val displayLabel: String, val isOptionalExtra: Boolean = false) {
+    HOME("Home", false),
+    SEARCH("Search", false),
+    READER("Reader", false),
+    SCHEDULE("Schedule", false),
+    PROFILE("Profile", false),
+    EXTENSIONS("Extensions", true),
+    IPTV("IPTV", true),
+    MUSIC("Music", true)
 }
 
-@Serializable
-enum class AtelierResumeCardStyle(val label: String, val subtitle: String) {
-    CLASSIC("Classic", "Clean dark slate banner with crisp progress rail"),
-    FROSTED_GLASS("Frosted Glass", "Translucent glass overlay tinted by series art"),
-    COMPACT("Compact Strip", "Dense single-row quick resume strip")
-}
-
-@Serializable
-enum class AtelierCarouselStyle(val label: String, val subtitle: String) {
-    CLASSIC("Classic Spotlight", "Full-width hero artwork with synopsis"),
-    PORTRAIT("Portrait Deck", "Vertical poster card showcase carousel")
-}
-
-@Serializable
-enum class AtelierNavIndicatorStyle(val label: String, val subtitle: String) {
-    CLASSIC_DOCK("Classic Dock", "Evenly spaced icons with frosted capsule"),
-    DYNAMIC_PILL("Dynamic Pill", "Selected tab expands with label while others condense")
-}
-
-@Serializable
-enum class AtelierRowTileStyle(val label: String, val subtitle: String) {
-    CLASSIC("Classic", "Borderless divider list rows"),
-    EXPRESSIVE("M3 Expressive", "Sculpted rounded glass containers with shaped icon badges")
-}
-
-@Serializable
-enum class AtelierIconShape(val label: String, val description: String) {
-    DEFAULT("Default", "Circle for Expressive, Rounded Square for Classic"),
-    CIRCLE("Circle", "Circular emblem container"),
-    ROUNDED_SQUARE("Rounded Square", "Soft-cornered square container"),
-    SLANTED_SQUARE("Slanted Square", "Kinetic slanted square badge"),
-    ARCH("Arch", "Architectural domed container"),
-    SEMI_CIRCLE("Semi Circle", "Half-circle horizon badge"),
-    OVAL("Oval", "Horizontal oval emblem"),
-    TRIANGLE("Triangle", "Sharp delta polygon container"),
-    ARROW("Arrow", "Directional upward pointer badge"),
-    FAN("Fan", "Asymmetric curved fan emblem"),
-    DIAMOND("Diamond", "Faceted rhombus badge"),
-    CLAM_SHELL("Clam Shell", "Scalloped crest silhouette"),
-    PENTAGON("Pentagon", "Five-sided shield container"),
-    GEM("Gem", "Cut-crystal jewel container")
-}
-
-@Serializable
-enum class AtelierDockTabId(
-    val routeKey: String,
-    val label: String,
-    val isOptionalByDefault: Boolean = false,
-    val isLockedVisible: Boolean = false
-) {
-    HOME("home", "Home", isOptionalByDefault = false, isLockedVisible = true),
-    SEARCH("search", "Search", isOptionalByDefault = false),
-    READER("reader", "Reader", isOptionalByDefault = false),
-    SCHEDULE("schedule", "Schedule", isOptionalByDefault = false),
-    PROFILE("profile", "Profile", isOptionalByDefault = false, isLockedVisible = true),
-    EXTENSIONS("extensions", "Extensions", isOptionalByDefault = true),
-    IPTV("iptv", "IPTV", isOptionalByDefault = true),
-    MUSIC("music", "Music", isOptionalByDefault = true)
-}
-
-/**
- * Default navigation tabs on a fresh install:
- * Extensions, IPTV, and Music are STRICTLY HIDDEN by default and only appear
- * after the user explicitly enables them in Settings -> Canvas & Dock Workbench.
- */
-fun defaultAtelierVisibleTabs(): List<AtelierDockTabId> = listOf(
-    AtelierDockTabId.HOME,
-    AtelierDockTabId.SEARCH,
-    AtelierDockTabId.READER,
-    AtelierDockTabId.SCHEDULE,
-    AtelierDockTabId.PROFILE
+fun defaultAtelierVisibleTabs(): List<AtelierNavTabId> = listOf(
+    AtelierNavTabId.HOME,
+    AtelierNavTabId.SEARCH,
+    AtelierNavTabId.READER,
+    AtelierNavTabId.SCHEDULE,
+    AtelierNavTabId.PROFILE
 )
 
-fun defaultAtelierHiddenTabs(): List<AtelierDockTabId> = listOf(
-    AtelierDockTabId.EXTENSIONS,
-    AtelierDockTabId.IPTV,
-    AtelierDockTabId.MUSIC
+fun defaultAtelierHiddenTabs(): List<AtelierNavTabId> = listOf(
+    AtelierNavTabId.EXTENSIONS,
+    AtelierNavTabId.IPTV,
+    AtelierNavTabId.MUSIC
 )
 
 @Serializable
-data class AtelierCanvasDockConfig(
-    val dockLayout: AtelierDockLayout = AtelierDockLayout.LEGACY,
-    val visibleTabs: List<AtelierDockTabId> = defaultAtelierVisibleTabs(),
-    val hiddenTabs: List<AtelierDockTabId> = defaultAtelierHiddenTabs(),
+enum class AtelierNavBarPreset(val displayLabel: String) {
+    AURA_GLASS("Aura Glass"),
+    DYNAMIC_CAPSULE("Dynamic Capsule"),
+    EDGE_DOCK("Edge Dock")
+}
+
+@Serializable
+enum class AtelierHistoryCardPreset(val displayLabel: String) {
+    CLASSIC_STRIP("Classic Strip"),
+    PROGRESS_RING("Progress Ring"),
+    FROSTED_TILE("Frosted Tile")
+}
+
+@Serializable
+enum class AtelierCarouselPreset(val displayLabel: String) {
+    AIR_PARALLAX("Air Parallax"),
+    WIDE_THEATER("Wide Theater"),
+    STACKED_DECK("Stacked Deck")
+}
+
+@Serializable
+enum class AtelierSettingsTilePreset(val displayLabel: String) {
+    FROSTED_STACK("Frosted Stack"),
+    COMPACT_GRID("Compact Grid"),
+    MINIMAL_OUTLINE("Minimal Outline")
+}
+
+@Serializable
+enum class AtelierIconShape(val displayLabel: String) {
+    CIRCLE("Circle"),
+    SQUIRCLE("Squircle"),
+    SOFT_SQUARE("Soft Square"),
+    DIAMOND("Diamond"),
+    HEXAGON("Hexagon"),
+    OCTAGON("Octagon"),
+    LEAF("Leaf"),
+    DROPLET("Droplet"),
+    PILL_HORIZONTAL("Wide Pill"),
+    PILL_VERTICAL("Tall Pill"),
+    ARCH("Arch"),
+    CLOVER("Clover"),
+    SHIELD("Shield"),
+    BEVEL("Bevel")
+}
+
+@Serializable
+data class CanvasDockConfig(
+    val visibleTabs: List<AtelierNavTabId> = defaultAtelierVisibleTabs(),
+    val hiddenTabs: List<AtelierNavTabId> = defaultAtelierHiddenTabs(),
+    val navBarPreset: AtelierNavBarPreset = AtelierNavBarPreset.AURA_GLASS,
     val translucentNav: Boolean = true,
-    val bottomNavMarginDp: Float = 24f,
-    val useLegacyHeader: Boolean = false,
-    val showContinueWatchingBar: Boolean = true,
-    val enableCarouselAnimation: Boolean = true,
-    val immersiveMode: Boolean = false,
+    val navBottomMarginDp: Int = 14,
+    val classicHeaderBar: Boolean = false,
+    val showResumeShelf: Boolean = true,
+    val resumeCardPreset: AtelierHistoryCardPreset = AtelierHistoryCardPreset.CLASSIC_STRIP,
+    val carouselPreset: AtelierCarouselPreset = AtelierCarouselPreset.AIR_PARALLAX,
+    val carouselMotion: Boolean = true,
+    val settingsTilePreset: AtelierSettingsTilePreset = AtelierSettingsTilePreset.FROSTED_STACK,
+    val prefixIconShape: AtelierIconShape = AtelierIconShape.SQUIRCLE,
+    val immersiveFullscreen: Boolean = false,
+    val disableAnimations: Boolean = false,
     val glowMultiplier: Float = 1.0f,
     val radiusMultiplier: Float = 1.0f,
     val blurMultiplier: Float = 1.0f,
-    val cardRoundness: Float = 1.0f,
-    val cardAnimationDurationMs: Int = 200,
-    val resumeCardStyle: AtelierResumeCardStyle = AtelierResumeCardStyle.FROSTED_GLASS,
-    val carouselStyle: AtelierCarouselStyle = AtelierCarouselStyle.CLASSIC,
-    val navIndicatorStyle: AtelierNavIndicatorStyle = AtelierNavIndicatorStyle.DYNAMIC_PILL,
-    val rowTileStyle: AtelierRowTileStyle = AtelierRowTileStyle.EXPRESSIVE,
-    val tileIconShape: AtelierIconShape = AtelierIconShape.DEFAULT
+    val cardRoundnessDp: Int = 16,
+    val animationSpeedMultiplier: Float = 1.0f
 )
 
-// ============================================================================
-// 3. POSTER SHOWCASE TUNER
-// ============================================================================
+// ==================== 3. POSTER FRAME TUNER ====================
 
 @Serializable
-enum class AtelierPosterPreset(val label: String) {
-    DEFAULT("Default"),
-    EXOTIC("Exotic"),
-    MINIMAL_EXOTIC("Minimal Exotic"),
-    SAIKOU("Saikou"),
-    MODERN("Modern")
+enum class AtelierCardPreset(val displayLabel: String, val caption: String) {
+    GALLERY_CLASSIC("Gallery Classic", "Clean poster art with title below"),
+    LUMEN_GLASS("Lumen Glass", "Frosted lower glass band with title inside"),
+    EDGE_SLEEK("Edge Sleek", "Borderless cinema frame with corner score badge"),
+    KIZAKU_TALL("Kizaku Tall", "Tall editorial poster with accent rim"),
+    CURATOR_MINIMAL("Curator Minimal", "Pure artwork frame without badges")
 }
 
 @Serializable
-enum class AtelierPosterRatio(val label: String, val value: Float) {
-    RATIO_2_3("2:3", 2f / 3f),
-    RATIO_3_4("3:4", 3f / 4f),
-    RATIO_1_1("1:1", 1f),
-    RATIO_9_16("9:16", 9f / 16f)
+enum class AtelierPosterAspectRatio(val displayLabel: String, val ratio: Float) {
+    PORTRAIT_2_3("2:3", 2f / 3f),
+    CLASSIC_3_4("3:4", 3f / 4f),
+    SQUARE_1_1("1:1", 1f),
+    TALL_9_16("9:16", 9f / 16f)
 }
 
 @Serializable
-data class AtelierPosterShowcaseConfig(
-    val preset: AtelierPosterPreset = AtelierPosterPreset.MODERN,
-    val cardScalePercent: Int = 105,
+data class PosterShowcaseConfig(
+    val cardPreset: AtelierCardPreset = AtelierCardPreset.GALLERY_CLASSIC,
+    val cardScalePercent: Int = 100,
     val landscapeCards: Boolean = false,
-    val aspectRatio: AtelierPosterRatio = AtelierPosterRatio.RATIO_2_3,
-    val titleMaxLines: Int = 2
+    val aspectRatio: AtelierPosterAspectRatio = AtelierPosterAspectRatio.PORTRAIT_2_3,
+    val titleMaxLines: Int = 2,
+    val showRatingBadge: Boolean = true,
+    val showProviderBadge: Boolean = false
 )
 
-// ============================================================================
-// 4. TITLE STAGE & DETAIL PAGE EDIT STUDIO
-// ============================================================================
+// ==================== 4. DETAIL STAGE DESIGNER ====================
 
 @Serializable
-enum class AtelierDetailBlurStyle(val label: String) {
-    GAUSSIAN("Gaussian"),
-    FLUID_MESH("Fluid Mesh")
+enum class AtelierDetailBlurStyle(val displayLabel: String) {
+    GAUSSIAN("Soft Gaussian"),
+    PRISM_AURORA("Prism Aurora")
 }
 
 @Serializable
-enum class AtelierDetailBlurMechanism(val label: String) {
-    LIVE("Live Blur"),
-    BAKED("Baked Blur")
+enum class AtelierDetailBlurPipeline(val displayLabel: String) {
+    GPU_RENDER("GPU Render"),
+    COMPAT_BLEND("Compat Blend")
 }
 
 @Serializable
-enum class AtelierDetailBlurScope(val label: String) {
-    HEADER_ONLY("Header Only"),
-    FULL_SCREEN("Full Screen"),
-    GRADIENT("Gradient")
+enum class AtelierDetailBlurScope(val displayLabel: String) {
+    HEADER_ONLY("Header Band"),
+    FULL_SCREEN("Full Canvas"),
+    GRADIENT("Vignette Fade")
 }
 
 @Serializable
-enum class AtelierDetailBackdropSource(val label: String) {
-    COVER("Cover"),
-    POSTER("Poster")
+enum class AtelierDetailBackdropSource(val displayLabel: String) {
+    COVER("Banner Art"),
+    POSTER("Poster Art")
 }
 
 @Serializable
-enum class AtelierDetailBlurTint(val label: String) {
-    NATURAL("Natural"),
-    TINTED("Tinted")
+enum class AtelierDetailBlurTint(val displayLabel: String) {
+    NATURAL("Natural Glass"),
+    TINTED("Accent Glaze")
 }
 
 @Serializable
-enum class DetailStudioElementId(val label: String) {
-    SCORE_BADGE("Score Badge"),
+enum class DetailStudioElementId(val displayLabel: String) {
+    SCORE_BADGE("Rating Badge"),
+    TRAILER_BUTTON("Trailer Action"),
     TITLE_SYNOPSIS("Title & Synopsis"),
-    PLAY_BUTTON("Play Button"),
-    WATCHLIST_BUTTON("Watchlist"),
-    DOWNLOAD_BUTTON("Download"),
-    TRAILER_BUTTON("Trailer"),
-    SPECS_GRID("Specs Grid"),
-    UTILITY_BAR("Utility Actions"),
-    EPISODES_SECTION("Episodes Row")
+    PLAY_BUTTON("Primary Play CTA"),
+    WATCHLIST_BUTTON("Watchlist Action"),
+    DOWNLOAD_BUTTON("Download Action"),
+    SPECS_GRID("Metadata Strip"),
+    UTILITY_BAR("Quick Utility Bar"),
+    EPISODES_SECTION("Episode Strip")
 }
 
 @Serializable
 data class DetailStudioPlacement(
     val id: DetailStudioElementId,
-    /** Horizontal position as fraction of canvas width [0.0f .. 0.85f] */
     val xFraction: Float,
-    /** Vertical position as fraction of stage height [0.02f .. 0.90f] */
     val yFraction: Float,
-    /** Element width fraction [0.18f .. 0.96f] */
     val widthFraction: Float,
-    /** Visual scale multiplier [0.80f .. 1.25f] */
-    val scale: Float = 1.0f,
+    val scale: Float = 1f,
     val visible: Boolean = true
 )
 
-fun defaultDetailStudioPlacements(): Map<DetailStudioElementId, DetailStudioPlacement> = mapOf(
-    DetailStudioElementId.SCORE_BADGE to DetailStudioPlacement(
-        DetailStudioElementId.SCORE_BADGE, 0.04f, 0.06f, 0.30f
+fun defaultDetailStudioPlacements(): Map<String, DetailStudioPlacement> = linkedMapOf(
+    DetailStudioElementId.SCORE_BADGE.name to DetailStudioPlacement(DetailStudioElementId.SCORE_BADGE, 0.04f, 0.04f, 0.28f),
+    DetailStudioElementId.TRAILER_BUTTON.name to DetailStudioPlacement(DetailStudioElementId.TRAILER_BUTTON, 0.64f, 0.04f, 0.32f),
+    DetailStudioElementId.TITLE_SYNOPSIS.name to DetailStudioPlacement(DetailStudioElementId.TITLE_SYNOPSIS, 0.04f, 0.17f, 0.92f),
+    DetailStudioElementId.PLAY_BUTTON.name to DetailStudioPlacement(DetailStudioElementId.PLAY_BUTTON, 0.04f, 0.43f, 0.56f),
+    DetailStudioElementId.WATCHLIST_BUTTON.name to DetailStudioPlacement(DetailStudioElementId.WATCHLIST_BUTTON, 0.63f, 0.43f, 0.16f),
+    DetailStudioElementId.DOWNLOAD_BUTTON.name to DetailStudioPlacement(DetailStudioElementId.DOWNLOAD_BUTTON, 0.81f, 0.43f, 0.15f),
+    DetailStudioElementId.SPECS_GRID.name to DetailStudioPlacement(DetailStudioElementId.SPECS_GRID, 0.04f, 0.57f, 0.92f),
+    DetailStudioElementId.UTILITY_BAR.name to DetailStudioPlacement(DetailStudioElementId.UTILITY_BAR, 0.04f, 0.71f, 0.92f),
+    DetailStudioElementId.EPISODES_SECTION.name to DetailStudioPlacement(DetailStudioElementId.EPISODES_SECTION, 0.04f, 0.84f, 0.92f)
+)
+
+@Serializable
+data class TitleStageConfig(
+    val customStageActive: Boolean = false,
+    val blurStyle: AtelierDetailBlurStyle = AtelierDetailBlurStyle.GAUSSIAN,
+    val blurPipeline: AtelierDetailBlurPipeline = AtelierDetailBlurPipeline.GPU_RENDER,
+    val blurScope: AtelierDetailBlurScope = AtelierDetailBlurScope.GRADIENT,
+    val backdropSource: AtelierDetailBackdropSource = AtelierDetailBackdropSource.COVER,
+    val blurTint: AtelierDetailBlurTint = AtelierDetailBlurTint.NATURAL,
+    val usePosterColor: Boolean = false,
+    val oledDetails: Boolean = false,
+    val blurAmountPx: Int = 18,
+    val backdropBrightnessPercent: Int = 78,
+    val actionIconSizeDp: Int = 22,
+    val actionIconShape: AtelierIconShape = AtelierIconShape.CIRCLE,
+    val tabOrder: List<String> = listOf("EPISODES", "OVERVIEW", "COMMENTS"),
+    val placements: Map<String, DetailStudioPlacement> = defaultDetailStudioPlacements()
+)
+
+// ==================== 5. PLAYBACK HUD STUDIO ====================
+
+@Serializable
+enum class AtelierPlayerHudPreset(val displayLabel: String, val caption: String) {
+    KIZAKU_AIR("Kizaku Air", "Translucent floating glass capsules"),
+    THEATER_PRO("Theater Pro", "Wide cinema dock with prominent timeline"),
+    COMPACT_TOUCH("Compact Touch", "Condensed edge controls for one-hand reach"),
+    MINIMAL_LINE("Minimal Line", "Ultra-clean frameless playback HUD"),
+    CUSTOM_JSON("Custom JSON Theme", "Apply imported community JSON palette")
+}
+
+@Serializable
+enum class AtelierSwipeIndicatorStyle(val displayLabel: String) {
+    GLASS_PILL("Glass Pill"),
+    ARC_GAUGE("Arc Gauge"),
+    MINIMAL_BAR("Minimal Bar")
+}
+
+@Serializable
+enum class AtelierSeekTrackStyle(val displayLabel: String) {
+    GLOW_WAVE("Glow Wave"),
+    CAPSULE_BAR("Capsule Bar"),
+    SLIM_NEEDLE("Slim Needle"),
+    SEGMENTED_CHAPTER("Chapter Ticks")
+}
+
+@Serializable
+enum class AtelierHudZone(val displayLabel: String) {
+    TOP_BAR("Top Bar"),
+    BOTTOM_LEFT("Bottom Left"),
+    BOTTOM_RIGHT("Bottom Right"),
+    HIDDEN("Hidden")
+}
+
+@Serializable
+data class AtelierCustomPlayerTheme(
+    val id: String,
+    val name: String,
+    val accentHex: String = "#5AB8FF",
+    val surfaceHex: String = "#141821",
+    val rawJson: String = ""
+)
+
+fun defaultHudButtonZones(): Map<String, AtelierHudZone> = linkedMapOf(
+    "PORTRAIT" to AtelierHudZone.TOP_BAR,
+    "LOCK" to AtelierHudZone.TOP_BAR,
+    "EPISODES" to AtelierHudZone.BOTTOM_LEFT,
+    "AUDIO_CC" to AtelierHudZone.BOTTOM_LEFT,
+    "AI_DUB" to AtelierHudZone.BOTTOM_LEFT,
+    "SERVER" to AtelierHudZone.BOTTOM_LEFT,
+    "SPEED" to AtelierHudZone.BOTTOM_RIGHT,
+    "ASPECT" to AtelierHudZone.BOTTOM_RIGHT,
+    "PIP" to AtelierHudZone.BOTTOM_RIGHT
+)
+
+@Serializable
+data class CinemaDeckConfig(
+    val hudPreset: AtelierPlayerHudPreset = AtelierPlayerHudPreset.KIZAKU_AIR,
+    val customThemeName: String = "",
+    val customThemeJson: String = "",
+    val customAccentHex: String = "#5AB8FF",
+    val savedJsonThemes: List<AtelierCustomPlayerTheme> = emptyList(),
+    val swipeIndicatorStyle: AtelierSwipeIndicatorStyle = AtelierSwipeIndicatorStyle.GLASS_PILL,
+    val seekTrackStyle: AtelierSeekTrackStyle = AtelierSeekTrackStyle.CAPSULE_BAR,
+    val overrideThemeTrack: Boolean = false,
+    val animateHudOverlay: Boolean = true,
+    val brightnessZonePercent: Int = 35,
+    val centerTapZonePercent: Int = 30,
+    val volumeZonePercent: Int = 35,
+    val verticalEdgeSwipe: Boolean = true,
+    val holdBoostEnabled: Boolean = true,
+    val holdBoostSpeed: Float = 2.0f,
+    val horizontalSeekSwipe: Boolean = true,
+    val doubleTapJumpSeconds: Int = 10,
+    val burstJumpSeconds: Int = 85,
+    val timelineSeekPreview: Boolean = true,
+    val smartChapterSkip: Boolean = true,
+    val autoSkipOpening: Boolean = false,
+    val autoSkipEnding: Boolean = false,
+    val autoSkipRecap: Boolean = false,
+    val skipOncePerEpisode: Boolean = true,
+    val highlightFillerEpisodes: Boolean = true,
+    val completionThresholdPercent: Int = 85,
+    val hudButtonZones: Map<String, AtelierHudZone> = defaultHudButtonZones()
+)
+
+// ==================== 6. TRANSFER EXTRAS, CIRCLE & SNAPSHOT SYNC ====================
+
+@Serializable
+data class DownloadExtrasConfig(
+    val wifiOnly: Boolean = false,
+    val preferredQuality: String = "Auto",
+    val autoRetryInterrupted: Boolean = true
+)
+
+@Serializable
+data class GuildProfileConfig(
+    val equippedDecorationId: String? = "sky_crescent",
+    val equippedNameplateId: String? = "azure_horizon",
+    val equippedBannerId: String? = "sky_observatory",
+    val customBannerUrl: String = "",
+    val equippedEffectId: String? = "sky_glint",
+    val userRole: String = "curator",
+    val equippedBadgeIds: List<String> = listOf("pioneer", "archivist"),
+    val showAvatarFrames: Boolean = true,
+    val showNameplates: Boolean = true,
+    val showProfileEffects: Boolean = true,
+    val showCustomBanners: Boolean = true,
+    val showUserBadges: Boolean = true,
+    val showTrackerBadges: Boolean = true,
+    val linkedAnilistHandle: String = "",
+    val linkedMalHandle: String = "",
+    val linkedSimklHandle: String = "",
+    val linkedTraktHandle: String = "",
+    val points: Int = 2450,
+    val followedMemberIds: Set<String> = emptySet()
+)
+
+@Serializable
+enum class CircleMediaCategory(val displayLabel: String) {
+    ANIME("Anime"),
+    MANGA("Manga"),
+    SHOWS("Shows"),
+    MOVIES("Movies")
+}
+
+@Serializable
+data class CircleCuratorNote(
+    val authorHandle: String,
+    val authorRole: String = "curator",
+    val authorBadgeIds: List<String> = listOf("curator"),
+    val linkedAnilist: String = "",
+    val linkedMal: String = "",
+    val linkedSimkl: String = "",
+    val reason: String,
+    val isMine: Boolean = false
+)
+
+@Serializable
+data class CircleRecommendationRecord(
+    val id: String,
+    val title: String,
+    val category: CircleMediaCategory = CircleMediaCategory.ANIME,
+    val posterUrl: String = "",
+    val mediaUrl: String = "",
+    val providerId: String = "",
+    val providerName: String = "Circle Curated",
+    val rating: Double = 8.8,
+    val year: Int = 2024,
+    val isMature: Boolean = false,
+    val baseVotes: Int = 18,
+    val curatorNotes: List<CircleCuratorNote> = emptyList(),
+    val createdByMe: Boolean = false
+)
+
+fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = listOf(
+    CircleRecommendationRecord(
+        id = "pick_frieren",
+        title = "Frieren: Beyond Journey's End",
+        category = CircleMediaCategory.ANIME,
+        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-gHSraOSa0nBS.jpg",
+        rating = 9.2,
+        year = 2023,
+        isMature = false,
+        baseVotes = 142,
+        curatorNotes = listOf(
+            CircleCuratorNote(
+                authorHandle = "SoraKestrel",
+                authorRole = "lead_steward",
+                authorBadgeIds = listOf("top_rank", "archivist"),
+                linkedAnilist = "SoraKestrel",
+                linkedMal = "SoraK",
+                reason = "Quietly devastating fantasy with cinematic pacing, breathtaking Evan Call orchestration, and unforgettable character reflection."
+            ),
+            CircleCuratorNote(
+                authorHandle = "YukiAether",
+                authorRole = "curator",
+                authorBadgeIds = listOf("linguist", "pioneer"),
+                linkedAnilist = "YukiAether",
+                reason = "Every single episode feels like a standalone short film while quietly weaving a deeply moving overarching journey."
+            )
+        )
     ),
-    DetailStudioElementId.TRAILER_BUTTON to DetailStudioPlacement(
-        DetailStudioElementId.TRAILER_BUTTON, 0.68f, 0.06f, 0.28f
+    CircleRecommendationRecord(
+        id = "pick_apothecary",
+        title = "The Apothecary Diaries",
+        category = CircleMediaCategory.ANIME,
+        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx161645-7I6STpltUnEY.jpg",
+        rating = 8.9,
+        year = 2023,
+        isMature = false,
+        baseVotes = 118,
+        curatorNotes = listOf(
+            CircleCuratorNote(
+                authorHandle = "RenjiHorizon",
+                authorRole = "warden",
+                authorBadgeIds = listOf("curator", "pioneer"),
+                linkedMal = "RenjiH",
+                linkedSimkl = "renji",
+                reason = "Razor-sharp imperial court mysteries carried by Maomao's brilliant deadpan wit and lush historical art direction."
+            )
+        )
     ),
-    DetailStudioElementId.TITLE_SYNOPSIS to DetailStudioPlacement(
-        DetailStudioElementId.TITLE_SYNOPSIS, 0.04f, 0.22f, 0.92f
+    CircleRecommendationRecord(
+        id = "pick_vagabond",
+        title = "Vagabond",
+        category = CircleMediaCategory.MANGA,
+        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30656-dNNIEyEbj0SM.jpg",
+        rating = 9.5,
+        year = 1998,
+        isMature = true,
+        baseVotes = 164,
+        curatorNotes = listOf(
+            CircleCuratorNote(
+                authorHandle = "MikaelDrift",
+                authorRole = "architect",
+                authorBadgeIds = listOf("archivist", "top_rank"),
+                linkedAnilist = "MikaelDrift",
+                reason = "Inoue's sumi-e brushwork turns every duel into fine art — essential reading for anyone who loves meditative character growth."
+            )
+        )
     ),
-    DetailStudioElementId.PLAY_BUTTON to DetailStudioPlacement(
-        DetailStudioElementId.PLAY_BUTTON, 0.04f, 0.45f, 0.44f
+    CircleRecommendationRecord(
+        id = "pick_severance",
+        title = "Severance",
+        category = CircleMediaCategory.SHOWS,
+        posterUrl = "https://image.tmdb.org/t/p/w500/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg",
+        rating = 8.7,
+        year = 2022,
+        isMature = false,
+        baseVotes = 97,
+        curatorNotes = listOf(
+            CircleCuratorNote(
+                authorHandle = "RenjiHorizon",
+                authorRole = "warden",
+                authorBadgeIds = listOf("curator"),
+                linkedSimkl = "renji",
+                reason = "Immaculate retro-minimalist sci-fi thriller with tension that ramps relentlessly into one of television's best finales."
+            )
+        )
     ),
-    DetailStudioElementId.WATCHLIST_BUTTON to DetailStudioPlacement(
-        DetailStudioElementId.WATCHLIST_BUTTON, 0.50f, 0.45f, 0.22f
-    ),
-    DetailStudioElementId.DOWNLOAD_BUTTON to DetailStudioPlacement(
-        DetailStudioElementId.DOWNLOAD_BUTTON, 0.74f, 0.45f, 0.22f
-    ),
-    DetailStudioElementId.SPECS_GRID to DetailStudioPlacement(
-        DetailStudioElementId.SPECS_GRID, 0.04f, 0.59f, 0.92f
-    ),
-    DetailStudioElementId.UTILITY_BAR to DetailStudioPlacement(
-        DetailStudioElementId.UTILITY_BAR, 0.04f, 0.75f, 0.92f
-    ),
-    DetailStudioElementId.EPISODES_SECTION to DetailStudioPlacement(
-        DetailStudioElementId.EPISODES_SECTION, 0.04f, 0.86f, 0.92f
+    CircleRecommendationRecord(
+        id = "pick_lookback",
+        title = "Look Back",
+        category = CircleMediaCategory.MOVIES,
+        posterUrl = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx174788-a7g7D221r4F4.jpg",
+        rating = 8.9,
+        year = 2024,
+        isMature = false,
+        baseVotes = 109,
+        curatorNotes = listOf(
+            CircleCuratorNote(
+                authorHandle = "YukiAether",
+                authorRole = "curator",
+                authorBadgeIds = listOf("linguist", "pioneer"),
+                linkedAnilist = "YukiAether",
+                reason = "58 minutes of pure hand-drawn animation passion — an emotional love letter to artists and creative friendship."
+            )
+        )
     )
 )
 
 @Serializable
-data class AtelierTitleStageConfig(
-    val blurStyle: AtelierDetailBlurStyle = AtelierDetailBlurStyle.GAUSSIAN,
-    val blurMechanism: AtelierDetailBlurMechanism = AtelierDetailBlurMechanism.BAKED,
-    val blurScope: AtelierDetailBlurScope = AtelierDetailBlurScope.GRADIENT,
-    val backdropSource: AtelierDetailBackdropSource = AtelierDetailBackdropSource.POSTER,
-    val blurTint: AtelierDetailBlurTint = AtelierDetailBlurTint.TINTED,
-    val usePosterColor: Boolean = true,
-    val oledDetails: Boolean = false,
-    val customStudioEnabled: Boolean = true,
-    val snapToGrid: Boolean = true,
-    val placements: Map<DetailStudioElementId, DetailStudioPlacement> = defaultDetailStudioPlacements()
+data class CircleCommunityConfig(
+    val showCirclePicks: Boolean = true,
+    val hideNsfwPicks: Boolean = true,
+    val filterByLibraryStatus: Boolean = true,
+    val hideCompleted: Boolean = true,
+    val hideWatching: Boolean = true,
+    val hideDropped: Boolean = true,
+    val hidePlanning: Boolean = false,
+    val hidePaused: Boolean = false,
+    val hideRewatching: Boolean = false,
+    val gridLayout: Boolean = true,
+    val notifyOnReply: Boolean = true,
+    val notifyOnMention: Boolean = true,
+    val notifyOnAnnouncement: Boolean = true,
+    val notifyOnNewDiscussion: Boolean = false,
+    val notifyOnVote: Boolean = true,
+    val notifyOnRemovedPost: Boolean = true,
+    val notifyOnStewardAction: Boolean = true,
+    val recommendations: List<CircleRecommendationRecord> = defaultCircleRecommendations(),
+    val userVotes: Map<String, Int> = emptyMap(),
+    val commentVotes: Map<String, Int> = emptyMap()
 )
 
-// ============================================================================
-// 5. CINEMA DECK & TOUCH ZONES
-// ============================================================================
-
 @Serializable
-enum class AtelierPlayerHudPreset(val label: String, val subtitle: String) {
-    KESTREL_NATIVE("Kestrel Native", "Clean matte transport with centered skip buttons"),
-    IOS_26("iOS 26 Glass", "Translucent floating glass pills and rounded scrubber"),
-    IOS_LEGACY("iOS Legacy", "Classic frost HUD with dual skip badges and dock"),
-    NETFLIX_DESKTOP("Netflix (Desktop)", "Wide scarlet scrubber and desktop utility controls"),
-    NETFLIX_MOBILE("Netflix (Mobile)", "Thumb-focused transport and bottom speed/lock bar")
-}
-
-@Serializable
-data class AtelierCinemaDeckConfig(
-    val hudPreset: AtelierPlayerHudPreset = AtelierPlayerHudPreset.IOS_LEGACY,
-    val brightnessAreaPercent: Int = 35,
-    val overlayTapAreaPercent: Int = 30,
-    val volumeAreaPercent: Int = 35,
-    val gestureBrightnessVolume: Boolean = true,
-    val holdToSpeedUp: Boolean = true,
-    val holdSpeedMultiplier: Float = 2.0f,
-    val swipeToSeek: Boolean = true,
-    val seekPreviewEnabled: Boolean = true,
-    val megaSkipSeconds: Int = 85,
-    val enableChapterSkipPrompts: Boolean = true,
-    val autoSkipOpening: Boolean = false,
-    val autoSkipEnding: Boolean = false,
-    val autoSkipRecap: Boolean = false,
-    val autoSkipOnceOnly: Boolean = true,
-    val autoSkipFiller: Boolean = false,
-    val markAsWatchedPercent: Int = 90,
-    val customJsonThemeName: String = "",
-    val customJsonAccentHex: String = ""
-)
-
-// ============================================================================
-// 6. TRANSFER VAULT EXTENSIONS (MERGED WITH KestrelSystemDeckStore.transferVault)
-// ============================================================================
-
-@Serializable
-data class AtelierDownloadExtrasConfig(
-    val wifiOnly: Boolean = false,
-    val preferredQuality: String = "1080p",
-    val autoRetryInterrupted: Boolean = true
-)
-
-// ============================================================================
-// 7. GUILD HALL & PROFILE ATELIER
-// ============================================================================
-
-@Serializable
-data class AtelierGuildProfileConfig(
-    val points: Int = 8420,
-    val equippedDecorationId: String? = "leafy_halo",
-    val equippedNameplateId: String? = "emerald_drift",
-    val equippedBannerId: String? = "sky_observatory",
-    val customBannerUrl: String = "",
-    val equippedEffectId: String? = "autumn_drift",
-    val followedMemberIds: List<String> = listOf("m1")
-)
-
-// ============================================================================
-// 8. SNAPSHOT ARCHIVE & GITHUB GIST SYNC
-// ============================================================================
-
-@Serializable
-data class AtelierArchiveSyncConfig(
+data class ArchiveSyncConfig(
     val includeLibrary: Boolean = true,
     val includeSettings: Boolean = true,
     val includeExtensions: Boolean = true,
@@ -397,38 +581,38 @@ data class AtelierArchiveSyncConfig(
     val includeDetailStudio: Boolean = true,
     val lastBackupTimestampLabel: String = "",
     val lastBackupFileName: String = "",
-    val githubGistId: String = "",
     val githubUserLogin: String = "",
+    val githubGistId: String = "",
     val lastGistSyncLabel: String = ""
 )
 
-// ============================================================================
-// ROOT PERSISTENT STORE
-// ============================================================================
-
 @Serializable
 data class KestrelAtelierConfig(
-    val chroma: AtelierChromaConfig = AtelierChromaConfig(),
-    val canvasDock: AtelierCanvasDockConfig = AtelierCanvasDockConfig(),
-    val posterShowcase: AtelierPosterShowcaseConfig = AtelierPosterShowcaseConfig(),
-    val titleStage: AtelierTitleStageConfig = AtelierTitleStageConfig(),
-    val cinemaDeck: AtelierCinemaDeckConfig = AtelierCinemaDeckConfig(),
-    val downloadExtras: AtelierDownloadExtrasConfig = AtelierDownloadExtrasConfig(),
-    val guildProfile: AtelierGuildProfileConfig = AtelierGuildProfileConfig(),
-    val archiveSync: AtelierArchiveSyncConfig = AtelierArchiveSyncConfig()
+    val chroma: ChromaBackdropConfig = ChromaBackdropConfig(),
+    val canvasDock: CanvasDockConfig = CanvasDockConfig(),
+    val posterShowcase: PosterShowcaseConfig = PosterShowcaseConfig(),
+    val titleStage: TitleStageConfig = TitleStageConfig(),
+    val cinemaDeck: CinemaDeckConfig = CinemaDeckConfig(),
+    val downloadExtras: DownloadExtrasConfig = DownloadExtrasConfig(),
+    val guildProfile: GuildProfileConfig = GuildProfileConfig(),
+    val circleCommunity: CircleCommunityConfig = CircleCommunityConfig(),
+    val archiveSync: ArchiveSyncConfig = ArchiveSyncConfig()
 )
 
+/**
+ * Unified persistent store backing Kizaku Craft & Engine settings with instant StateFlow updates
+ * across Home, Details, Profile, Player, Downloads, Network, Circle Badges, and Navigation Dock.
+ */
 object KestrelAtelierStore {
-    private const val PREFS_NAME = "kestrel_atelier_settings_v1"
-    private const val KEY_CONFIG_JSON = "atelier_config_json"
-    private const val KEY_GIST_TOKEN = "atelier_gist_pat_private"
+    private const val PREFS_NAME = "kestrel_atelier_craft_prefs"
+    private const val KEY_CONFIG_JSON = "atelier_config_json_v2"
+    private const val KEY_GIST_TOKEN = "atelier_gist_pat_secret"
 
-    val json = Json {
+    val json: Json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        prettyPrint = false
         isLenient = true
-        coerceInputValues = true
-        prettyPrint = true
     }
 
     @Volatile
@@ -441,7 +625,6 @@ object KestrelAtelierStore {
         get() = _state.value
 
     fun initialize(context: Context) {
-        KestrelSystemDeckStore.initialize(context)
         if (prefs != null) return
         synchronized(this) {
             if (prefs != null) return
@@ -449,121 +632,238 @@ object KestrelAtelierStore {
             prefs = sp
             val raw = sp.getString(KEY_CONFIG_JSON, null)
             if (!raw.isNullOrBlank()) {
-                val restored = runCatching { json.decodeFromString<KestrelAtelierConfig>(raw) }.getOrNull()
-                if (restored != null) {
-                    _state.value = sanitizeTabs(restored)
-                }
+                runCatching { json.decodeFromString<KestrelAtelierConfig>(raw) }
+                    .getOrNull()
+                    ?.let { loaded ->
+                        _state.value = sanitizeConfig(loaded)
+                    }
             }
-            KestrelNetShieldRuntime.syncFromStore()
         }
     }
 
-    private fun sanitizeTabs(config: KestrelAtelierConfig): KestrelAtelierConfig {
-        val all = AtelierDockTabId.entries.toSet()
-        val vis = config.canvasDock.visibleTabs.distinct().filter { it in all }.toMutableList()
-        if (AtelierDockTabId.HOME !in vis) vis.add(0, AtelierDockTabId.HOME)
-        if (AtelierDockTabId.PROFILE !in vis) vis.add(AtelierDockTabId.PROFILE)
-        val hid = (all - vis.toSet()).toList()
-        return config.copy(
-            canvasDock = config.canvasDock.copy(
-                visibleTabs = vis,
-                hiddenTabs = hid
-            )
+    private fun sanitizeConfig(cfg: KestrelAtelierConfig): KestrelAtelierConfig {
+        val allTabs = AtelierNavTabId.entries.toSet()
+        val vis = cfg.canvasDock.visibleTabs.distinct().filter { it in allTabs }.ifEmpty { defaultAtelierVisibleTabs() }
+        val hid = (cfg.canvasDock.hiddenTabs.distinct().filter { it in allTabs && it !in vis } +
+            allTabs.filter { it !in vis && it !in cfg.canvasDock.hiddenTabs })
+        val mergedPlacements = defaultDetailStudioPlacements().toMutableMap().apply {
+            putAll(cfg.titleStage.placements)
+        }
+        val mergedZones = defaultHudButtonZones().toMutableMap().apply {
+            putAll(cfg.cinemaDeck.hudButtonZones)
+        }
+        val validTabs = cfg.titleStage.tabOrder
+            .filter { it in setOf("EPISODES", "OVERVIEW", "COMMENTS") }
+            .distinct()
+            .let { existing ->
+                val missing = listOf("EPISODES", "OVERVIEW", "COMMENTS").filterNot { it in existing }
+                existing + missing
+            }
+        val cleanBadges = cfg.guildProfile.equippedBadgeIds.distinct().take(3)
+        val picks = cfg.circleCommunity.recommendations.ifEmpty { defaultCircleRecommendations() }
+        return cfg.copy(
+            canvasDock = cfg.canvasDock.copy(visibleTabs = vis, hiddenTabs = hid),
+            titleStage = cfg.titleStage.copy(placements = mergedPlacements, tabOrder = validTabs),
+            cinemaDeck = cfg.cinemaDeck.copy(hudButtonZones = mergedZones),
+            guildProfile = cfg.guildProfile.copy(equippedBadgeIds = cleanBadges),
+            circleCommunity = cfg.circleCommunity.copy(recommendations = picks)
         )
     }
 
     fun update(transform: (KestrelAtelierConfig) -> KestrelAtelierConfig) {
-        val next = sanitizeTabs(transform(_state.value))
+        val next = sanitizeConfig(transform(_state.value))
         _state.value = next
         persist(next)
     }
 
-    fun updateChroma(transform: (AtelierChromaConfig) -> AtelierChromaConfig) {
+    fun updateChroma(transform: (ChromaBackdropConfig) -> ChromaBackdropConfig) =
         update { it.copy(chroma = transform(it.chroma)) }
-    }
 
-    fun updateCanvasDock(transform: (AtelierCanvasDockConfig) -> AtelierCanvasDockConfig) {
+    fun updateCanvasDock(transform: (CanvasDockConfig) -> CanvasDockConfig) =
         update { it.copy(canvasDock = transform(it.canvasDock)) }
-    }
 
-    fun updatePosterShowcase(transform: (AtelierPosterShowcaseConfig) -> AtelierPosterShowcaseConfig) {
+    fun updatePosterShowcase(transform: (PosterShowcaseConfig) -> PosterShowcaseConfig) =
         update { it.copy(posterShowcase = transform(it.posterShowcase)) }
-    }
 
-    fun updateTitleStage(transform: (AtelierTitleStageConfig) -> AtelierTitleStageConfig) {
+    fun updateTitleStage(transform: (TitleStageConfig) -> TitleStageConfig) =
         update { it.copy(titleStage = transform(it.titleStage)) }
-    }
 
-    fun updateCinemaDeck(transform: (AtelierCinemaDeckConfig) -> AtelierCinemaDeckConfig) {
+    fun updateCinemaDeck(transform: (CinemaDeckConfig) -> CinemaDeckConfig) =
         update { it.copy(cinemaDeck = transform(it.cinemaDeck)) }
-    }
 
-    fun updateDownloadExtras(transform: (AtelierDownloadExtrasConfig) -> AtelierDownloadExtrasConfig) {
+    fun updateDownloadExtras(transform: (DownloadExtrasConfig) -> DownloadExtrasConfig) =
         update { it.copy(downloadExtras = transform(it.downloadExtras)) }
-    }
 
-    fun updateGuildProfile(transform: (AtelierGuildProfileConfig) -> AtelierGuildProfileConfig) {
+    fun updateGuildProfile(transform: (GuildProfileConfig) -> GuildProfileConfig) =
         update { it.copy(guildProfile = transform(it.guildProfile)) }
-    }
 
-    fun updateArchiveSync(transform: (AtelierArchiveSyncConfig) -> AtelierArchiveSyncConfig) {
-        update { it.copy(archiveSync = transform(it.archiveSync)) }
-    }
+    fun updateCircleCommunity(transform: (CircleCommunityConfig) -> CircleCommunityConfig) =
+        update { it.copy(circleCommunity = transform(it.circleCommunity)) }
 
-    fun setTabEnabled(tabId: AtelierDockTabId, enabled: Boolean) {
-        if (!enabled && tabId.isLockedVisible) return
-        updateCanvasDock { dock ->
-            val vis = dock.visibleTabs.filterNot { it == tabId }.toMutableList()
-            val hid = dock.hiddenTabs.filterNot { it == tabId }.toMutableList()
-            if (enabled) vis.add(tabId) else hid.add(tabId)
-            dock.copy(visibleTabs = vis, hiddenTabs = hid)
-        }
-    }
-
-    fun moveVisibleTab(fromIndex: Int, toIndex: Int) {
-        updateCanvasDock { dock ->
-            if (fromIndex !in dock.visibleTabs.indices || toIndex !in dock.visibleTabs.indices) {
-                return@updateCanvasDock dock
+    fun toggleEquippedBadge(badgeId: String) {
+        updateGuildProfile { profile ->
+            val currentList = profile.equippedBadgeIds
+            val next = if (badgeId in currentList) {
+                currentList - badgeId
+            } else if (currentList.size < 3) {
+                currentList + badgeId
+            } else {
+                currentList.drop(1) + badgeId
             }
-            val mutable = dock.visibleTabs.toMutableList()
-            val item = mutable.removeAt(fromIndex)
-            mutable.add(toIndex, item)
-            dock.copy(visibleTabs = mutable)
+            profile.copy(equippedBadgeIds = next)
         }
     }
 
-    fun resetDetailStudioPlacements() {
-        updateTitleStage { it.copy(placements = defaultDetailStudioPlacements()) }
+    fun castCircleVote(pickId: String, direction: Int) {
+        val clamped = when {
+            direction > 0 -> 1
+            direction < 0 -> -1
+            else -> 0
+        }
+        updateCircleCommunity { community ->
+            val currentVote = community.userVotes[pickId] ?: 0
+            val nextMap = community.userVotes.toMutableMap()
+            if (currentVote == clamped || clamped == 0) {
+                nextMap.remove(pickId)
+            } else {
+                nextMap[pickId] = clamped
+            }
+            community.copy(userVotes = nextMap)
+        }
+    }
+
+    fun castCommentVote(commentId: String, direction: Int) {
+        val clamped = when {
+            direction > 0 -> 1
+            direction < 0 -> -1
+            else -> 0
+        }
+        updateCircleCommunity { community ->
+            val currentVote = community.commentVotes[commentId] ?: 0
+            val nextMap = community.commentVotes.toMutableMap()
+            if (currentVote == clamped || clamped == 0) {
+                nextMap.remove(commentId)
+            } else {
+                nextMap[commentId] = clamped
+            }
+            community.copy(commentVotes = nextMap)
+        }
+    }
+
+    fun submitCircleRecommendation(
+        title: String,
+        category: CircleMediaCategory,
+        reason: String,
+        authorHandle: String,
+        posterUrl: String = "",
+        mediaUrl: String = "",
+        providerId: String = "",
+        providerName: String = "Circle Curated",
+        rating: Double = 8.5,
+        year: Int = 2025,
+        isMature: Boolean = false
+    ) {
+        val cleanTitle = title.trim()
+        val cleanReason = reason.trim()
+        if (cleanTitle.isBlank() || cleanReason.isBlank()) return
+        val guild = _state.value.guildProfile
+        val myNote = CircleCuratorNote(
+            authorHandle = authorHandle.ifBlank { "Kestrel Pilot" },
+            authorRole = guild.userRole,
+            authorBadgeIds = guild.equippedBadgeIds,
+            linkedAnilist = guild.linkedAnilistHandle,
+            linkedMal = guild.linkedMalHandle,
+            reason = cleanReason,
+            isMine = true
+        )
+        update { cfg ->
+            val existingIdx = cfg.circleCommunity.recommendations.indexOfFirst {
+                it.title.equals(cleanTitle, ignoreCase = true) && it.category == category
+            }
+            val nextPicks = cfg.circleCommunity.recommendations.toMutableList()
+            if (existingIdx >= 0) {
+                val existing = nextPicks[existingIdx]
+                val filteredNotes = existing.curatorNotes.filterNot { it.isMine }
+                nextPicks[existingIdx] = existing.copy(
+                    posterUrl = posterUrl.ifBlank { existing.posterUrl },
+                    mediaUrl = mediaUrl.ifBlank { existing.mediaUrl },
+                    providerId = providerId.ifBlank { existing.providerId },
+                    providerName = providerName.ifBlank { existing.providerName },
+                    isMature = isMature,
+                    curatorNotes = listOf(myNote) + filteredNotes
+                )
+            } else {
+                val newId = "pick_user_${System.currentTimeMillis()}"
+                nextPicks.add(
+                    0,
+                    CircleRecommendationRecord(
+                        id = newId,
+                        title = cleanTitle,
+                        category = category,
+                        posterUrl = posterUrl,
+                        mediaUrl = mediaUrl,
+                        providerId = providerId,
+                        providerName = providerName.ifBlank { "Circle Curated" },
+                        rating = rating,
+                        year = year,
+                        isMature = isMature,
+                        baseVotes = 1,
+                        curatorNotes = listOf(myNote),
+                        createdByMe = true
+                    )
+                )
+            }
+            cfg.copy(
+                guildProfile = cfg.guildProfile.copy(points = cfg.guildProfile.points + 25),
+                circleCommunity = cfg.circleCommunity.copy(recommendations = nextPicks)
+            )
+        }
+    }
+
+    fun deleteCircleRecommendation(pickId: String) {
+        updateCircleCommunity { community ->
+            val updated = community.recommendations.mapNotNull { rec ->
+                if (rec.id != pickId) {
+                    rec
+                } else if (rec.createdByMe) {
+                    null
+                } else {
+                    val remaining = rec.curatorNotes.filterNot { it.isMine }
+                    if (remaining.isEmpty()) null else rec.copy(curatorNotes = remaining)
+                }
+            }
+            community.copy(
+                recommendations = updated.ifEmpty { defaultCircleRecommendations() },
+                userVotes = community.userVotes - pickId
+            )
+        }
+    }
+
+    fun updateArchiveSync(transform: (ArchiveSyncConfig) -> ArchiveSyncConfig) =
+        update { it.copy(archiveSync = transform(it.archiveSync)) }
+
+    fun exportConfigJson(): String = json.encodeToString(_state.value)
+
+    fun importConfigJson(raw: String): Result<Unit> = runCatching {
+        val decoded = json.decodeFromString<KestrelAtelierConfig>(raw)
+        val clean = sanitizeConfig(decoded)
+        _state.value = clean
+        persist(clean)
     }
 
     fun saveGithubGistToken(token: String) {
         prefs?.edit()?.putString(KEY_GIST_TOKEN, token.trim())?.apply()
     }
 
-    fun readGithubGistToken(): String {
-        return prefs?.getString(KEY_GIST_TOKEN, "").orEmpty()
-    }
+    fun readGithubGistToken(): String = prefs?.getString(KEY_GIST_TOKEN, "").orEmpty()
 
     fun clearGithubGistToken() {
         prefs?.edit()?.remove(KEY_GIST_TOKEN)?.apply()
-        updateArchiveSync {
-            it.copy(githubUserLogin = "", githubGistId = "", lastGistSyncLabel = "")
-        }
+        updateArchiveSync { it.copy(githubUserLogin = "", githubGistId = "", lastGistSyncLabel = "") }
     }
 
-    fun exportConfigJson(): String = json.encodeToString(_state.value)
-
-    fun importConfigJson(rawJson: String): Result<Unit> = runCatching {
-        val parsed = json.decodeFromString<KestrelAtelierConfig>(rawJson)
-        val clean = sanitizeTabs(parsed)
-        _state.value = clean
-        persist(clean)
-    }
-
-    private fun persist(config: KestrelAtelierConfig) {
-        val sp = prefs ?: return
-        runCatching {
-            sp.edit().putString(KEY_CONFIG_JSON, json.encodeToString(config)).apply()
-        }
+    private fun persist(cfg: KestrelAtelierConfig) {
+        val encoded = runCatching { json.encodeToString(cfg) }.getOrNull() ?: return
+        prefs?.edit()?.putString(KEY_CONFIG_JSON, encoded)?.apply()
     }
 }

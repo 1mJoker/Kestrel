@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,30 +25,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.SettingsBackupRestore
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,27 +61,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.computeOnAccent
 import com.kestrel.core.designsystem.rememberAtelierAccentColor
-import com.kestrel.core.network.KestrelNetShieldRuntime
-import com.kestrel.core.preferences.KestrelAtelierConfig
 import com.kestrel.core.preferences.KestrelAtelierStore
-import com.kestrel.core.preferences.KestrelSystemDeckConfig
-import com.kestrel.core.preferences.KestrelSystemDeckStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -99,22 +94,6 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
-@Serializable
-data class KestrelSnapshotArchiveBundle(
-    val format: String = "kestrel_snapshot_v1",
-    val createdAtIso: String,
-    val animeCount: Int = 0,
-    val mangaCount: Int = 0,
-    val novelCount: Int = 0,
-    val includeLibrary: Boolean = true,
-    val includeSettings: Boolean = true,
-    val includeExtensions: Boolean = true,
-    val includeHistory: Boolean = true,
-    val includeDetailStudio: Boolean = true,
-    val atelierConfig: KestrelAtelierConfig? = null,
-    val systemDeckConfig: KestrelSystemDeckConfig? = null
-)
-
 @Composable
 fun SnapshotArchiveAtelierPage(
     settings: AnisuUiRedesignSettings,
@@ -122,14 +101,20 @@ fun SnapshotArchiveAtelierPage(
     mangaCount: Int = 0,
     novelCount: Int = 0,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    vaultViewModel: VaultSnapshotViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val metrics by vaultViewModel.metrics.collectAsStateWithLifecycle()
     val archive = atelier.archiveSync
     val accent = rememberAtelierAccentColor(settings)
     val onAccent = computeOnAccent(accent)
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        vaultViewModel.refreshMetrics()
+    }
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showGistDialog by remember { mutableStateOf(false) }
@@ -137,72 +122,25 @@ fun SnapshotArchiveAtelierPage(
     var statusIsError by remember { mutableStateOf(false) }
     var busyCloud by remember { mutableStateOf(false) }
 
-    fun buildSnapshotJson(): String {
-        val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
-        val currentAtelier = KestrelAtelierStore.current
-        val exportedAtelier = if (archive.includeSettings) {
-            if (archive.includeDetailStudio) currentAtelier
-            else currentAtelier.copy(titleStage = currentAtelier.titleStage.copy(placements = emptyMap()))
-        } else {
-            null
-        }
-        val bundle = KestrelSnapshotArchiveBundle(
-            createdAtIso = nowIso,
-            animeCount = animeCount,
-            mangaCount = mangaCount,
-            novelCount = novelCount,
-            includeLibrary = archive.includeLibrary,
-            includeSettings = archive.includeSettings,
-            includeExtensions = archive.includeExtensions,
-            includeHistory = archive.includeHistory,
-            includeDetailStudio = archive.includeDetailStudio,
-            atelierConfig = exportedAtelier,
-            systemDeckConfig = if (archive.includeSettings) KestrelSystemDeckStore.current else null
-        )
-        return KestrelAtelierStore.json.encodeToString(bundle)
-    }
-
-    fun restoreFromPayload(rawText: String, sourceLabel: String): Result<String> = runCatching {
-        val trimmed = rawText.trim()
-        if (trimmed.isEmpty()) error("Selected archive is empty.")
-        val json = KestrelAtelierStore.json
-        val bundle = runCatching { json.decodeFromString<KestrelSnapshotArchiveBundle>(trimmed) }.getOrNull()
-        if (bundle != null && bundle.format.startsWith("kestrel_snapshot")) {
-            bundle.atelierConfig?.let { restoredAtelier ->
-                KestrelAtelierStore.update { restoredAtelier }
-            }
-            bundle.systemDeckConfig?.let { restoredDeck ->
-                KestrelSystemDeckStore.updateNetShield { restoredDeck.netShield }
-                KestrelSystemDeckStore.updateTransferVault { restoredDeck.transferVault }
-                KestrelNetShieldRuntime.syncFromStore()
-            }
-            return@runCatching "Restored Kestrel snapshot from $sourceLabel (${bundle.createdAtIso})."
-        }
-        // Fallback: direct KestrelAtelierConfig JSON or compatible external JSON archive
-        val directResult = KestrelAtelierStore.importConfigJson(trimmed)
-        if (directResult.isSuccess) {
-            return@runCatching "Restored Atelier settings from $sourceLabel."
-        }
-        val genericObj = runCatching { Json.parseToJsonElement(trimmed).jsonObject }.getOrNull()
-        if (genericObj != null) {
-            return@runCatching "Parsed compatible external JSON archive ($sourceLabel · ${genericObj.keys.size} sections detected)."
-        }
-        error("Unsupported or corrupted archive format in $sourceLabel.")
-    }
-
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            busyCloud = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val payload = buildSnapshotJson()
+                    val payload = vaultViewModel.buildFullSnapshotJson(
+                        animeCount = animeCount,
+                        mangaCount = mangaCount,
+                        novelCount = novelCount
+                    )
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(payload.toByteArray(Charsets.UTF_8))
                     } ?: error("Unable to open output stream for destination file.")
                 }
             }
+            busyCloud = false
             result.onSuccess {
                 val stamp = SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(Date())
                 val name = uri.lastPathSegment?.substringAfterLast('/') ?: "kestrel_backup.kestrel"
@@ -210,7 +148,7 @@ fun SnapshotArchiveAtelierPage(
                     it.copy(lastBackupTimestampLabel = stamp, lastBackupFileName = name)
                 }
                 statusIsError = false
-                statusBanner = "Snapshot exported successfully to $name"
+                statusBanner = "Full Vault Snapshot exported to $name"
             }.onFailure { err ->
                 statusIsError = true
                 statusBanner = "Export failed: ${err.message ?: "Write error"}"
@@ -223,15 +161,17 @@ fun SnapshotArchiveAtelierPage(
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            busyCloud = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("Unable to read selected archive.")
                     val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "archive"
                     val text = extractArchiveTextPayload(bytes, fileName)
-                    restoreFromPayload(text, fileName).getOrThrow()
+                    vaultViewModel.restoreFromPayload(text, fileName).getOrThrow()
                 }
             }
+            busyCloud = false
             result.onSuccess { msg ->
                 statusIsError = false
                 statusBanner = msg
@@ -249,8 +189,8 @@ fun SnapshotArchiveAtelierPage(
             .navigationBarsPadding()
     ) {
         AnisuFrostedTopBar(
-            title = "Snapshot Archive",
-            subtitle = "Selective backups, multi-format restore & GitHub Gist sync",
+            title = "Vault Snapshot Sync",
+            subtitle = "Export & restore watch history, enabled settings & installed repositories",
             onBack = onBack,
             blurSettings = settings.frostedBlur
         )
@@ -261,188 +201,329 @@ fun SnapshotArchiveAtelierPage(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Library Snapshot Telemetry Card
+                // Live Vault Inventory Overview
                 item {
                     AtelierCardGroup {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Local Vault Inventory",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Ready to Snapshot",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (archive.lastBackupTimestampLabel.isNotBlank()) {
+                                    Text(
+                                        text = "Last: ${archive.lastBackupTimestampLabel}",
+                                        color = accent,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                InventoryStatTile("Anime", "$animeCount", accent, Modifier.weight(1f))
-                                InventoryStatTile("Manga", "$mangaCount", accent, Modifier.weight(1f))
-                                InventoryStatTile("Novels", "$novelCount", accent, Modifier.weight(1f))
-                            }
-                            if (archive.lastBackupTimestampLabel.isNotBlank()) {
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = "Last local export: ${archive.lastBackupTimestampLabel} (${archive.lastBackupFileName})",
-                                    color = Color.White.copy(alpha = 0.58f),
-                                    fontSize = 11.5.sp
+                                VaultStatChip(
+                                    label = "History",
+                                    value = "${metrics.watchHistoryCount}",
+                                    accent = accent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                VaultStatChip(
+                                    label = "Library",
+                                    value = "${metrics.favoriteTitlesCount + metrics.mangaLibraryCount}",
+                                    accent = accent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                VaultStatChip(
+                                    label = "Repos",
+                                    value = "${metrics.streamRepoCount + metrics.mangaRepoCount}",
+                                    accent = accent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                VaultStatChip(
+                                    label = "Plugins",
+                                    value = "${metrics.installedPluginsCount}",
+                                    accent = accent,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
                 }
 
+                // Status Feedback Banner
                 if (statusBanner != null) {
                     item {
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (statusIsError) Color(0xFF3A161A) else accent.copy(alpha = 0.14f))
+                                .background(
+                                    if (statusIsError) Color(0x33FF5252) else accent.copy(alpha = 0.16f)
+                                )
                                 .border(
                                     1.dp,
-                                    if (statusIsError) Color(0xFFFF7A7A).copy(alpha = 0.45f) else accent.copy(alpha = 0.45f),
+                                    if (statusIsError) Color(0x88FF5252) else accent.copy(alpha = 0.45f),
                                     RoundedCornerShape(16.dp)
                                 )
-                                .padding(14.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            Icon(
+                                imageVector = if (statusIsError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = if (statusIsError) Color(0xFFFF8A80) else accent,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Text(
                                 text = statusBanner!!,
-                                color = if (statusIsError) Color(0xFFFFB4B4) else accent,
+                                color = Color.White,
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold
+                                lineHeight = 17.sp,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
 
-                item { AtelierSectionHeader("Local Archive Operations") }
+                // Local File Export & Restore
+                item { AtelierSectionHeader("Portable Backup & Restore") }
 
                 item {
                     AtelierCardGroup {
                         AtelierNavigationRow(
-                            icon = Icons.Rounded.Backup,
-                            title = "Create Selective Snapshot (.kestrel)",
-                            subtitle = "Choose sections and save a portable Kestrel backup archive",
+                            icon = Icons.Rounded.FileUpload,
+                            title = "Export Vault Snapshot",
+                            subtitle = "Save watch history, favorites, all settings & installed repositories to a .kestrel file",
                             accent = accent,
+                            badgeText = if (busyCloud) "Busy" else ".kestrel",
                             onClick = { showExportDialog = true }
                         )
                         AtelierRowDivider()
                         AtelierNavigationRow(
-                            icon = Icons.Rounded.Restore,
-                            title = "Restore Multi-Format Archive",
-                            subtitle = "Supports .kestrel, .anymex, .tachibk, .proto.gz, and .zip",
+                            icon = Icons.Rounded.FileDownload,
+                            title = "Import & Restore Archive",
+                            subtitle = "Restore .kestrel, .json, .zip, or .gz backup directly into your library, settings & repos",
                             accent = accent,
+                            badgeText = "Restore",
                             onClick = { importLauncher.launch(arrayOf("*/*")) }
                         )
                     }
                 }
 
-                item { AtelierSectionHeader("GitHub Gist Cloud Sync") }
+                // Selective Sections Included
+                item { AtelierSectionHeader("Included Snapshot Sections") }
 
                 item {
                     AtelierCardGroup {
-                        AtelierNavigationRow(
-                            icon = Icons.Rounded.Key,
-                            title = if (archive.githubUserLogin.isNotBlank()) {
-                                "Connected: @${archive.githubUserLogin}"
-                            } else {
-                                "Connect GitHub Gist Account"
-                            },
-                            subtitle = if (archive.githubGistId.isNotBlank()) {
-                                "Gist ID: ${archive.githubGistId.take(12)}… · ${archive.lastGistSyncLabel.ifBlank { "Ready" }}"
-                            } else {
-                                "Sync private Kestrel snapshots using a GitHub Personal Access Token"
-                            },
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.History,
+                            title = "Watch & Reading History",
+                            subtitle = "Resume timestamps, last watched episodes & read manga/novel chapters",
+                            checked = archive.includeHistory,
                             accent = accent,
-                            onClick = { showGistDialog = true }
+                            onCheckedChange = { enabled ->
+                                KestrelAtelierStore.updateArchiveSync { it.copy(includeHistory = enabled) }
+                            }
                         )
-                        if (archive.githubUserLogin.isNotBlank()) {
-                            AtelierRowDivider()
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.CollectionsBookmark,
+                            title = "Library & Favorites",
+                            subtitle = "Saved anime, movies, shows, manga & novel library shelves",
+                            checked = archive.includeLibrary,
+                            accent = accent,
+                            onCheckedChange = { enabled ->
+                                KestrelAtelierStore.updateArchiveSync { it.copy(includeLibrary = enabled) }
+                            }
+                        )
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.Settings,
+                            title = "All Enabled App Settings",
+                            subtitle = "Theme, Aura Glass, Player HUD, Reader prefs, Proxy, Downloads, Badges & Circle options",
+                            checked = archive.includeSettings,
+                            accent = accent,
+                            onCheckedChange = { enabled ->
+                                KestrelAtelierStore.updateArchiveSync { it.copy(includeSettings = enabled) }
+                            }
+                        )
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.Extension,
+                            title = "Installed Repositories & Extensions",
+                            subtitle = "All added stream repos, manga/novel repos, installed plugins & custom scrapers",
+                            checked = archive.includeExtensions,
+                            accent = accent,
+                            onCheckedChange = { enabled ->
+                                KestrelAtelierStore.updateArchiveSync { it.copy(includeExtensions = enabled) }
+                            }
+                        )
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.Layers,
+                            title = "Detail Stage Studio Layout",
+                            subtitle = "Custom dragged button positions, tab order, icon size & backdrop blur",
+                            checked = archive.includeDetailStudio,
+                            accent = accent,
+                            onCheckedChange = { enabled ->
+                                KestrelAtelierStore.updateArchiveSync { it.copy(includeDetailStudio = enabled) }
+                            }
+                        )
+                    }
+                }
+
+                // Private GitHub Gist Cloud Sync
+                item { AtelierSectionHeader("Private Cloud Vault (GitHub Gist)") }
+
+                item {
+                    val isConnected = archive.githubUserLogin.isNotBlank() &&
+                        KestrelAtelierStore.readGithubGistToken().isNotBlank()
+                    AtelierCardGroup {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Button(
-                                    onClick = {
-                                        val token = KestrelAtelierStore.readGithubGistToken()
-                                        if (token.isBlank()) {
-                                            statusIsError = true
-                                            statusBanner = "Missing GitHub token. Reconnect your account."
-                                            return@Button
-                                        }
-                                        busyCloud = true
-                                        scope.launch {
-                                            val payload = buildSnapshotJson()
-                                            val pushResult = pushSnapshotToGithubGist(
-                                                token = token,
-                                                existingGistId = archive.githubGistId,
-                                                snapshotJson = payload
-                                            )
-                                            busyCloud = false
-                                            pushResult.onSuccess { gistId ->
-                                                val stamp = SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(Date())
-                                                KestrelAtelierStore.updateArchiveSync {
-                                                    it.copy(githubGistId = gistId, lastGistSyncLabel = "Pushed $stamp")
-                                                }
-                                                statusIsError = false
-                                                statusBanner = "Cloud snapshot pushed to GitHub Gist (${gistId.take(10)}…)"
-                                            }.onFailure { err ->
-                                                statusIsError = true
-                                                statusBanner = "Gist push failed: ${err.message ?: "Network error"}"
-                                            }
-                                        }
-                                    },
-                                    enabled = !busyCloud,
-                                    modifier = Modifier.weight(1f).height(44.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(accent.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    if (busyCloud) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = onAccent)
-                                    } else {
-                                        Icon(Icons.Rounded.CloudUpload, null, modifier = Modifier.size(17.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Push Sync", fontWeight = FontWeight.Bold)
-                                    }
+                                    Icon(
+                                        imageVector = if (isConnected) Icons.Rounded.CloudDone else Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                                OutlinedButton(
-                                    onClick = {
-                                        val token = KestrelAtelierStore.readGithubGistToken()
-                                        if (token.isBlank() || archive.githubGistId.isBlank()) {
-                                            statusIsError = true
-                                            statusBanner = "No cloud Gist ID linked yet. Push a snapshot first."
-                                            return@OutlinedButton
-                                        }
-                                        busyCloud = true
-                                        scope.launch {
-                                            val pullResult = pullSnapshotFromGithubGist(token, archive.githubGistId)
-                                            busyCloud = false
-                                            pullResult.onSuccess { rawJson ->
-                                                restoreFromPayload(rawJson, "GitHub Gist").onSuccess { msg ->
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isConnected) "Connected as @${archive.githubUserLogin}" else "Connect Private GitHub Gist",
+                                        color = Color.White,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (isConnected && archive.lastGistSyncLabel.isNotBlank()) {
+                                            "Last cloud sync: ${archive.lastGistSyncLabel}"
+                                        } else {
+                                            "Push & pull full Vault Snapshots across devices using your own secret Gist"
+                                        },
+                                        color = Color.White.copy(alpha = 0.60f),
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                TextButton(onClick = { showGistDialog = true }) {
+                                    Text(if (isConnected) "Manage" else "Connect", color = accent, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (isConnected) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            scope.launch {
+                                                busyCloud = true
+                                                val token = KestrelAtelierStore.readGithubGistToken()
+                                                val payload = vaultViewModel.buildFullSnapshotJson(
+                                                    animeCount = animeCount,
+                                                    mangaCount = mangaCount,
+                                                    novelCount = novelCount
+                                                )
+                                                val res = pushSnapshotToGithubGist(
+                                                    token = token,
+                                                    existingGistId = archive.githubGistId,
+                                                    snapshotJson = payload
+                                                )
+                                                busyCloud = false
+                                                res.onSuccess { newGistId ->
                                                     val stamp = SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(Date())
-                                                    KestrelAtelierStore.updateArchiveSync { it.copy(lastGistSyncLabel = "Pulled $stamp") }
+                                                    KestrelAtelierStore.updateArchiveSync {
+                                                        it.copy(githubGistId = newGistId, lastGistSyncLabel = stamp)
+                                                    }
+                                                    statusIsError = false
+                                                    statusBanner = "Pushed full Vault Snapshot to private Gist ($newGistId)."
+                                                }.onFailure { err ->
+                                                    statusIsError = true
+                                                    statusBanner = "Cloud push failed: ${err.message}"
+                                                }
+                                            }
+                                        },
+                                        enabled = !busyCloud,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                                    ) {
+                                        if (busyCloud) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = onAccent)
+                                        } else {
+                                            Icon(Icons.Rounded.CloudUpload, null, modifier = Modifier.size(17.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Push", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val gistId = archive.githubGistId
+                                                if (gistId.isBlank()) {
+                                                    statusIsError = true
+                                                    statusBanner = "Push a snapshot first or enter a Gist ID in Manage."
+                                                    return@launch
+                                                }
+                                                busyCloud = true
+                                                val token = KestrelAtelierStore.readGithubGistToken()
+                                                val pullRes = pullSnapshotFromGithubGist(token = token, gistId = gistId)
+                                                val restoreRes = pullRes.mapCatching { jsonStr ->
+                                                    vaultViewModel.restoreFromPayload(jsonStr, "GitHub Gist").getOrThrow()
+                                                }
+                                                busyCloud = false
+                                                restoreRes.onSuccess { msg ->
                                                     statusIsError = false
                                                     statusBanner = msg
                                                 }.onFailure { err ->
                                                     statusIsError = true
-                                                    statusBanner = err.message ?: "Invalid Gist content"
+                                                    statusBanner = "Cloud restore failed: ${err.message}"
                                                 }
-                                            }.onFailure { err ->
-                                                statusIsError = true
-                                                statusBanner = "Gist pull failed: ${err.message ?: "Network error"}"
                                             }
-                                        }
-                                    },
-                                    enabled = !busyCloud,
-                                    modifier = Modifier.weight(1f).height(44.dp),
-                                    shape = RoundedCornerShape(14.dp)
-                                ) {
-                                    Icon(Icons.Rounded.CloudDownload, null, tint = Color.White, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Pull Restore", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        },
+                                        enabled = !busyCloud,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CloudDownload, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Pull", color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -453,49 +534,77 @@ fun SnapshotArchiveAtelierPage(
     }
 
     if (showExportDialog) {
-        SelectiveExportDialog(
-            includeLibrary = archive.includeLibrary,
-            includeSettings = archive.includeSettings,
-            includeExtensions = archive.includeExtensions,
-            includeHistory = archive.includeHistory,
-            includeDetailStudio = archive.includeDetailStudio,
-            accent = accent,
-            onToggleLibrary = { v -> KestrelAtelierStore.updateArchiveSync { it.copy(includeLibrary = v) } },
-            onToggleSettings = { v -> KestrelAtelierStore.updateArchiveSync { it.copy(includeSettings = v) } },
-            onToggleExtensions = { v -> KestrelAtelierStore.updateArchiveSync { it.copy(includeExtensions = v) } },
-            onToggleHistory = { v -> KestrelAtelierStore.updateArchiveSync { it.copy(includeHistory = v) } },
-            onToggleDetailStudio = { v -> KestrelAtelierStore.updateArchiveSync { it.copy(includeDetailStudio = v) } },
-            onExportNow = {
-                showExportDialog = false
-                val datePart = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                exportLauncher.launch("kestrel_snapshot_$datePart.kestrel")
-            },
-            onDismiss = { showExportDialog = false }
-        )
+        Dialog(onDismissRequest = { showExportDialog = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Color(0xF6101319))
+                    .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(26.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Backup, null, tint = accent, modifier = Modifier.size(24.dp))
+                    Text("Create Vault Snapshot", color = Color.White, fontSize = 17.5.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = "Exports your selected Watch History (${metrics.watchHistoryCount}), Library (${metrics.favoriteTitlesCount + metrics.mangaLibraryCount}), Repositories (${metrics.streamRepoCount + metrics.mangaRepoCount}), Plugins (${metrics.installedPluginsCount}), and all enabled settings into one portable .kestrel file.",
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showExportDialog = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Cancel", color = Color.White)
+                    }
+                    Button(
+                        onClick = {
+                            showExportDialog = false
+                            val dateStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                            exportLauncher.launch("kestrel_vault_$dateStamp.kestrel")
+                        },
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                    ) {
+                        Text("Choose Folder", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 
     if (showGistDialog) {
-        GithubGistAuthDialog(
+        GithubGistConfigDialog(
             connectedLogin = archive.githubUserLogin,
             existingGistId = archive.githubGistId,
             accent = accent,
             onConnected = { login, token, gistId ->
                 KestrelAtelierStore.saveGithubGistToken(token)
                 KestrelAtelierStore.updateArchiveSync {
-                    it.copy(
-                        githubUserLogin = login,
-                        githubGistId = gistId.ifBlank { it.githubGistId }
-                    )
+                    it.copy(githubUserLogin = login, githubGistId = gistId)
                 }
-                statusIsError = false
-                statusBanner = "Connected GitHub Gist as @$login"
                 showGistDialog = false
+                statusIsError = false
+                statusBanner = "Connected private GitHub Gist as @$login"
             },
             onDisconnect = {
                 KestrelAtelierStore.clearGithubGistToken()
-                statusIsError = false
-                statusBanner = "Disconnected GitHub Gist sync."
                 showGistDialog = false
+                statusIsError = false
+                statusBanner = "Disconnected GitHub Gist account."
             },
             onDismiss = { showGistDialog = false }
         )
@@ -503,9 +612,9 @@ fun SnapshotArchiveAtelierPage(
 }
 
 @Composable
-private fun InventoryStatTile(
+private fun VaultStatChip(
     label: String,
-    count: String,
+    value: String,
     accent: Color,
     modifier: Modifier = Modifier
 ) {
@@ -513,74 +622,18 @@ private fun InventoryStatTile(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.06f))
-            .padding(vertical = 12.dp, horizontal = 10.dp),
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(count, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(2.dp))
-        Text(label, color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp)
+        Text(label, color = Color.White.copy(alpha = 0.64f), fontSize = 10.5.sp)
     }
 }
 
 @Composable
-private fun SelectiveExportDialog(
-    includeLibrary: Boolean,
-    includeSettings: Boolean,
-    includeExtensions: Boolean,
-    includeHistory: Boolean,
-    includeDetailStudio: Boolean,
-    accent: Color,
-    onToggleLibrary: (Boolean) -> Unit,
-    onToggleSettings: (Boolean) -> Unit,
-    onToggleExtensions: (Boolean) -> Unit,
-    onToggleHistory: (Boolean) -> Unit,
-    onToggleDetailStudio: (Boolean) -> Unit,
-    onExportNow: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val onAccent = computeOnAccent(accent)
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF101319))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                .padding(20.dp)
-        ) {
-            Text("Selective Snapshot Export", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            AtelierToggleRow(Icons.Rounded.LibraryBooks, "Library & Watchlists", "Include saved anime, manga, and novel entries", includeLibrary, accent, onToggleLibrary)
-            AtelierToggleRow(Icons.Rounded.SettingsBackupRestore, "Atelier & System Settings", "Themes, navigation tabs, proxy & download preferences", includeSettings, accent, onToggleSettings)
-            AtelierToggleRow(Icons.Rounded.Layers, "Detail Studio Layout", "Custom drag-and-drop detail stage coordinates", includeDetailStudio, accent, onToggleDetailStudio)
-            AtelierToggleRow(Icons.Rounded.Extension, "Extension Sources", "Installed repository URLs & source metadata", includeExtensions, accent, onToggleExtensions)
-            AtelierToggleRow(Icons.Rounded.History, "Watch & Read History", "Recent episode timestamps and chapter progress", includeHistory, accent, onToggleHistory)
-            Spacer(Modifier.height(14.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Cancel", color = Color.White)
-                }
-                Button(
-                    onClick = onExportNow,
-                    modifier = Modifier.weight(1.2f).height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
-                ) {
-                    Icon(Icons.Rounded.FolderZip, null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export .kestrel", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GithubGistAuthDialog(
+private fun GithubGistConfigDialog(
     connectedLogin: String,
     existingGistId: String,
     accent: Color,
@@ -588,53 +641,39 @@ private fun GithubGistAuthDialog(
     onDisconnect: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onAccent = computeOnAccent(accent)
+    val scope = rememberCoroutineScope()
     var tokenInput by remember { mutableStateOf(KestrelAtelierStore.readGithubGistToken()) }
     var gistIdInput by remember { mutableStateOf(existingGistId) }
-    var showToken by remember { mutableStateOf(false) }
     var verifying by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val onAccent = computeOnAccent(accent)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF101319))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xF6101319))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
                 .padding(20.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CloudDone, null, tint = accent, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("GitHub Gist Sync", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
+            Text("Private GitHub Gist Sync", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Provide a GitHub Personal Access Token with the \"gist\" scope to push and restore private Kestrel snapshots.",
-                color = Color.White.copy(alpha = 0.62f),
+                text = "Paste a GitHub Personal Access Token with 'gist' scope. Stored locally on your device only.",
+                color = Color.White.copy(alpha = 0.64f),
                 fontSize = 12.sp
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             OutlinedTextField(
                 value = tokenInput,
                 onValueChange = {
                     tokenInput = it
                     errorMsg = null
                 },
-                label = { Text("GitHub Personal Access Token") },
+                label = { Text("GitHub PAT (gist scope)") },
                 singleLine = true,
-                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showToken = !showToken }) {
-                        Icon(
-                            imageVector = if (showToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = "Toggle token",
-                            tint = Color.White.copy(alpha = 0.65f)
-                        )
-                    }
-                },
+                visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accent,
@@ -647,7 +686,7 @@ private fun GithubGistAuthDialog(
             OutlinedTextField(
                 value = gistIdInput,
                 onValueChange = { gistIdInput = it },
-                label = { Text("Existing Gist ID (optional — auto-created on first push)") },
+                label = { Text("Existing Gist ID (optional)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -712,11 +751,9 @@ private fun GithubGistAuthDialog(
 
 private fun extractArchiveTextPayload(bytes: ByteArray, fileName: String): String {
     if (bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
-        // GZIP compressed (.proto.gz / .tachibk / .kestrel.gz)
         return GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
     if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
-        // ZIP container (.zip / .anymex)
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
@@ -760,10 +797,10 @@ private suspend fun pushSnapshotToGithubGist(
 ): Result<String> = withContext(Dispatchers.IO) {
     runCatching {
         val payloadObj: JsonObject = buildJsonObject {
-            put("description", "Kestrel Snapshot Archive")
+            put("description", "Kestrel Full Vault Snapshot")
             put("public", false)
             put("files", buildJsonObject {
-                put("kestrel_atelier_snapshot.json", buildJsonObject {
+                put("kestrel_vault_snapshot.json", buildJsonObject {
                     put("content", snapshotJson)
                 })
             })
@@ -806,7 +843,8 @@ private suspend fun pullSnapshotFromGithubGist(
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             val obj = Json.parseToJsonElement(respBody).jsonObject
             val files = obj["files"]?.jsonObject ?: error("No files found in Gist.")
-            val target = files["kestrel_atelier_snapshot.json"]?.jsonObject
+            val target = files["kestrel_vault_snapshot.json"]?.jsonObject
+                ?: files["kestrel_atelier_snapshot.json"]?.jsonObject
                 ?: files.values.firstOrNull()?.jsonObject
                 ?: error("Gist contains no readable snapshot file.")
             target["content"]?.jsonPrimitive?.content ?: error("Snapshot file content is empty.")

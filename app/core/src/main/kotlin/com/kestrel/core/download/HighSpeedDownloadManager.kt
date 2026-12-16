@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -16,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.kestrel.core.network.KestrelCookieJar
+import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.core.preferences.KestrelSystemDeckStore
 import com.kestrel.domain.model.DownloadStatus
 import com.kestrel.domain.model.DownloadTask
@@ -340,6 +343,25 @@ class HighSpeedDownloadManager @Inject constructor(
         cancelDownload(taskId)
     }
 
+    /**
+     * Removes all COMPLETED and FAILED entries from the live queue index while keeping active/paused jobs untouched.
+     */
+    fun clearFinishedTasks() {
+        _downloads.update { list ->
+            list.filterNot { it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.FAILED }
+        }
+        persistIndexAsync()
+    }
+
+    private fun isWifiOrUnmeteredActive(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
     fun buildOfflinePlaybackSession(task: DownloadTask): PlaybackSession? {
         if (task.status != DownloadStatus.COMPLETED) return null
         val file = File(task.localFilePath)
@@ -417,6 +439,18 @@ class HighSpeedDownloadManager @Inject constructor(
         val job = scope.launch {
             try {
                 val task = _downloads.value.firstOrNull { it.id == taskId } ?: return@launch
+                if (KestrelAtelierStore.current.downloadExtras.wifiOnly && !isWifiOrUnmeteredActive()) {
+                    updateTask(taskId) {
+                        it.copy(
+                            status = DownloadStatus.PAUSED,
+                            speedBytesPerSec = 0L,
+                            activeThreads = 0,
+                            errorMessage = "Paused · Waiting for Wi-Fi connection"
+                        )
+                    }
+                    persistIndex()
+                    return@launch
+                }
                 updateTask(taskId) {
                     it.copy(
                         status = DownloadStatus.DOWNLOADING,
@@ -618,8 +652,9 @@ class HighSpeedDownloadManager @Inject constructor(
                                 attempt = 0
                             } catch (e: Throwable) {
                                 if (e is CancellationException) throw e
+                                val retryLimit = if (KestrelAtelierStore.current.downloadExtras.autoRetryInterrupted) MAX_CHUNK_RETRIES else 0
                                 attempt++
-                                if (attempt > MAX_CHUNK_RETRIES || !isActive) throw e
+                                if (attempt > retryLimit || !isActive) throw e
                                 delay(450L * attempt)
                             }
                         }
@@ -738,10 +773,12 @@ class HighSpeedDownloadManager @Inject constructor(
         var mediaPlaylistText = playlistFetch.body
 
         if (mediaPlaylistText.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
+            val preferred = task.qualityLabel.takeUnless { it.equals("Auto", ignoreCase = true) || it.isBlank() }
+                ?: KestrelAtelierStore.current.downloadExtras.preferredQuality
             val chosenVariant = pickBestHlsVariant(
                 masterUrl = mediaPlaylistUrl,
                 masterText = mediaPlaylistText,
-                preferredQuality = task.qualityLabel
+                preferredQuality = preferred
             )
             if (chosenVariant != null) {
                 val subFetch = fetchPlaylistText(task, chosenVariant)
@@ -850,8 +887,9 @@ class HighSpeedDownloadManager @Inject constructor(
                                 break
                             } catch (e: Throwable) {
                                 if (e is CancellationException) throw e
+                                val retryLimit = if (KestrelAtelierStore.current.downloadExtras.autoRetryInterrupted) MAX_CHUNK_RETRIES else 0
                                 attempt++
-                                if (attempt > MAX_CHUNK_RETRIES || !isActive) throw e
+                                if (attempt > retryLimit || !isActive) throw e
                                 delay(400L * attempt)
                             }
                         }

@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +85,7 @@ fun TransferVaultAtelierPage(
     val extras = atelier.downloadExtras
     val accent = rememberAtelierAccentColor(settings)
 
-    val emptyFlow = MutableStateFlow<List<DownloadTask>>(emptyList())
+    val emptyFlow = remember { MutableStateFlow<List<DownloadTask>>(emptyList()) }
     val activeTasks by (downloadManager?.downloads ?: emptyFlow).collectAsStateWithLifecycle()
 
     val folderPicker = rememberLauncherForActivityResult(
@@ -117,8 +118,8 @@ fun TransferVaultAtelierPage(
             .navigationBarsPadding()
     ) {
         AnisuFrostedTopBar(
-            title = "Transfer Vault",
-            subtitle = "Parallel lanes, SAF storage & live queue engine",
+            title = "Parallel Vault Engine",
+            subtitle = "Multi-lane downloads, SAF vault storage & live transfer queue",
             onBack = onBack,
             blurSettings = settings.frostedBlur
         )
@@ -347,7 +348,7 @@ private fun DownloadTaskQueueRow(
     onResume: () -> Unit,
     onCancel: () -> Unit
 ) {
-    val pct = (task.progress * 100f).roundToInt().coerceIn(0, 100)
+    val pct = (task.progressFraction * 100f).roundToInt().coerceIn(0, 100)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -387,7 +388,7 @@ private fun DownloadTaskQueueRow(
         }
         Spacer(Modifier.height(6.dp))
         LinearProgressIndicator(
-            progress = { task.progress.coerceIn(0f, 1f) },
+            progress = { task.progressFraction.coerceIn(0f, 1f) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)

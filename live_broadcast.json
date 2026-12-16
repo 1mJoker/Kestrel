@@ -1,0 +1,15 @@
+{
+  "id": "kestrel_live_001",
+  "enabled": true,
+  "title": "Message from Kestrel Dev",
+  "tag": "LIVE",
+  "message": "Hello everyone! Welcome to Kestrel. Edit this live_broadcast.json file anytime on GitHub to talk directly to all users live without pushing an app update.",
+  "telegramUrl": "https://t.me/your_telegram_channel",
+  "telegramLabel": "Join Telegram",
+  "discordUrl": "https://discord.gg/your_discord_invite",
+  "discordLabel": "Join Discord",
+  "actionLabel": "",
+  "actionUrl": "",
+  "autoHideSeconds": 10,
+  "repeatOnHomeReturn": true
+}

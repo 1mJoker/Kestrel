@@ -157,6 +157,7 @@ fun AnisuGlassHomeRoute(
         },
         modifier = modifier,
         dynamicBackgroundEnabled = dynamicBgEnabled,
+        downloadManager = anisuViewModel.downloadManager,
         searchTabContent = { onOpenExtensions ->
             LazyAnisuSearchTab(
                 settings = customize.anisuRedesign,

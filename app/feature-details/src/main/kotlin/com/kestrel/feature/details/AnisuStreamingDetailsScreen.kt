@@ -83,6 +83,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.blur
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.onPrimaryColor
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -92,11 +94,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.VisibilityOff
+import com.kestrel.core.designsystem.KizakuLinkedTrackersRow
+import com.kestrel.core.designsystem.KizakuUserBadgesRow
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
+import com.kestrel.core.designsystem.atelierIconShapeFor
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberDynamicPosterColor
 import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
+import com.kestrel.core.preferences.AtelierDetailBackdropSource
+import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.CastFilmographyItem
 import com.kestrel.domain.model.CastPersonFilmography
 import com.kestrel.domain.model.ActorCredit
@@ -166,10 +176,16 @@ fun AnisuStreamingDetailsScreen(
     modifier: Modifier = Modifier,
     dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground
 ) {
-    val isLight = settings.whiteYellowDetailsTheme
+    val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val stage = atelier.titleStage
+    val isLight = settings.whiteYellowDetailsTheme && !stage.oledDetails
     val themeAccent = settings.colorSwatch.primaryColor()
     val onThemeAccent = settings.colorSwatch.onPrimaryColor()
-    val bg = if (isLight) Color(0xFFFFFFFF) else Color(0xFF000000)
+    val bg = when {
+        stage.oledDetails || atelier.chroma.oledBlack -> Color(0xFF000000)
+        isLight -> Color(0xFFFFFFFF)
+        else -> Color(0xFF000000)
+    }
     val surface = if (isLight) Color(0xFFF3F4F6) else Color(0xFF111319)
     val cardBorder = if (isLight) Color(0xFFE2E5EC) else Color(0xFF232732)
     val textPrimary = if (isLight) Color(0xFF111318) else Color(0xFFF5F6FA)
@@ -178,6 +194,8 @@ fun AnisuStreamingDetailsScreen(
     val onCtaColor = if (isLight) StreamingYellowOnCta else Color(0xFF0E1015)
     val detailAccent = if (isLight) Color(0xFF2563EB) else themeAccent
     val accentBar = themeAccent
+    val actionIconShape = atelierIconShapeFor(stage.actionIconShape)
+    val actionIconDp = stage.actionIconSizeDp.coerceIn(16, 28).dp
 
     val hasEpisodes = details.episodes.isNotEmpty()
     val seasons = remember(details.episodes) {
@@ -188,6 +206,18 @@ fun AnisuStreamingDetailsScreen(
     }
     val seasonEpisodes = remember(details.episodes, selectedSeason) {
         details.episodes.filter { (it.season ?: 1) == selectedSeason }
+    }
+
+    val orderedTabs = remember(stage.tabOrder) {
+        val mapped = stage.tabOrder.mapNotNull { tabId ->
+            when (tabId.uppercase()) {
+                "EPISODES" -> AnisuDetailsSectionTab.EPISODES
+                "OVERVIEW" -> AnisuDetailsSectionTab.OVERVIEW
+                "COMMENTS" -> AnisuDetailsSectionTab.COMMENTS
+                else -> null
+            }
+        }
+        (mapped + AnisuDetailsSectionTab.entries).distinct()
     }
 
     var activeTab by remember(details.id, hasEpisodes) {
@@ -220,7 +250,7 @@ fun AnisuStreamingDetailsScreen(
         }
     }
 
-    val effectiveDynamicBg = !isLight && (dynamicBackgroundEnabled || settings.dynamicPosterBackground)
+    val effectiveDynamicBg = !isLight && (dynamicBackgroundEnabled || settings.dynamicPosterBackground || stage.usePosterColor)
     val dynamicPosterColor by rememberDynamicPosterColor(
         imageUrl = details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl,
         enabled = effectiveDynamicBg,
@@ -245,8 +275,13 @@ fun AnisuStreamingDetailsScreen(
             .fillMaxSize()
             .background(bg)
     ) {
-        // Full-screen Dynamic Poster Background synced to the opened title's poster/backdrop
-        if (isDynamicActive) {
+        if (stage.customStageActive) {
+            AtelierDetailsBackdropLayer(
+                details = details,
+                settings = settings,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (isDynamicActive) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -282,25 +317,60 @@ fun AnisuStreamingDetailsScreen(
                 contentPadding = PaddingValues(bottom = 72.dp),
                 flingBehavior = rememberKestrelFling(1.24f)
             ) {
-                // 1. Full-Bleed Vertical Hero Artwork + Logo Overlay
-                item(key = "hero") {
-                    val heroImageReq = rememberKestrelImageRequest(
-                        url = details.backdropUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl,
-                        headers = details.posterHeaders,
-                        width = 1080,
-                        height = 1080
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(380.dp)
-                    ) {
-                        AsyncImage(
-                            model = heroImageReq,
-                            contentDescription = details.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                // 1. Full-Bleed Vertical Hero Artwork + Logo Overlay (or Custom Detail Stage Designer canvas)
+                if (stage.customStageActive) {
+                    item(key = "atelier_custom_stage") {
+                        Spacer(Modifier.statusBarsPadding().height(56.dp))
+                        AtelierCustomDetailsStage(
+                            details = details,
+                            settings = settings,
+                            isSavedInWatchlist = isFavorite,
+                            isNotified = isNotified,
+                            episodeLabels = seasonEpisodes.mapIndexed { idx, ep ->
+                                "EP ${ep.episodeNumber ?: (idx + 1)}"
+                            },
+                            onPlay = { onPlayEpisode(primaryEpisode) },
+                            onToggleWatchlist = onToggleFavorite,
+                            onDownload = onDownload,
+                            onOpenTrailer = {
+                                details.trailers.firstOrNull()?.let(onOpenTrailer) ?: onOpenWeb()
+                            },
+                            onToggleNotify = onToggleNotify,
+                            onShare = onShare,
+                            onOpenWeb = onOpenWeb,
+                            onSelectEpisodeIndex = { idx ->
+                                seasonEpisodes.getOrNull(idx)?.let(onPlayEpisode)
+                            }
                         )
+                    }
+                } else {
+                    item(key = "hero") {
+                        val heroPreferredUrl = when (stage.backdropSource) {
+                            AtelierDetailBackdropSource.POSTER -> details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl
+                            AtelierDetailBackdropSource.COVER -> details.backdropUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl
+                        }
+                        val heroImageReq = rememberKestrelImageRequest(
+                            url = heroPreferredUrl,
+                            headers = details.posterHeaders,
+                            width = 1080,
+                            height = 1080
+                        )
+                        val heroBlurDp = (stage.blurAmountPx.coerceIn(0, 40) * 0.35f).dp
+                        val heroBrightness = (stage.backdropBrightnessPercent.coerceIn(20, 100) / 100f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(380.dp)
+                        ) {
+                            AsyncImage(
+                                model = heroImageReq,
+                                contentDescription = details.title,
+                                contentScale = ContentScale.Crop,
+                                alpha = heroBrightness,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (heroBlurDp > 0.dp) Modifier.blur(heroBlurDp) else Modifier)
+                            )
 
                         Box(
                             modifier = Modifier
@@ -348,6 +418,7 @@ fun AnisuStreamingDetailsScreen(
                     }
                 }
             }
+                }
 
             // 2. Metadata Strip + Primary Play/Save/Download Row + Sleek Utility Strip + Synopsis + Segmented Switch
             item(key = "metadata_and_ctas") {
@@ -441,9 +512,9 @@ fun AnisuStreamingDetailsScreen(
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(CircleShape)
+                                .clip(actionIconShape)
                                 .background(surface)
-                                .border(1.dp, cardBorder, CircleShape)
+                                .border(1.dp, cardBorder, actionIconShape)
                                 .clickable(onClick = onToggleFavorite),
                             contentAlignment = Alignment.Center
                         ) {
@@ -451,16 +522,16 @@ fun AnisuStreamingDetailsScreen(
                                 imageVector = if (isFavorite) Icons.Rounded.Check else Icons.Rounded.Add,
                                 contentDescription = if (isFavorite) "Saved" else "Save",
                                 tint = if (isFavorite) detailAccent else textPrimary,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(actionIconDp)
                             )
                         }
 
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(CircleShape)
+                                .clip(actionIconShape)
                                 .background(surface)
-                                .border(1.dp, cardBorder, CircleShape)
+                                .border(1.dp, cardBorder, actionIconShape)
                                 .clickable(onClick = onDownload),
                             contentAlignment = Alignment.Center
                         ) {
@@ -468,7 +539,7 @@ fun AnisuStreamingDetailsScreen(
                                 imageVector = Icons.Outlined.Download,
                                 contentDescription = "Download",
                                 tint = textPrimary,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(actionIconDp)
                             )
                         }
                     }
@@ -550,7 +621,7 @@ fun AnisuStreamingDetailsScreen(
 
                     Spacer(Modifier.height(18.dp))
 
-                    // Segmented Switch: Episodes | Overview | Comments
+                    // Segmented Switch: Reorderable Episodes | Overview | Comments
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -560,7 +631,7 @@ fun AnisuStreamingDetailsScreen(
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        AnisuDetailsSectionTab.entries.forEach { tab ->
+                        orderedTabs.forEach { tab ->
                             val active = tab == activeTab
                             Box(
                                 modifier = Modifier
@@ -1391,51 +1462,115 @@ fun AnisuStreamingDetailsScreen(
             }
                     }
 
-        // TAB 2: COMMENTS
+        // TAB 2: COMMENTS (Kizaku Circle Discussion with User Sigil Badges, Trackers, Voting & Spoilers)
         if (activeTab == AnisuDetailsSectionTab.COMMENTS) {
             item(key = "comment_composer") {
-                Row(
+                val guildProfile = atelier.guildProfile
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
-                        value = commentDraft,
-                        onValueChange = { commentDraft = it },
-                        placeholder = { Text("Write a comment...", color = textSecondary, fontSize = 13.5.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = textPrimary,
-                            unfocusedTextColor = textPrimary,
-                            focusedBorderColor = ctaColor,
-                            unfocusedBorderColor = cardBorder,
-                            focusedContainerColor = surface,
-                            unfocusedContainerColor = surface
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(ctaColor)
-                            .clickable {
-                                if (commentDraft.isNotBlank()) {
-                                    onPostComment(commentDraft.trim())
-                                    commentDraft = ""
-                                }
-                            },
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Post comment",
-                            tint = onCtaColor,
-                            modifier = Modifier.size(20.dp)
+                        OutlinedTextField(
+                            value = commentDraft,
+                            onValueChange = { commentDraft = it },
+                            placeholder = {
+                                Text(
+                                    "Join the Circle thread... (use ||spoiler|| for twists)",
+                                    color = textSecondary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = textPrimary,
+                                unfocusedTextColor = textPrimary,
+                                focusedBorderColor = ctaColor,
+                                unfocusedBorderColor = cardBorder,
+                                focusedContainerColor = surface,
+                                unfocusedContainerColor = surface
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ctaColor)
+                                .clickable {
+                                    if (commentDraft.isNotBlank()) {
+                                        onPostComment(commentDraft.trim())
+                                        commentDraft = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Post comment",
+                                tint = onCtaColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (guildProfile.showUserBadges) {
+                                Text("Posting with badges:", color = textSecondary, fontSize = 11.sp)
+                                KizakuUserBadgesRow(
+                                    roleId = guildProfile.userRole,
+                                    equippedBadgeIds = guildProfile.equippedBadgeIds,
+                                    badgeSize = 17.dp,
+                                    spacing = 3.dp
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(surface)
+                                .border(1.dp, cardBorder, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    commentDraft = if (commentDraft.isBlank()) {
+                                        "||spoiler||"
+                                    } else {
+                                        "$commentDraft ||spoiler||"
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VisibilityOff,
+                                contentDescription = "Insert spoiler tag",
+                                tint = ctaColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Spoiler",
+                                color = textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -1448,7 +1583,7 @@ fun AnisuStreamingDetailsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No community reviews loaded yet. Be the first to leave a comment above!",
+                            text = "No Circle discussions loaded yet. Be the first to post above!",
                             color = textSecondary,
                             fontSize = 14.sp,
                             textAlign = TextAlign.Center
@@ -1457,50 +1592,195 @@ fun AnisuStreamingDetailsScreen(
                 }
             }
             items(comments, key = { it.id }) { c ->
+                val guildProfile = atelier.guildProfile
+                val commentVote = atelier.circleCommunity.commentVotes[c.id] ?: 0
+                val netLikes = (c.likes + commentVote).coerceAtLeast(0)
+                val isUserPost = c.timeAgo.equals("Just now", ignoreCase = true) ||
+                    c.id.startsWith("local_", ignoreCase = true) ||
+                    c.id.startsWith("user_", ignoreCase = true)
+                val inferredRole = remember(c.author, isUserPost, guildProfile.userRole) {
+                    if (isUserPost) {
+                        guildProfile.userRole
+                    } else {
+                        when (abs(c.author.hashCode()) % 4) {
+                            0 -> "curator"
+                            1 -> "warden"
+                            2 -> "lead_steward"
+                            else -> "architect"
+                        }
+                    }
+                }
+                val inferredBadges = remember(c.author, isUserPost, guildProfile.equippedBadgeIds) {
+                    if (isUserPost) {
+                        guildProfile.equippedBadgeIds
+                    } else {
+                        when (abs(c.author.hashCode()) % 3) {
+                            0 -> listOf("pioneer")
+                            1 -> listOf("top_rank", "archivist")
+                            else -> listOf("linguist")
+                        }
+                    }
+                }
+                val hasSpoilerTag = c.body.contains("||")
+                var spoilerRevealed by remember(c.id) { mutableStateOf(false) }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(surface)
+                        .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
                         .padding(14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Color(c.avatarColorHex)),
+                                .background(Color(c.avatarColorHex))
+                                .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = c.author.take(1).uppercase(),
                                 color = Color.White,
-                                fontSize = 13.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = c.author,
-                            color = textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = c.author,
+                                    color = textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (guildProfile.showUserBadges) {
+                                    KizakuUserBadgesRow(
+                                        roleId = inferredRole,
+                                        equippedBadgeIds = inferredBadges,
+                                        isOp = isUserPost,
+                                        badgeSize = 18.dp,
+                                        spacing = 3.dp
+                                    )
+                                }
+                            }
+                            Text(
+                                text = c.timeAgo,
+                                color = textSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+
+                    if (isUserPost && guildProfile.showTrackerBadges && (
+                            guildProfile.linkedAnilistHandle.isNotBlank() ||
+                            guildProfile.linkedMalHandle.isNotBlank() ||
+                            guildProfile.linkedSimklHandle.isNotBlank() ||
+                            guildProfile.linkedTraktHandle.isNotBlank()
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = c.timeAgo,
-                            color = textSecondary,
-                            fontSize = 12.sp
+                    ) {
+                        Spacer(Modifier.height(6.dp))
+                        KizakuLinkedTrackersRow(
+                            anilistHandle = guildProfile.linkedAnilistHandle,
+                            malHandle = guildProfile.linkedMalHandle,
+                            simklHandle = guildProfile.linkedSimklHandle,
+                            traktHandle = guildProfile.linkedTraktHandle,
+                            compact = true
                         )
                     }
+
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = c.body,
-                        color = textPrimary,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp
-                    )
+
+                    if (hasSpoilerTag && !spoilerRevealed) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, ctaColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .clickable { spoilerRevealed = true }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VisibilityOff,
+                                contentDescription = null,
+                                tint = ctaColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Contains spoiler · Tap to reveal",
+                                color = textPrimary.copy(alpha = 0.85f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = c.body.replace("||", ""),
+                            color = textPrimary,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ThumbUp,
+                                contentDescription = "Upvote comment",
+                                tint = if (commentVote > 0) ctaColor else textSecondary,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { KestrelAtelierStore.castCommentVote(c.id, 1) }
+                            )
+                            Text(
+                                text = "$netLikes",
+                                color = textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ThumbDown,
+                                contentDescription = "Downvote comment",
+                                tint = if (commentVote < 0) Color(0xFFFB7185) else textSecondary,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { KestrelAtelierStore.castCommentVote(c.id, -1) }
+                            )
+                        }
+                        if (hasSpoilerTag && spoilerRevealed) {
+                            Text(
+                                text = "Hide spoiler",
+                                color = ctaColor,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { spoilerRevealed = false }
+                            )
+                        }
+                    }
                 }
             }
         }

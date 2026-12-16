@@ -57,11 +57,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.KestrelTheme
+import com.kestrel.core.designsystem.computeOnAccent
 import com.kestrel.core.designsystem.kestrelButtonSpring
 import com.kestrel.core.designsystem.kestrelPlayerHudEnterTransition
 import com.kestrel.core.designsystem.kestrelPlayerHudExitTransition
+import com.kestrel.core.designsystem.parseHexColorOrNull
 import com.kestrel.core.designsystem.transparentPlayerGlass
+import com.kestrel.core.preferences.AtelierHudZone
+import com.kestrel.core.preferences.AtelierPlayerHudPreset
+import com.kestrel.core.preferences.AtelierSeekTrackStyle
+import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.PlayerCustomizationSettings
 import com.kestrel.domain.playback.PlaybackSession
 import kotlinx.coroutines.delay
@@ -113,8 +122,32 @@ fun KestrelCinemaPlayerHud(
     modifier: Modifier = Modifier
 ) {
     val colors = KestrelTheme.colors
+    val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val deck = atelier.cinemaDeck
+    val hudAccent = when (deck.hudPreset) {
+        AtelierPlayerHudPreset.KIZAKU_AIR -> colors.accent
+        AtelierPlayerHudPreset.MINIMAL_LINE -> Color(0xFFE2E8F0)
+        AtelierPlayerHudPreset.THEATER_PRO -> Color(0xFFF59E0B)
+        AtelierPlayerHudPreset.COMPACT_TOUCH -> Color(0xFF38BDF8)
+        AtelierPlayerHudPreset.CUSTOM_JSON -> parseHexColorOrNull(deck.customAccentHex) ?: colors.accent
+    }
+    val hudOnAccent = computeOnAccent(hudAccent)
+    val seekJumpMs = (deck.doubleTapJumpSeconds.coerceIn(3, 60) * 1_000L)
+    val trackHeightDp = if (deck.overrideThemeTrack) {
+        when (deck.seekTrackStyle) {
+            AtelierSeekTrackStyle.CAPSULE_BAR -> 6.5f
+            AtelierSeekTrackStyle.SLIM_NEEDLE -> 3.5f
+            AtelierSeekTrackStyle.GLOW_WAVE -> 5.5f
+            AtelierSeekTrackStyle.SEGMENTED_CHAPTER -> 7.0f
+        }
+    } else {
+        playerCust.progressBarThicknessDp.coerceIn(3.5f, 8f)
+    }
     val details = session.details
     val ep = session.selectedEpisode
+
+    fun zoneOf(key: String, defaultZone: AtelierHudZone): AtelierHudZone =
+        deck.hudButtonZones[key.uppercase()] ?: defaultZone
 
     var clockText by remember { mutableStateOf(currentClock24h()) }
     LaunchedEffect(Unit) {
@@ -178,8 +211,8 @@ fun KestrelCinemaPlayerHud(
 
     AnimatedVisibility(
         visible = visible,
-        enter = kestrelPlayerHudEnterTransition(),
-        exit = kestrelPlayerHudExitTransition(),
+        enter = if (deck.animateHudOverlay) kestrelPlayerHudEnterTransition() else EnterTransition.None,
+        exit = if (deck.animateHudOverlay) kestrelPlayerHudExitTransition() else ExitTransition.None,
         modifier = modifier.fillMaxSize()
     ) {
         Box(
@@ -197,7 +230,7 @@ fun KestrelCinemaPlayerHud(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            // 1. TOP THEATER HEADER (Rearranged Kestrel Layout)
+            // 1. TOP THEATER HEADER (Rearranged Kestrel Layout + Live Zone Placement)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -205,7 +238,7 @@ fun KestrelCinemaPlayerHud(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: Exit + Portrait Mode Switch
+                // Left: Exit + Portrait Mode Switch (when placed in TOP_BAR)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -219,31 +252,33 @@ fun KestrelCinemaPlayerHud(
                         }
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(CircleShape)
-                            .transparentPlayerGlass(cornerRadius = 50.dp)
-                            .kestrelButtonSpring(glowColor = colors.accent) {
-                                onInteract()
-                                onSwitchToPortrait()
-                            }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.StayCurrentPortrait,
-                            contentDescription = "Portrait player view",
-                            tint = Color.White,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = "Portrait",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    if (zoneOf("portrait", AtelierHudZone.TOP_BAR) == AtelierHudZone.TOP_BAR) {
+                        Row(
+                            modifier = Modifier
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .transparentPlayerGlass(cornerRadius = 50.dp)
+                                .kestrelButtonSpring(glowColor = hudAccent) {
+                                    onInteract()
+                                    onSwitchToPortrait()
+                                }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.StayCurrentPortrait,
+                                contentDescription = "Portrait player view",
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = "Portrait",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
 
@@ -282,19 +317,31 @@ fun KestrelCinemaPlayerHud(
                     )
                 }
 
-                // Right: Lock + Clock
+                // Right: Lock + any controls routed to TOP_BAR + Clock
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CinemaGlassCircleButton(
-                        icon = Icons.Outlined.Lock,
-                        contentDescription = "Lock controls",
-                        onClick = {
-                            onInteract()
-                            onToggleLock()
-                        }
-                    )
+                    if (zoneOf("pip", AtelierHudZone.BOTTOM_RIGHT) == AtelierHudZone.TOP_BAR) {
+                        CinemaGlassCircleButton(
+                            icon = Icons.Outlined.PictureInPictureAlt,
+                            contentDescription = "Picture in Picture",
+                            onClick = {
+                                onInteract()
+                                onEnterPip()
+                            }
+                        )
+                    }
+                    if (zoneOf("lock", AtelierHudZone.TOP_BAR) == AtelierHudZone.TOP_BAR) {
+                        CinemaGlassCircleButton(
+                            icon = Icons.Outlined.Lock,
+                            contentDescription = "Lock controls",
+                            onClick = {
+                                onInteract()
+                                onToggleLock()
+                            }
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .height(42.dp)
@@ -336,11 +383,11 @@ fun KestrelCinemaPlayerHud(
                 if (playerCust.showSkipButtons) {
                     CinemaGlassCircleButton(
                         icon = Icons.Outlined.Replay10,
-                        contentDescription = "Rewind 10 seconds",
+                        contentDescription = "Rewind ${deck.doubleTapJumpSeconds} seconds",
                         sizeDp = (48f * iconScale).toInt(),
                         onClick = {
                             onInteract()
-                            onSeekByMs(-10_000L)
+                            onSeekByMs(-seekJumpMs)
                         }
                     )
                 }
@@ -349,7 +396,7 @@ fun KestrelCinemaPlayerHud(
                     modifier = Modifier
                         .size((66f * iconScale).dp)
                         .clip(CircleShape)
-                        .background(colors.accent)
+                        .background(hudAccent)
                         .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                         .kestrelButtonSpring(glowColor = Color.White) {
                             onInteract()
@@ -360,7 +407,7 @@ fun KestrelCinemaPlayerHud(
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = colors.onAccent,
+                        tint = hudOnAccent,
                         modifier = Modifier.size((34f * iconScale).dp)
                     )
                 }
@@ -368,11 +415,11 @@ fun KestrelCinemaPlayerHud(
                 if (playerCust.showSkipButtons) {
                     CinemaGlassCircleButton(
                         icon = Icons.Outlined.Forward10,
-                        contentDescription = "Forward 10 seconds",
+                        contentDescription = "Forward ${deck.doubleTapJumpSeconds} seconds",
                         sizeDp = (48f * iconScale).toInt(),
                         onClick = {
                             onInteract()
-                            onSeekByMs(10_000L)
+                            onSeekByMs(seekJumpMs)
                         }
                     )
                 }
@@ -426,8 +473,8 @@ fun KestrelCinemaPlayerHud(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     KestrelInteractiveSeekTrack(
                         fraction = progressFraction,
-                        accentColor = colors.accent,
-                        trackHeightDp = playerCust.progressBarThicknessDp.coerceIn(3.5f, 8f),
+                        accentColor = hudAccent,
+                        trackHeightDp = trackHeightDp,
                         onSeekToFraction = { frac ->
                             onInteract()
                             onSeekToFraction(frac)
@@ -455,34 +502,19 @@ fun KestrelCinemaPlayerHud(
                     }
                 }
 
-                // Split Frosted Control Dock (Rearranged Kestrel Grouping)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .transparentPlayerGlass(cornerRadius = 18.dp)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Left Cluster: Content & Tracks (Episodes, Audio/CC, Stream)
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (details.episodes.size > 1) {
-                            CinemaDeckChip(
-                                icon = Icons.Outlined.VideoLibrary,
-                                label = "Episodes",
-                                onClick = {
-                                    onInteract()
-                                    onOpenEpisodesSheet()
-                                }
-                            )
-                        }
+                // Split Frosted Control Dock (Honors Playback HUD Studio button zone assignments)
+                val renderDockZone: @Composable (AtelierHudZone) -> Unit = { targetZone ->
+                    if (details.episodes.size > 1 && zoneOf("episodes", AtelierHudZone.BOTTOM_LEFT) == targetZone) {
+                        CinemaDeckChip(
+                            icon = Icons.Outlined.VideoLibrary,
+                            label = "Episodes",
+                            onClick = {
+                                onInteract()
+                                onOpenEpisodesSheet()
+                            }
+                        )
+                    }
+                    if (zoneOf("audio_cc", AtelierHudZone.BOTTOM_LEFT) == targetZone) {
                         CinemaDeckChip(
                             icon = Icons.Outlined.Subtitles,
                             label = if (activeSubtitleLabel.equals("Off", ignoreCase = true)) {
@@ -495,6 +527,8 @@ fun KestrelCinemaPlayerHud(
                                 onOpenAudioSubtitlesSheet()
                             }
                         )
+                    }
+                    if (zoneOf("ai_dub", AtelierHudZone.BOTTOM_LEFT) == targetZone) {
                         CinemaDeckChip(
                             icon = Icons.Outlined.RecordVoiceOver,
                             label = if (hindiDubActive) "Hindi Dub · ON" else "AI Dub",
@@ -503,6 +537,8 @@ fun KestrelCinemaPlayerHud(
                                 onOpenAiDubSheet()
                             }
                         )
+                    }
+                    if (zoneOf("server", AtelierHudZone.BOTTOM_LEFT) == targetZone) {
                         CinemaDeckChip(
                             icon = Icons.Outlined.Dns,
                             label = session.selectedSource.qualityLabel.ifBlank { "Server" },
@@ -512,12 +548,7 @@ fun KestrelCinemaPlayerHud(
                             }
                         )
                     }
-
-                    // Right Cluster: Playback Modifiers (Speed, Aspect, PiP, Portrait)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    if (zoneOf("speed", AtelierHudZone.BOTTOM_RIGHT) == targetZone) {
                         CinemaDeckChip(
                             icon = Icons.Outlined.Speed,
                             label = if (playbackSpeed == 1.0f) "1.0x" else "${playbackSpeed}x",
@@ -526,6 +557,8 @@ fun KestrelCinemaPlayerHud(
                                 onOpenSpeedSheet()
                             }
                         )
+                    }
+                    if (zoneOf("aspect", AtelierHudZone.BOTTOM_RIGHT) == targetZone) {
                         CinemaDeckChip(
                             icon = Icons.Outlined.AspectRatio,
                             label = aspectLabel,
@@ -534,6 +567,18 @@ fun KestrelCinemaPlayerHud(
                                 onCycleAspectRatio()
                             }
                         )
+                    }
+                    if (zoneOf("lock", AtelierHudZone.TOP_BAR) == targetZone) {
+                        CinemaDeckIconOnly(
+                            icon = Icons.Outlined.Lock,
+                            contentDescription = "Lock controls",
+                            onClick = {
+                                onInteract()
+                                onToggleLock()
+                            }
+                        )
+                    }
+                    if (zoneOf("pip", AtelierHudZone.BOTTOM_RIGHT) == targetZone) {
                         CinemaDeckIconOnly(
                             icon = Icons.Outlined.PictureInPictureAlt,
                             contentDescription = "Picture in Picture",
@@ -542,6 +587,8 @@ fun KestrelCinemaPlayerHud(
                                 onEnterPip()
                             }
                         )
+                    }
+                    if (zoneOf("portrait", AtelierHudZone.TOP_BAR) == targetZone) {
                         CinemaDeckIconOnly(
                             icon = Icons.Outlined.FullscreenExit,
                             contentDescription = "Exit to portrait player",
@@ -550,6 +597,35 @@ fun KestrelCinemaPlayerHud(
                                 onSwitchToPortrait()
                             }
                         )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .transparentPlayerGlass(cornerRadius = 18.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left Cluster
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        renderDockZone(AtelierHudZone.BOTTOM_LEFT)
+                    }
+
+                    // Right Cluster
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        renderDockZone(AtelierHudZone.BOTTOM_RIGHT)
                     }
                 }
             }

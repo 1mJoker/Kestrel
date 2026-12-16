@@ -70,13 +70,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
-import com.kestrel.core.designsystem.AnisuFloatingGlassNavBar
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
-import com.kestrel.core.designsystem.DefaultAnisuNavTabs
+import com.kestrel.core.designsystem.AtelierBackdropLayer
+import com.kestrel.core.designsystem.AtelierConfigurableNavBar
+import com.kestrel.core.designsystem.AtelierImmersiveModeEffect
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberAnisuNavScrollState
+import com.kestrel.core.download.HighSpeedDownloadManager
+import com.kestrel.core.preferences.AtelierNavTabId
+import com.kestrel.core.preferences.KestrelAtelierStore
+import com.kestrel.core.preferences.KestrelSystemDeckStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.AppUpdatesOverview
 import com.kestrel.domain.model.CatalogRow
@@ -177,10 +182,21 @@ fun KestrelAnisuShellHost(
     onClearDetailsCache: () -> Unit,
     modifier: Modifier = Modifier,
     dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground,
+    downloadManager: HighSpeedDownloadManager? = null,
     searchTabContent: (@Composable (onOpenExtensions: () -> Unit) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        KestrelAtelierStore.initialize(context)
+        KestrelSystemDeckStore.initialize(context)
+    }
+    AtelierImmersiveModeEffect()
+
     // rememberSaveable so the selected tab survives opening a Details page and coming back.
-    var selectedTab by rememberSaveable { mutableStateOf(0) } // 0=Home, 1=Search, 2=Reader, 3=Schedule, 4=Profile
+    var selectedTabName by rememberSaveable { mutableStateOf(AtelierNavTabId.HOME.name) }
+    val selectedTab = remember(selectedTabName) {
+        runCatching { AtelierNavTabId.valueOf(selectedTabName) }.getOrDefault(AtelierNavTabId.HOME)
+    }
     var showingSettings by rememberSaveable { mutableStateOf(false) }
     var settingsInitialRouteName by rememberSaveable { mutableStateOf(AuraSettingsRoute.ROOT.name) }
     var showingNotifications by rememberSaveable { mutableStateOf(false) }
@@ -200,19 +216,19 @@ fun KestrelAnisuShellHost(
         showingMusicOverlay = false
     }
     // Non-Home tab back handling (when Settings is active, AnisuSettingsHubScreen handles its own BackHandler!)
-    BackHandler(enabled = !showingSettings && !showingNotifications && !showingMusicOverlay && selectedTab != 0) {
-        selectedTab = 0
+    BackHandler(enabled = !showingSettings && !showingNotifications && !showingMusicOverlay && selectedTab != AtelierNavTabId.HOME) {
+        selectedTabName = AtelierNavTabId.HOME.name
     }
 
     val scrollState = rememberAnisuNavScrollState()
 
-    LaunchedEffect(showingMusicOverlay, showingSettings) {
-        onMusicOverlayVisibilityChanged(showingMusicOverlay && !showingSettings)
+    LaunchedEffect(showingMusicOverlay, showingSettings, selectedTab) {
+        onMusicOverlayVisibilityChanged((showingMusicOverlay || selectedTab == AtelierNavTabId.MUSIC) && !showingSettings)
     }
 
     LaunchedEffect(selectedTab, showingSettings, showingNotifications, showingMusicOverlay) {
         scrollState.show()
-        if (selectedTab == 3) {
+        if (selectedTab == AtelierNavTabId.SCHEDULE) {
             onEnsureScheduleLoaded()
         }
     }
@@ -220,6 +236,9 @@ fun KestrelAnisuShellHost(
     val favoriteIds = remember(favorites) { favorites.map { it.mediaId }.toSet() }
     val unreadCount = remember(notificationPreferences.enabled, notificationHistory) {
         if (!notificationPreferences.enabled) 0 else notificationHistory.count { !it.isRead }
+    }
+    val trackedAnimeCount = remember(watching, completed, favorites) {
+        (watching.map { it.mediaId } + completed.map { it.mediaId } + favorites.map { it.mediaId }).toSet().size
     }
 
     Box(
@@ -254,11 +273,15 @@ fun KestrelAnisuShellHost(
                 isLoadingUpdatesOverview = isLoadingUpdatesOverview,
                 onRefreshUpdatesOverview = onRefreshUpdatesOverview,
                 activeProfile = activeProfile,
-                onOpenSearchForPick = onOpenSearchForPick
+                onOpenSearchForPick = onOpenSearchForPick,
+                catalogRows = catalogRows,
+                activeProviderName = activeProviderName,
+                downloadManager = downloadManager,
+                animeCount = trackedAnimeCount
             )
         } else {
             when (selectedTab) {
-                0 -> AnisuHomeScreen(
+                AtelierNavTabId.HOME -> AnisuHomeScreen(
                     heroItems = heroItems,
                     catalogRows = catalogRows,
                     favoriteIds = favoriteIds,
@@ -277,7 +300,7 @@ fun KestrelAnisuShellHost(
                     onPlayMedia = onPlayMedia,
                     dynamicBackgroundEnabled = dynamicBackgroundEnabled
                 )
-                1 -> {
+                AtelierNavTabId.SEARCH -> {
                     val openExtensionsFromSearch = {
                         settingsInitialRouteName = AuraSettingsRoute.EXTENSIONS_HUB.name
                         showingSettings = true
@@ -302,7 +325,7 @@ fun KestrelAnisuShellHost(
                         )
                     }
                 }
-                2 -> AuraReaderHubScreen(
+                AtelierNavTabId.READER -> AuraReaderHubScreen(
                     settings = settings,
                     onOpenSources = {
                         settingsInitialRouteName = AuraSettingsRoute.MANGA_NOVEL_HUB.name
@@ -314,7 +337,7 @@ fun KestrelAnisuShellHost(
                     onOpenNovelProvider = onOpenNovelProvider,
                     onContinueNovelChapter = onContinueNovelChapter
                 )
-                3 -> AnisuScheduleScreen(
+                AtelierNavTabId.SCHEDULE -> AnisuScheduleScreen(
                     scheduleItems = scheduleItems,
                     settings = settings,
                     onToggleNotify = onToggleScheduleNotify,
@@ -333,7 +356,7 @@ fun KestrelAnisuShellHost(
                         )
                     }
                 )
-                4 -> AnisuProfileScreen(
+                AtelierNavTabId.PROFILE -> AnisuProfileScreen(
                     profileName = profileName,
                     activeProfile = activeProfile,
                     connectedProviderLabel = connectedProviderLabel,
@@ -374,16 +397,79 @@ fun KestrelAnisuShellHost(
                         )
                     }
                 )
+                AtelierNavTabId.EXTENSIONS -> AnisuSettingsHubScreen(
+                    settings = settings,
+                    currentUiLayoutMode = currentUiLayoutMode,
+                    connectedAccountSummary = connectedProviderLabel,
+                    appVersionName = appVersionName,
+                    onUpdateSettings = onUpdateSettings,
+                    onSelectUiLayoutMode = onSelectUiLayoutMode,
+                    onOpenIntegrations = {
+                        settingsInitialRouteName = AuraSettingsRoute.INTEGRATIONS_AUTH.name
+                        showingSettings = true
+                    },
+                    onOpenExtensions = {},
+                    onCheckForUpdates = onCheckForUpdates,
+                    onCreateBackup = onCreateBackup,
+                    onRestoreBackup = onRestoreBackup,
+                    onClearDetailsCache = onClearDetailsCache,
+                    onBack = { selectedTabName = AtelierNavTabId.HOME.name },
+                    initialRoute = AuraSettingsRoute.EXTENSIONS_HUB,
+                    updatesOverview = updatesOverview,
+                    isLoadingUpdatesOverview = isLoadingUpdatesOverview,
+                    onRefreshUpdatesOverview = onRefreshUpdatesOverview,
+                    activeProfile = activeProfile,
+                    onOpenSearchForPick = onOpenSearchForPick,
+                    catalogRows = catalogRows,
+                    activeProviderName = activeProviderName,
+                    downloadManager = downloadManager,
+                    animeCount = trackedAnimeCount
+                )
+                AtelierNavTabId.MUSIC -> AuraMusicScreen(
+                    activeProfile = activeProfile,
+                    settings = settings,
+                    onClose = { selectedTabName = AtelierNavTabId.HOME.name },
+                    modifier = Modifier.fillMaxSize()
+                )
+                AtelierNavTabId.IPTV -> {
+                    LaunchedEffect(Unit) {
+                        onOpenIptv()
+                        selectedTabName = AtelierNavTabId.HOME.name
+                    }
+                    AnisuHomeScreen(
+                        heroItems = heroItems,
+                        catalogRows = catalogRows,
+                        favoriteIds = favoriteIds,
+                        settings = settings,
+                        onOpenDetails = onOpenDetails,
+                        onToggleFavorite = onToggleFavorite,
+                        onOpenNotifications = { showingNotifications = true },
+                        heroDetails = heroDetails,
+                        onRequestHeroDetails = onRequestHeroDetails,
+                        activeProviderName = activeProviderName,
+                        onOpenProviderPicker = onOpenProviderPicker,
+                        unreadNotificationCount = unreadCount,
+                        isLoading = isCatalogLoading,
+                        providerErrors = catalogErrors,
+                        onRetryCatalog = onRetryCatalog,
+                        onPlayMedia = onPlayMedia,
+                        dynamicBackgroundEnabled = dynamicBackgroundEnabled
+                    )
+                }
             }
 
-            // Frosted Glass Physics-Sliding Bottom Navigation Bar (Auto-hides on downward scroll)
-            AnisuFloatingGlassNavBar(
-                tabs = DefaultAnisuNavTabs,
-                selectedIndex = selectedTab,
-                onSelectTab = { selectedTab = it },
-                navSettings = settings.navBar,
-                blurSettings = settings.frostedBlur,
-                colorSwatch = settings.colorSwatch,
+            // Configurable Aura Glass / Dynamic Capsule / Edge Dock Bottom Navigation Bar
+            // Extensions, IPTV & Music stay hidden by default and appear once enabled in Dock & Interface Forge.
+            AtelierConfigurableNavBar(
+                selectedTab = selectedTab,
+                onSelectTab = { tapped ->
+                    if (tapped == AtelierNavTabId.IPTV) {
+                        onOpenIptv()
+                    } else {
+                        selectedTabName = tapped.name
+                    }
+                },
+                settings = settings,
                 hidden = scrollState.isNavHidden || showingNotifications || showingMusicOverlay,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
@@ -488,7 +574,7 @@ private fun AuraNotificationsOverlay(
     val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(settings = settings)
+        AtelierBackdropLayer(settings = settings)
 
         Column(modifier = Modifier.fillMaxSize()) {
             AnisuFrostedTopBar(

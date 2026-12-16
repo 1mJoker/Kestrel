@@ -4,6 +4,7 @@ package com.kestrel.feature.settings.atelier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,43 +14,39 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Animation
-import androidx.compose.material.icons.outlined.BlurOn
-import androidx.compose.material.icons.outlined.DashboardCustomize
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.LiveTv
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.PlayCircleOutline
-import androidx.compose.material.icons.outlined.Reorder
-import androidx.compose.material.icons.outlined.RoundedCorner
-import androidx.compose.material.icons.outlined.Style
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.CropSquare
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,521 +57,452 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
+import com.kestrel.core.designsystem.atelierIconShapeFor
+import com.kestrel.core.designsystem.computeOnAccent
 import com.kestrel.core.designsystem.iconVector
 import com.kestrel.core.designsystem.rememberAtelierAccentColor
-import com.kestrel.core.preferences.AtelierCarouselStyle
-import com.kestrel.core.preferences.AtelierDockLayout
-import com.kestrel.core.preferences.AtelierDockTabId
+import com.kestrel.core.preferences.AtelierCarouselPreset
+import com.kestrel.core.preferences.AtelierHistoryCardPreset
 import com.kestrel.core.preferences.AtelierIconShape
-import com.kestrel.core.preferences.AtelierNavIndicatorStyle
-import com.kestrel.core.preferences.AtelierResumeCardStyle
-import com.kestrel.core.preferences.AtelierRowTileStyle
+import com.kestrel.core.preferences.AtelierNavBarPreset
+import com.kestrel.core.preferences.AtelierNavTabId
+import com.kestrel.core.preferences.AtelierSettingsTilePreset
 import com.kestrel.core.preferences.KestrelAtelierStore
+import com.kestrel.core.preferences.defaultAtelierHiddenTabs
+import com.kestrel.core.preferences.defaultAtelierVisibleTabs
 import com.kestrel.domain.model.AnisuUiRedesignSettings
-import java.util.Locale
 import kotlin.math.roundToInt
 
+/**
+ * Dock & Interface Forge:
+ * - Bottom Navigation Bar Tab Manager: enable/disable optional Extensions, IPTV, and Music tabs
+ *   (all 3 hidden by default until user adds them!), plus reorder visible tabs live.
+ * - Dock Style (Aura Glass / Dynamic Capsule / Edge Dock), Translucency & Bottom Margin.
+ * - Resume Shelf, Hero Carousel Style & Motion, Settings Surface Style & 14 Icon Shapes.
+ * - Immersive Fullscreen, Reduce Motion, Glow/Radius/Blur/Roundness/Speed multipliers.
+ */
 @Composable
 fun CanvasDockWorkbenchPage(
     settings: AnisuUiRedesignSettings,
     onOpenPosterShowcase: () -> Unit,
     onOpenTitleStage: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
     val dock = atelier.canvasDock
     val accent = rememberAtelierAccentColor(settings)
+    val onAccent = computeOnAccent(accent)
 
-    var showReorderDialog by remember { mutableStateOf(false) }
-    var showGalleryDialog by remember { mutableStateOf(false) }
-    var showIconShapesDialog by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        AnisuFrostedTopBar(
+            title = "Dock & Interface Forge",
+            subtitle = "Navigation tabs (Extensions, IPTV, Music), shapes & glass depth",
+            onBack = onBack,
+            blurSettings = settings.frostedBlur
+        )
 
-    Box(modifier = Modifier.fillMaxSize()) {
         WithoutPlatformOverscroll {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Interface Styling shortcuts
                 item {
-                    AtelierSectionHeader("Interface Styling")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AtelierSectionHeader("Active Bottom Dock Tabs (${dock.visibleTabs.size})")
+                        TextButton(
+                            onClick = {
+                                KestrelAtelierStore.updateCanvasDock {
+                                    it.copy(
+                                        visibleTabs = defaultAtelierVisibleTabs(),
+                                        hiddenTabs = defaultAtelierHiddenTabs()
+                                    )
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Rounded.RestartAlt, null, tint = accent, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Reset", color = accent, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                item {
                     AtelierCardGroup {
-                        AtelierNavigationRow(
-                            icon = Icons.Outlined.DashboardCustomize,
-                            title = "Component Gallery",
-                            subtitle = "History cards, carousels, nav indicator & settings tile style",
+                        dock.visibleTabs.forEachIndexed { idx, tab ->
+                            if (idx > 0) AtelierRowDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AtelierPrefixIcon(icon = tab.iconVector(), accent = accent, sizeDp = 36.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(tab.displayLabel, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = if (tab.isOptionalExtra) "Optional quick tab · Direct access" else "Core navigation tab",
+                                        color = Color.White.copy(alpha = 0.54f),
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx > 0) {
+                                            KestrelAtelierStore.updateCanvasDock { cfg ->
+                                                val list = cfg.visibleTabs.toMutableList()
+                                                val moved = list.removeAt(idx)
+                                                list.add(idx - 1, moved)
+                                                cfg.copy(visibleTabs = list)
+                                            }
+                                        }
+                                    },
+                                    enabled = idx > 0
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ArrowUpward,
+                                        "Move up",
+                                        tint = if (idx > 0) Color.White else Color.White.copy(alpha = 0.22f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx < dock.visibleTabs.lastIndex) {
+                                            KestrelAtelierStore.updateCanvasDock { cfg ->
+                                                val list = cfg.visibleTabs.toMutableList()
+                                                val moved = list.removeAt(idx)
+                                                list.add(idx + 1, moved)
+                                                cfg.copy(visibleTabs = list)
+                                            }
+                                        }
+                                    },
+                                    enabled = idx < dock.visibleTabs.lastIndex
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ArrowDownward,
+                                        "Move down",
+                                        tint = if (idx < dock.visibleTabs.lastIndex) Color.White else Color.White.copy(alpha = 0.22f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                if (tab != AtelierNavTabId.HOME && dock.visibleTabs.size > 2) {
+                                    IconButton(
+                                        onClick = {
+                                            KestrelAtelierStore.updateCanvasDock { cfg ->
+                                                cfg.copy(
+                                                    visibleTabs = cfg.visibleTabs - tab,
+                                                    hiddenTabs = (cfg.hiddenTabs + tab).distinct()
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.RemoveCircleOutline,
+                                            "Hide tab",
+                                            tint = Color(0xFFFF8A80),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (dock.hiddenTabs.isNotEmpty()) {
+                    item { AtelierSectionHeader("Available Optional Tabs (Hidden by Default)") }
+
+                    item {
+                        AtelierCardGroup {
+                            dock.hiddenTabs.forEachIndexed { idx, tab ->
+                                if (idx > 0) AtelierRowDivider()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            KestrelAtelierStore.updateCanvasDock { cfg ->
+                                                cfg.copy(
+                                                    visibleTabs = (cfg.visibleTabs + tab).distinct(),
+                                                    hiddenTabs = cfg.hiddenTabs - tab
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AtelierPrefixIcon(icon = tab.iconVector(), accent = accent, sizeDp = 36.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(tab.displayLabel, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = when (tab) {
+                                                AtelierNavTabId.EXTENSIONS -> "Pin Extensions & Repositories directly to bottom dock"
+                                                AtelierNavTabId.IPTV -> "Pin live IPTV channels directly from Profile to dock"
+                                                AtelierNavTabId.MUSIC -> "Pin Aura Music player directly from Profile to dock"
+                                                else -> "Tap to add back to bottom dock"
+                                            },
+                                            color = Color.White.copy(alpha = 0.56f),
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+                                    Icon(Icons.Rounded.AddCircleOutline, "Add tab", tint = accent, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item { AtelierSectionHeader("Dock Style & Layout Studios") }
+
+                item {
+                    AtelierCardGroup {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("Navigation Bar Style", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            AtelierSegmentedBar(
+                                options = AtelierNavBarPreset.entries.map { it to it.displayLabel },
+                                selected = dock.navBarPreset,
+                                accent = accent,
+                                onSelect = { preset ->
+                                    KestrelAtelierStore.updateCanvasDock { it.copy(navBarPreset = preset) }
+                                }
+                            )
+                        }
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.BlurOn,
+                            title = "Translucent Glass Dock",
+                            subtitle = "Blend floating bottom dock softly over artwork",
+                            checked = dock.translucentNav,
                             accent = accent,
-                            onClick = { showGalleryDialog = true }
+                            onCheckedChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(translucentNav = v) } }
+                        )
+                        AtelierRowDivider()
+                        AtelierSliderRow(
+                            icon = Icons.Rounded.ViewDay,
+                            title = "Dock Bottom Lift",
+                            subtitle = "Vertical margin above system gesture bar",
+                            value = dock.navBottomMarginDp.toFloat(),
+                            valueRange = 0f..32f,
+                            displayValue = "${dock.navBottomMarginDp} dp",
+                            accent = accent,
+                            onValueChange = { raw ->
+                                KestrelAtelierStore.updateCanvasDock { it.copy(navBottomMarginDp = raw.roundToInt()) }
+                            }
                         )
                         AtelierRowDivider()
                         AtelierNavigationRow(
-                            icon = Icons.Outlined.Style,
-                            title = "Tile Prefix Icon Shape",
-                            subtitle = dock.tileIconShape.label,
-                            accent = accent,
-                            onClick = { showIconShapesDialog = true }
-                        )
-                        AtelierRowDivider()
-                        AtelierNavigationRow(
-                            icon = Icons.Outlined.ViewAgenda,
-                            title = "Poster Showcase Tuner",
-                            subtitle = "Preview active provider's first 3 anime posters, presets & ratio",
+                            icon = Icons.Rounded.Style,
+                            title = "Poster Frame Tuner",
+                            subtitle = "Live provider posters, card presets, scale & aspect ratio",
                             accent = accent,
                             onClick = onOpenPosterShowcase
                         )
                         AtelierRowDivider()
                         AtelierNavigationRow(
-                            icon = Icons.Outlined.Tune,
-                            title = "Title Stage & Detail Edit Studio",
-                            subtitle = "Drag Play, Watchlist & Download anywhere + backdrop blur scope",
+                            icon = Icons.Rounded.Layers,
+                            title = "Detail Stage Designer",
+                            subtitle = "Drag layout, tab order, action icon size & shape, backdrop blur",
                             accent = accent,
                             onClick = onOpenTitleStage
                         )
                     }
                 }
 
-                // Optional Navigation Tabs (Extensions, IPTV, Music — hidden by default!)
-                item {
-                    AtelierSectionHeader("Optional Navigation Tabs")
-                    AtelierCardGroup {
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.Extension,
-                            title = "Show Extensions in Nav Bar",
-                            subtitle = "Hidden by default · Direct shortcut to Kestrel's Extensions Hub",
-                            checked = AtelierDockTabId.EXTENSIONS in dock.visibleTabs,
-                            accent = accent,
-                            onCheckedChange = { enabled ->
-                                KestrelAtelierStore.setTabEnabled(AtelierDockTabId.EXTENSIONS, enabled)
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.LiveTv,
-                            title = "Show IPTV in Nav Bar",
-                            subtitle = "Hidden by default · Connects directly to Profile's IPTV system",
-                            checked = AtelierDockTabId.IPTV in dock.visibleTabs,
-                            accent = accent,
-                            onCheckedChange = { enabled ->
-                                KestrelAtelierStore.setTabEnabled(AtelierDockTabId.IPTV, enabled)
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.MusicNote,
-                            title = "Show Music in Nav Bar",
-                            subtitle = "Hidden by default · Connects directly to Profile's Aura Music hub",
-                            checked = AtelierDockTabId.MUSIC in dock.visibleTabs,
-                            accent = accent,
-                            onCheckedChange = { enabled ->
-                                KestrelAtelierStore.setTabEnabled(AtelierDockTabId.MUSIC, enabled)
-                            }
-                        )
-                    }
-                }
+                item { AtelierSectionHeader("Components & 14 Icon Shapes") }
 
-                // Navigation & Home Layout
                 item {
-                    AtelierSectionHeader("Navigation & Home Layout")
                     AtelierCardGroup {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Dock Architecture",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Choose between floating compact dock or classic direct tab bar",
-                                color = Color.White.copy(alpha = 0.58f),
-                                fontSize = 12.sp
-                            )
-                            Spacer(Modifier.height(10.dp))
+                            Text("Resume Shelf Card Style", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
                             AtelierSegmentedBar(
-                                options = AtelierDockLayout.entries.map { it to it.label },
-                                selected = dock.dockLayout,
+                                options = AtelierHistoryCardPreset.entries.map { it to it.displayLabel },
+                                selected = dock.resumeCardPreset,
                                 accent = accent,
-                                onSelect = { layout ->
-                                    KestrelAtelierStore.updateCanvasDock { it.copy(dockLayout = layout) }
-                                }
+                                onSelect = { p -> KestrelAtelierStore.updateCanvasDock { it.copy(resumeCardPreset = p) } }
                             )
+                            Spacer(Modifier.height(14.dp))
+                            Text("Featured Hero Stage Style", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            AtelierSegmentedBar(
+                                options = AtelierCarouselPreset.entries.map { it to it.displayLabel },
+                                selected = dock.carouselPreset,
+                                accent = accent,
+                                onSelect = { p -> KestrelAtelierStore.updateCanvasDock { it.copy(carouselPreset = p) } }
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text("Settings Surface Style", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            AtelierSegmentedBar(
+                                options = AtelierSettingsTilePreset.entries.map { it to it.displayLabel },
+                                selected = dock.settingsTilePreset,
+                                accent = accent,
+                                onSelect = { p -> KestrelAtelierStore.updateCanvasDock { it.copy(settingsTilePreset = p) } }
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text("Prefix Icon Container Shape", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AtelierIconShape.entries.forEach { shapeOption ->
+                                    val selected = shapeOption == dock.prefixIconShape
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (selected) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+                                            .border(
+                                                1.dp,
+                                                if (selected) accent else Color.White.copy(alpha = 0.08f),
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable {
+                                                KestrelAtelierStore.updateCanvasDock { it.copy(prefixIconShape = shapeOption) }
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(atelierIconShapeFor(shapeOption))
+                                                .background(if (selected) accent else Color.White.copy(alpha = 0.22f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (selected) onAccent else Color.White)
+                                            )
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = shapeOption.displayLabel,
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
                         }
                         AtelierRowDivider()
-                        AtelierNavigationRow(
-                            icon = Icons.Outlined.Reorder,
-                            title = "Reorder & Manage Navigation Tabs",
-                            subtitle = "${dock.visibleTabs.size} visible · ${dock.hiddenTabs.size} hidden",
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.History,
+                            title = "Show Continue Watching Shelf",
+                            subtitle = "Display quick resume strip on Home screen",
+                            checked = dock.showResumeShelf,
                             accent = accent,
-                            onClick = { showReorderDialog = true }
+                            onCheckedChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(showResumeShelf = v) } }
                         )
                         AtelierRowDivider()
                         AtelierToggleRow(
-                            icon = Icons.Outlined.BlurOn,
-                            title = "Translucent Navigation Bar",
-                            subtitle = "Apply frosted translucent surface to the bottom dock",
-                            checked = dock.translucentNav,
+                            icon = Icons.Rounded.ViewCarousel,
+                            title = "Hero Auto-Scroll Motion",
+                            subtitle = "Smoothly advance featured titles in hero carousel",
+                            checked = dock.carouselMotion,
                             accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(translucentNav = v) }
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierSliderRow(
-                            icon = Icons.Outlined.Tune,
-                            title = "Bottom Nav Bar Margin",
-                            subtitle = "Adjust horizontal inset margin of the navigation dock",
-                            value = dock.bottomNavMarginDp,
-                            valueRange = 0f..100f,
-                            displayValue = "${dock.bottomNavMarginDp.roundToInt()}",
-                            accent = accent,
-                            onValueChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(bottomNavMarginDp = v) }
-                            }
+                            onCheckedChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(carouselMotion = v) } }
                         )
                         AtelierRowDivider()
                         AtelierToggleRow(
-                            icon = Icons.Outlined.ViewAgenda,
-                            title = "Classic Simple Home Header",
-                            subtitle = "Use compact classic header bar on home screens",
-                            checked = dock.useLegacyHeader,
+                            icon = Icons.Rounded.Fullscreen,
+                            title = "Immersive Fullscreen Mode",
+                            subtitle = "Hide system status and navigation bars edge-to-edge",
+                            checked = dock.immersiveFullscreen,
                             accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(useLegacyHeader = v) }
-                            }
+                            onCheckedChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(immersiveFullscreen = v) } }
                         )
                         AtelierRowDivider()
                         AtelierToggleRow(
-                            icon = Icons.Outlined.PlayCircleOutline,
-                            title = "Continue Watching Bar on Home",
-                            subtitle = "Display quick-resume bar above the bottom navigation dock",
-                            checked = dock.showContinueWatchingBar,
+                            icon = Icons.Rounded.Animation,
+                            title = "Reduce Interface Animations",
+                            subtitle = "Snappier transitions with minimal motion overhead",
+                            checked = dock.disableAnimations,
                             accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock {
-                                    it.copy(showContinueWatchingBar = v)
-                                }
-                            }
+                            onCheckedChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(disableAnimations = v) } }
                         )
                     }
                 }
 
-                // Motion & Display
-                item {
-                    AtelierSectionHeader("Motion & Viewport")
-                    AtelierCardGroup {
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.Animation,
-                            title = "Enable Carousel Motion",
-                            subtitle = "Smooth physics animations across carousels and media rows",
-                            checked = dock.enableCarouselAnimation,
-                            accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock {
-                                    it.copy(enableCarouselAnimation = v)
-                                }
-                            }
-                        )
-                        AtelierRowDivider()
-                        AtelierToggleRow(
-                            icon = Icons.Outlined.Fullscreen,
-                            title = "Immersive Edge Mode",
-                            subtitle = "Hide system status and gesture bars while browsing",
-                            checked = dock.immersiveMode,
-                            accent = accent,
-                            onCheckedChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(immersiveMode = v) }
-                            }
-                        )
-                    }
-                }
+                item { AtelierSectionHeader("Glass, Geometry & Tempo Multipliers") }
 
-                // Visual Effects & Tuning
                 item {
-                    AtelierSectionHeader("Visual Effects & Tuning")
                     AtelierCardGroup {
                         AtelierSliderRow(
-                            icon = Icons.Outlined.LightMode,
-                            title = "Glow Multiplier",
-                            subtitle = "Adjust ambient element glow intensity",
+                            icon = Icons.Rounded.BrightnessHigh,
+                            title = "Ambient Glow Multiplier",
+                            subtitle = "Intensity of Aura Glass highlight bloom",
                             value = dock.glowMultiplier,
-                            valueRange = 0f..2.5f,
-                            displayValue = String.format(Locale.US, "%.1f", dock.glowMultiplier),
+                            valueRange = 0f..1.6f,
+                            displayValue = "${(dock.glowMultiplier * 100).roundToInt()}%",
                             accent = accent,
-                            onValueChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(glowMultiplier = v) }
-                            }
+                            onValueChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(glowMultiplier = v) } }
                         )
                         AtelierRowDivider()
                         AtelierSliderRow(
-                            icon = Icons.Outlined.RoundedCorner,
-                            title = "Radius Multiplier",
-                            subtitle = "Adjust corner curvature across cards and panels",
+                            icon = Icons.Rounded.RoundedCorner,
+                            title = "Corner Radius Multiplier",
+                            subtitle = "Global curve scale for panels, pills & sheets",
                             value = dock.radiusMultiplier,
-                            valueRange = 0.4f..1.6f,
-                            displayValue = String.format(Locale.US, "%.1f", dock.radiusMultiplier),
+                            valueRange = 0.5f..1.5f,
+                            displayValue = "${(dock.radiusMultiplier * 100).roundToInt()}%",
                             accent = accent,
-                            onValueChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(radiusMultiplier = v) }
-                            }
+                            onValueChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(radiusMultiplier = v) } }
                         )
                         AtelierRowDivider()
                         AtelierSliderRow(
-                            icon = Icons.Outlined.BlurOn,
-                            title = "Blur Multiplier",
-                            subtitle = "Adjust glass backdrop diffusion radius",
+                            icon = Icons.Rounded.BlurOn,
+                            title = "Backdrop Blur Multiplier",
+                            subtitle = "Strength of frosted blur across detail stages",
                             value = dock.blurMultiplier,
-                            valueRange = 0f..4.5f,
-                            displayValue = String.format(Locale.US, "%.1f", dock.blurMultiplier),
+                            valueRange = 0.5f..1.6f,
+                            displayValue = "${(dock.blurMultiplier * 100).roundToInt()}%",
                             accent = accent,
-                            onValueChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(blurMultiplier = v) }
-                            }
+                            onValueChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(blurMultiplier = v) } }
                         )
                         AtelierRowDivider()
                         AtelierSliderRow(
-                            icon = Icons.Outlined.RoundedCorner,
-                            title = "Card Roundness",
-                            subtitle = "Adjust corner roundness of all media posters",
-                            value = dock.cardRoundness,
-                            valueRange = 0.2f..2.0f,
-                            displayValue = String.format(Locale.US, "%.1f", dock.cardRoundness),
+                            icon = Icons.Rounded.CropSquare,
+                            title = "Poster Card Roundness",
+                            subtitle = "Corner curvature of catalog poster frames",
+                            value = dock.cardRoundnessDp.toFloat(),
+                            valueRange = 4f..28f,
+                            displayValue = "${dock.cardRoundnessDp} dp",
                             accent = accent,
-                            onValueChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock { it.copy(cardRoundness = v) }
-                            }
+                            onValueChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(cardRoundnessDp = v.roundToInt()) } }
                         )
                         AtelierRowDivider()
                         AtelierSliderRow(
-                            icon = Icons.Outlined.Animation,
-                            title = "Card Animation Duration",
-                            subtitle = "Adjust card press and entrance timing speed",
-                            value = dock.cardAnimationDurationMs.toFloat(),
-                            valueRange = 60f..500f,
-                            displayValue = "${dock.cardAnimationDurationMs}ms",
+                            icon = Icons.Rounded.Speed,
+                            title = "Transition Tempo",
+                            subtitle = "Animation duration scale across screens",
+                            value = dock.animationSpeedMultiplier,
+                            valueRange = 0.5f..1.5f,
+                            displayValue = String.format("%.2fx", dock.animationSpeedMultiplier),
                             accent = accent,
-                            onValueChange = { v ->
-                                KestrelAtelierStore.updateCanvasDock {
-                                    it.copy(cardAnimationDurationMs = v.roundToInt())
-                                }
-                            }
+                            onValueChange = { v -> KestrelAtelierStore.updateCanvasDock { it.copy(animationSpeedMultiplier = v) } }
                         )
                     }
                 }
             }
         }
-
-        AnisuFrostedTopBar(
-            title = "Canvas & Dock",
-            onBack = onBack,
-            blurSettings = settings.frostedBlur
-        )
-    }
-
-    // Reorder Navigation Tabs Dialog
-    if (showReorderDialog) {
-        AlertDialog(
-            onDismissRequest = { showReorderDialog = false },
-            containerColor = Color(0xFF141720),
-            title = { Text("Reorder Navigation Tabs", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Visible Tabs", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    dock.visibleTabs.forEachIndexed { idx, tab ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(accent.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("${idx + 1}", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Icon(tab.iconVector(), null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(tab.label, color = Color.White, modifier = Modifier.weight(1f), fontSize = 14.sp)
-                            IconButton(
-                                onClick = { KestrelAtelierStore.moveVisibleTab(idx, idx - 1) },
-                                enabled = idx > 0,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = Color.White)
-                            }
-                            IconButton(
-                                onClick = { KestrelAtelierStore.moveVisibleTab(idx, idx + 1) },
-                                enabled = idx < dock.visibleTabs.lastIndex,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = Color.White)
-                            }
-                            if (!tab.isLockedVisible) {
-                                IconButton(
-                                    onClick = { KestrelAtelierStore.setTabEnabled(tab, false) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(Icons.Outlined.VisibilityOff, "Hide tab", tint = Color(0xFFF87171))
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-                    Text("Hidden Tabs", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    if (dock.hiddenTabs.isEmpty()) {
-                        Text(
-                            "All tabs are currently visible.",
-                            color = Color.White.copy(alpha = 0.45f),
-                            fontSize = 12.sp
-                        )
-                    } else {
-                        dock.hiddenTabs.forEach { tab ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White.copy(alpha = 0.03f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(tab.iconVector(), null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Text(tab.label, color = Color.White.copy(alpha = 0.78f), modifier = Modifier.weight(1f))
-                                IconButton(
-                                    onClick = { KestrelAtelierStore.setTabEnabled(tab, true) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(Icons.Outlined.Visibility, "Show tab", tint = accent)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showReorderDialog = false }) {
-                    Text("Done", color = accent, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
-
-    // Component Gallery Dialog
-    if (showGalleryDialog) {
-        AlertDialog(
-            onDismissRequest = { showGalleryDialog = false },
-            containerColor = Color(0xFF141720),
-            title = { Text("Component Gallery", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text("History Card Style", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    AtelierSegmentedBar(
-                        options = AtelierResumeCardStyle.entries.map { it to it.label },
-                        selected = dock.resumeCardStyle,
-                        accent = accent,
-                        onSelect = { style ->
-                            KestrelAtelierStore.updateCanvasDock { it.copy(resumeCardStyle = style) }
-                        }
-                    )
-
-                    Text("Featured Carousel", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    AtelierSegmentedBar(
-                        options = AtelierCarouselStyle.entries.map { it to it.label },
-                        selected = dock.carouselStyle,
-                        accent = accent,
-                        onSelect = { style ->
-                            KestrelAtelierStore.updateCanvasDock { it.copy(carouselStyle = style) }
-                        }
-                    )
-
-                    Text("Navigation Bar Style", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    AtelierSegmentedBar(
-                        options = AtelierNavIndicatorStyle.entries.map { it to it.label },
-                        selected = dock.navIndicatorStyle,
-                        accent = accent,
-                        onSelect = { style ->
-                            KestrelAtelierStore.updateCanvasDock { it.copy(navIndicatorStyle = style) }
-                        }
-                    )
-
-                    Text("Settings Tile Style", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    AtelierSegmentedBar(
-                        options = AtelierRowTileStyle.entries.map { it to it.label },
-                        selected = dock.rowTileStyle,
-                        accent = accent,
-                        onSelect = { style ->
-                            KestrelAtelierStore.updateCanvasDock { it.copy(rowTileStyle = style) }
-                        }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showGalleryDialog = false }) {
-                    Text("Done", color = accent, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
-
-    // Tile Icon Shapes Dialog (All 14 M3 Expressive Shapes)
-    if (showIconShapesDialog) {
-        AlertDialog(
-            onDismissRequest = { showIconShapesDialog = false },
-            containerColor = Color(0xFF141720),
-            title = { Text("Tile Prefix Icon Shapes", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AtelierIconShape.entries.forEach { shapeOpt ->
-                        val active = dock.tileIconShape == shapeOpt
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) Color.White.copy(alpha = 0.09f) else Color.Transparent)
-                                .clickable {
-                                    KestrelAtelierStore.updateCanvasDock { it.copy(tileIconShape = shapeOpt) }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AtelierPrefixIcon(
-                                icon = Icons.Outlined.Style,
-                                accent = accent,
-                                shapeOverride = shapeOpt
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(shapeOpt.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(shapeOpt.description, color = Color.White.copy(alpha = 0.56f), fontSize = 11.5.sp)
-                            }
-                            if (active) {
-                                Icon(Icons.Rounded.Check, null, tint = accent, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showIconShapesDialog = false }) {
-                    Text("Done", color = accent, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
     }
 }

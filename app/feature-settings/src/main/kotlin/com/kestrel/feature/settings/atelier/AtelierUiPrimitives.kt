@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -30,174 +28,119 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.AuraToggleSwitch
+import com.kestrel.core.designsystem.atelierIconShapeFor
 import com.kestrel.core.designsystem.computeOnAccent
 import com.kestrel.core.preferences.AtelierIconShape
-import com.kestrel.core.preferences.AtelierRowTileStyle
+import com.kestrel.core.preferences.AtelierSettingsTilePreset
 import com.kestrel.core.preferences.KestrelAtelierStore
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-
-fun atelierPrefixShape(
-    iconShape: AtelierIconShape,
-    tileStyle: AtelierRowTileStyle
-): Shape {
-    val resolved = if (iconShape == AtelierIconShape.DEFAULT) {
-        if (tileStyle == AtelierRowTileStyle.EXPRESSIVE) AtelierIconShape.CIRCLE
-        else AtelierIconShape.ROUNDED_SQUARE
-    } else {
-        iconShape
-    }
-    return when (resolved) {
-        AtelierIconShape.CIRCLE -> CircleShape
-        AtelierIconShape.ROUNDED_SQUARE -> RoundedCornerShape(11.dp)
-        AtelierIconShape.SLANTED_SQUARE -> GenericShape { size: Size, _ ->
-            moveTo(size.width * 0.16f, 0f)
-            lineTo(size.width, 0f)
-            lineTo(size.width * 0.84f, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-        AtelierIconShape.ARCH -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-        AtelierIconShape.SEMI_CIRCLE -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-        AtelierIconShape.OVAL -> GenericShape { size: Size, _ ->
-            addOval(androidx.compose.ui.geometry.Rect(0f, size.height * 0.14f, size.width, size.height * 0.86f))
-        }
-        AtelierIconShape.TRIANGLE -> GenericShape { size: Size, _ ->
-            moveTo(size.width * 0.5f, size.height * 0.06f)
-            lineTo(size.width * 0.94f, size.height * 0.90f)
-            lineTo(size.width * 0.06f, size.height * 0.90f)
-            close()
-        }
-        AtelierIconShape.ARROW -> GenericShape { size: Size, _ ->
-            moveTo(size.width * 0.5f, size.height * 0.04f)
-            lineTo(size.width * 0.95f, size.height * 0.52f)
-            lineTo(size.width * 0.72f, size.height * 0.52f)
-            lineTo(size.width * 0.72f, size.height * 0.96f)
-            lineTo(size.width * 0.28f, size.height * 0.96f)
-            lineTo(size.width * 0.28f, size.height * 0.52f)
-            lineTo(size.width * 0.05f, size.height * 0.52f)
-            close()
-        }
-        AtelierIconShape.FAN -> RoundedCornerShape(topStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp)
-        AtelierIconShape.DIAMOND -> GenericShape { size: Size, _ ->
-            moveTo(size.width * 0.5f, 0f)
-            lineTo(size.width, size.height * 0.5f)
-            lineTo(size.width * 0.5f, size.height)
-            lineTo(0f, size.height * 0.5f)
-            close()
-        }
-        AtelierIconShape.CLAM_SHELL -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
-        AtelierIconShape.PENTAGON -> GenericShape { size: Size, _ ->
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.52f
-            val r = size.width * 0.46f
-            for (i in 0 until 5) {
-                val angle = -PI / 2.0 + i * (2.0 * PI / 5.0)
-                val x = cx + (r * cos(angle)).toFloat()
-                val y = cy + (r * sin(angle)).toFloat()
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
-            }
-            close()
-        }
-        AtelierIconShape.GEM -> GenericShape { size: Size, _ ->
-            moveTo(size.width * 0.24f, size.height * 0.08f)
-            lineTo(size.width * 0.76f, size.height * 0.08f)
-            lineTo(size.width * 0.96f, size.height * 0.40f)
-            lineTo(size.width * 0.50f, size.height * 0.95f)
-            lineTo(size.width * 0.04f, size.height * 0.40f)
-            close()
-        }
-        else -> CircleShape
-    }
-}
 
 @Composable
-fun AtelierSectionHeader(text: String) {
+fun AtelierSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier
+) {
     Text(
-        text = text.uppercase(),
-        color = Color.White.copy(alpha = 0.52f),
+        text = title.uppercase(),
+        color = Color.White.copy(alpha = 0.56f),
         fontSize = 11.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.9.sp,
-        modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp)
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.15.sp,
+        modifier = modifier.padding(start = 6.dp, top = 6.dp, bottom = 4.dp)
     )
 }
 
+/**
+ * Frosted Aura Glass card container matching Kestrel's native AnisuFrostedCard aesthetic
+ * while respecting radiusMultiplier and settingsTilePreset.
+ */
 @Composable
 fun AtelierCardGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
-    val dock = atelier.canvasDock
-    val isExpressive = dock.rowTileStyle == AtelierRowTileStyle.EXPRESSIVE
-    val corner = (22f * dock.radiusMultiplier).coerceIn(10f, 30f).dp
-    val surfaceColor = when {
-        atelier.chroma.oledBlack -> Color(0xFF0A0B0F).copy(alpha = if (atelier.chroma.liquidGlassEnabled) 0.72f else 0.96f)
-        atelier.chroma.liquidGlassEnabled -> Color(0xFF12151E).copy(alpha = 0.64f)
-        else -> Color(0xFF151821).copy(alpha = 0.92f)
+    val radius = (22f * atelier.canvasDock.radiusMultiplier).coerceIn(10f, 30f).dp
+    val shape = RoundedCornerShape(radius)
+    val isMinimal = atelier.canvasDock.settingsTilePreset == AtelierSettingsTilePreset.MINIMAL_OUTLINE
+    val isOled = atelier.chroma.oledBlack
+
+    val baseBg = when {
+        isMinimal -> Color(0xFF101319).copy(alpha = 0.42f)
+        isOled -> Color(0xFF0A0C10).copy(alpha = 0.90f)
+        else -> Color(0xFF16191F).copy(alpha = 0.78f)
     }
 
-    if (isExpressive) {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(corner))
-                .background(surfaceColor)
-                .border(1.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(corner)),
-            content = content
-        )
-    } else {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .background(Color.Transparent),
-            content = content
-        )
-    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(baseBg)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isMinimal) 0.03f else 0.075f),
+                        Color.Transparent
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isMinimal) 0.16f else 0.18f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                ),
+                shape = shape
+            ),
+        content = content
+    )
+}
+
+@Composable
+fun AtelierRowDivider() {
+    HorizontalDivider(
+        color = Color.White.copy(alpha = 0.07f),
+        thickness = 1.dp,
+        modifier = Modifier.padding(horizontal = 16.dp)
+    )
 }
 
 @Composable
 fun AtelierPrefixIcon(
     icon: ImageVector,
     accent: Color,
+    sizeDp: Dp = 40.dp,
     shapeOverride: AtelierIconShape? = null
 ) {
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
-    val shape = atelierPrefixShape(
-        iconShape = shapeOverride ?: atelier.canvasDock.tileIconShape,
-        tileStyle = atelier.canvasDock.rowTileStyle
-    )
+    val containerShape = atelierIconShapeFor(shapeOverride ?: atelier.canvasDock.prefixIconShape)
+
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.07f)),
+            .size(sizeDp)
+            .clip(containerShape)
+            .background(accent.copy(alpha = 0.15f))
+            .border(1.dp, accent.copy(alpha = 0.28f), containerShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = accent,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(sizeDp * 0.50f)
         )
     }
-}
-
-@Composable
-fun AtelierRowDivider() {
-    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 }
 
 @Composable
@@ -206,6 +149,7 @@ fun AtelierNavigationRow(
     title: String,
     subtitle: String,
     accent: Color,
+    badgeText: String? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -218,14 +162,34 @@ fun AtelierNavigationRow(
         AtelierPrefixIcon(icon = icon, accent = accent)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accent.copy(alpha = 0.18f))
+                            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = accent,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             if (subtitle.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -238,10 +202,12 @@ fun AtelierNavigationRow(
                 )
             }
         }
+        Spacer(Modifier.width(8.dp))
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.45f)
+            tint = Color.White.copy(alpha = 0.42f),
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -269,21 +235,25 @@ fun AtelierToggleRow(
                 text = title,
                 color = Color.White,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                color = Color.White.copy(alpha = 0.58f),
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = 0.58f),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         AuraToggleSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            accentColor = accent
+            accent = accent
         )
     }
 }
@@ -318,17 +288,22 @@ fun AtelierSliderRow(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    text = subtitle,
-                    color = Color.White.copy(alpha = 0.58f),
-                    fontSize = 12.sp
-                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = Color.White.copy(alpha = 0.58f),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
             }
+            Spacer(Modifier.width(10.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(accent.copy(alpha = 0.16f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = displayValue,
@@ -345,9 +320,11 @@ fun AtelierSliderRow(
             valueRange = valueRange,
             steps = steps,
             colors = SliderDefaults.colors(
-                thumbColor = accent,
+                thumbColor = Color.White,
                 activeTrackColor = accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                activeTickColor = Color.White.copy(alpha = 0.45f),
+                inactiveTickColor = Color.White.copy(alpha = 0.20f)
             )
         )
     }
@@ -366,7 +343,8 @@ fun <T> AtelierSegmentedBar(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black.copy(alpha = 0.30f))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -375,17 +353,17 @@ fun <T> AtelierSegmentedBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
                     .clip(RoundedCornerShape(11.dp))
                     .background(if (isSelected) accent else Color.Transparent)
-                    .clickable { onSelect(value) },
+                    .clickable { onSelect(value) }
+                    .padding(vertical = 9.dp, horizontal = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) onAccent else Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    color = if (isSelected) onAccent else Color.White.copy(alpha = 0.78f),
+                    fontSize = 11.5.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

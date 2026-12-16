@@ -3,6 +3,7 @@ package com.kestrel.app.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kestrel.core.download.HighSpeedDownloadManager
 import com.kestrel.data.repository.TmdbExtendedDetailsClient
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.AppUpdatesOverview
@@ -33,7 +34,8 @@ import javax.inject.Inject
 class AnisuShellViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val tmdbClient: TmdbExtendedDetailsClient,
-    private val appUpdateRepository: AppUpdateRepository
+    private val appUpdateRepository: AppUpdateRepository,
+    val downloadManager: HighSpeedDownloadManager
 ) : ViewModel() {
 
     private val rawSchedule = MutableStateFlow<List<ScheduleAiringItem>>(emptyList())

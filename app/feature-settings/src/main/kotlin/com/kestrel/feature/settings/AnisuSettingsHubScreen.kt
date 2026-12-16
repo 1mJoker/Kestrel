@@ -123,19 +123,22 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
+import com.kestrel.core.designsystem.AtelierBackdropLayer
 import com.kestrel.core.designsystem.AuraToggleSwitch
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.accentBrush
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberKestrelFling
+import com.kestrel.core.download.HighSpeedDownloadManager
 import com.kestrel.domain.model.AnisuColorSwatch
 import com.kestrel.domain.model.AnisuNavBarSettings
 import com.kestrel.domain.model.AnisuSubtitleAppearance
 import com.kestrel.domain.model.AnisuUiRedesignSettings
+import com.kestrel.domain.model.CatalogRow
+import com.kestrel.feature.settings.atelier.KestrelAtelierHubScreen
 import com.kestrel.domain.model.AppDeviceMode
 import com.kestrel.domain.model.AppThemeMode
 import com.kestrel.domain.model.AppUpdatesOverview
@@ -168,6 +171,7 @@ import kotlin.math.roundToInt
 
 enum class AuraSettingsRoute {
     ROOT,
+    KIZAKU_CRAFT_HUB,
     INTEGRATIONS_AUTH,
     AI_CURATOR,
     APPEARANCE,
@@ -235,7 +239,13 @@ fun AnisuSettingsHubScreen(
     activeProfile: UserProfile = UserProfile(id = "guest", name = "Guest", subtitle = "Local account"),
     onOpenSearchForPick: (String) -> Unit = {},
     settingsViewModel: SettingsViewModel? = null,
-    mangaViewModel: MangaSourceViewModel? = null
+    mangaViewModel: MangaSourceViewModel? = null,
+    catalogRows: List<CatalogRow> = emptyList(),
+    activeProviderName: String? = null,
+    downloadManager: HighSpeedDownloadManager? = null,
+    animeCount: Int = 0,
+    mangaCount: Int = 0,
+    novelCount: Int = 0
 ) {
     var page by remember(initialRoute) { mutableStateOf(initialRoute) }
     var studioTargetSlot by remember { mutableStateOf(PlayerIconSlot.PLAY) }
@@ -291,7 +301,7 @@ fun AnisuSettingsHubScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(settings = settings)
+        AtelierBackdropLayer(settings = settings)
 
         CompositionLocalProvider(LocalAuraDesignSettings provides settings) {
             AnimatedContent(
@@ -313,6 +323,19 @@ fun AnisuSettingsHubScreen(
                     onAccent = onAccent,
                     onBack = onBack,
                     onNavigate = { page = it }
+                )
+
+                AuraSettingsRoute.KIZAKU_CRAFT_HUB -> KestrelAtelierHubScreen(
+                    settings = settings,
+                    catalogRows = catalogRows,
+                    activeProviderName = activeProviderName,
+                    downloadManager = downloadManager,
+                    profileDisplayName = activeProfile.name,
+                    profileAvatarUrl = activeProfile.avatarUrl,
+                    animeCount = animeCount,
+                    mangaCount = mangaCount,
+                    novelCount = novelCount,
+                    onBack = ::navigateUp
                 )
 
                 AuraSettingsRoute.INTEGRATIONS_AUTH -> KestrelNextSettingsHost(
@@ -918,6 +941,19 @@ private fun SettingsRootContent(
                         onClick = { onNavigate(AuraSettingsRoute.AI_CURATOR) }
                     )
                 }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("KIZAKU CRAFT & ENGINE")
+            AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
+                SettingsNavRow(
+                    icon = Icons.Outlined.DashboardCustomize,
+                    title = "Kizaku Craft & Engine",
+                    subtitle = "Sky backdrop, nav dock tabs, poster & detail studio, HUD skins, proxy & vault",
+                    accent = accent,
+                    onClick = { onNavigate(AuraSettingsRoute.KIZAKU_CRAFT_HUB) }
+                )
             }
         }
 

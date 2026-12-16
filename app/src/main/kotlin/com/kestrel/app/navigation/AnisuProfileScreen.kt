@@ -72,17 +72,35 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
+import com.kestrel.core.R
+import com.kestrel.core.designsystem.AtelierBackdropLayer
+import com.kestrel.core.designsystem.KizakuLinkedTrackersRow
+import com.kestrel.core.designsystem.KizakuUserBadgesRow
 import com.kestrel.core.designsystem.onPrimaryColor
 import com.kestrel.core.designsystem.primaryColor
 import com.kestrel.core.designsystem.rememberKestrelImageRequest
+import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.LibraryEntry
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.UserProfile
 import com.kestrel.domain.model.WatchlistBucket
 import com.kestrel.feature.home.AnisuPosterCard
+import kotlin.math.sin
 
 private enum class ProfileLibraryOverlay {
     MY_LIST,
@@ -152,8 +170,11 @@ fun AnisuProfileScreen(
         }
     }
 
+    val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val guild = atelier.guildProfile
+
     Box(modifier = modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(settings = settings)
+        AtelierBackdropLayer(settings = settings)
 
         AnimatedContent(
             targetState = libraryOverlay,
@@ -304,71 +325,239 @@ fun AnisuProfileScreen(
                         }
                     }
 
-                    // User Identity Row
-                    Row(
+                    // Equipped Kizaku Circle & Wardrobe Identity Card
+                    val frameColors = if (guild.showAvatarFrames) {
+                        when (guild.equippedDecorationId) {
+                            "leafy_halo" -> Color(0xFF8EE596) to Color(0xFF1F7A4D)
+                            "sky_crescent" -> Color(0xFF38BDF8) to Color(0xFF1D4ED8)
+                            "amber_forager" -> Color(0xFFF59E0B) to Color(0xFF92400E)
+                            "frost_prism" -> Color(0xFFE0F2FE) to Color(0xFF64748B)
+                            "crimson_crest" -> Color(0xFFF43F5E) to Color(0xFF881337)
+                            else -> null
+                        }
+                    } else null
+                    val nameplateSpec = if (guild.showNameplates) {
+                        when (guild.equippedNameplateId) {
+                            "emerald_drift" -> Triple("Emerald Drift", Color(0xFF1E3A2F), Color(0xFF8EE596))
+                            "azure_horizon" -> Triple("Azure Horizon", Color(0xFF122B4A), Color(0xFF7DD3FC))
+                            "golden_dusk" -> Triple("Golden Dusk", Color(0xFF3B2314), Color(0xFFFBBF24))
+                            "obsidian_gold" -> Triple("Obsidian Gold", Color(0xFF18181B), Color(0xFFFDE047))
+                            else -> null
+                        }
+                    } else null
+                    val effectColors = if (guild.showProfileEffects) {
+                        when (guild.equippedEffectId) {
+                            "autumn_drift" -> Color(0xFFFBBF24) to Color(0xFFF97316)
+                            "sky_glint" -> Color(0xFF7DD3FC) to Color(0xFFFFFFFF)
+                            "emerald_spores" -> Color(0xFF8EE596) to Color(0xFF34D399)
+                            "starlight_rain" -> Color(0xFFE2E8F0) to Color(0xFF94A3B8)
+                            else -> null
+                        }
+                    } else null
+                    val hasBanner = guild.showCustomBanners && (guild.customBannerUrl.isNotBlank() || guild.equippedBannerId != null)
+                    val effectTransition = rememberInfiniteTransition(label = "profile_effect")
+                    val effectPhase by effectTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+                        label = "profile_effect_phase"
+                    )
+
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .clip(RoundedCornerShape(22.dp))
+                            .then(
+                                if (hasBanner || effectColors != null) {
+                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(66.dp)
-                                .clip(CircleShape)
-                                .background(Color(activeProfile.avatarColorHex))
-                                .border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                                .clickable { showEditProfileDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!activeProfile.avatarUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = rememberKestrelImageRequest(
-                                        activeProfile.avatarUrl,
-                                        width = 200,
-                                        height = 200
-                                    ),
-                                    contentDescription = profileName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Text(
-                                    text = profileName.firstOrNull()?.uppercase() ?: "G",
-                                    color = Color.White,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Bold
+                        if (hasBanner) {
+                            Box(modifier = Modifier.matchParentSize()) {
+                                when {
+                                    guild.customBannerUrl.isNotBlank() -> {
+                                        AsyncImage(
+                                            model = guild.customBannerUrl,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    guild.equippedBannerId == "sky_observatory" -> {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.kestrel_sky_backdrop),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    else -> {
+                                        val bannerGradient = when (guild.equippedBannerId) {
+                                            "midnight_fjord" -> listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))
+                                            "autumn_grove" -> listOf(Color(0xFF451A03), Color(0xFFD97706))
+                                            "emerald_canopy" -> listOf(Color(0xFF064E3B), Color(0xFF10B981))
+                                            "velvet_dusk" -> listOf(Color(0xFF31102F), Color(0xFFEC4899))
+                                            else -> listOf(Color(0xFF121620), Color(0xFF1E293B))
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Brush.linearGradient(bannerGradient))
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.34f))
+                                            )
+                                        )
                                 )
                             }
                         }
 
-                        Spacer(Modifier.width(16.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = profileName.ifBlank { "Guest" },
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = connectedProviderLabel ?: activeProfile.subtitle.ifBlank { "Local account" },
-                                color = Color.White.copy(alpha = 0.56f),
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        if (effectColors != null) {
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                for (i in 0 until 14) {
+                                    val xNorm = ((i * 0.173f) + effectPhase * 0.25f) % 1f
+                                    val yNorm = ((i * 0.291f) + effectPhase * (0.4f + (i % 3) * 0.15f)) % 1f
+                                    val pulse = 0.4f + 0.5f * sin((effectPhase * 6.28f) + i)
+                                    drawCircle(
+                                        color = (if (i % 2 == 0) effectColors.first else effectColors.second)
+                                            .copy(alpha = (0.22f + 0.42f * pulse).coerceIn(0f, 0.78f)),
+                                        radius = 3.2f + (i % 4) * 1.4f,
+                                        center = Offset(xNorm * size.width, yNorm * size.height)
+                                    )
+                                }
+                            }
                         }
 
-                        IconButton(onClick = { showEditProfileDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Edit profile",
-                                tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(20.dp)
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (hasBanner) 14.dp else 4.dp, vertical = if (hasBanner) 14.dp else 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(66.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (frameColors != null) {
+                                            Modifier.border(
+                                                width = 3.dp,
+                                                brush = Brush.sweepGradient(listOf(frameColors.first, frameColors.second, frameColors.first)),
+                                                shape = CircleShape
+                                            )
+                                        } else {
+                                            Modifier.border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                        }
+                                    )
+                                    .padding(if (frameColors != null) 3.dp else 0.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(activeProfile.avatarColorHex))
+                                    .clickable { showEditProfileDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!activeProfile.avatarUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = rememberKestrelImageRequest(
+                                            activeProfile.avatarUrl,
+                                            width = 200,
+                                            height = 200
+                                        ),
+                                        contentDescription = profileName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Text(
+                                        text = profileName.firstOrNull()?.uppercase() ?: "G",
+                                        color = Color.White,
+                                        fontSize = 26.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.width(16.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = profileName.ifBlank { "Guest" },
+                                        color = Color.White,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (guild.showUserBadges) {
+                                        KizakuUserBadgesRow(
+                                            roleId = guild.userRole,
+                                            equippedBadgeIds = guild.equippedBadgeIds,
+                                            badgeSize = 21.dp,
+                                            spacing = 4.dp
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = connectedProviderLabel ?: activeProfile.subtitle.ifBlank { "Local account" },
+                                    color = Color.White.copy(alpha = 0.64f),
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (nameplateSpec != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Brush.horizontalGradient(listOf(nameplateSpec.second, nameplateSpec.third.copy(alpha = 0.42f))))
+                                            .border(1.dp, nameplateSpec.third.copy(alpha = 0.60f), RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.AutoAwesome, null, tint = nameplateSpec.third, modifier = Modifier.size(11.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(nameplateSpec.first, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                if (guild.showTrackerBadges && (
+                                        guild.linkedAnilistHandle.isNotBlank() ||
+                                        guild.linkedMalHandle.isNotBlank() ||
+                                        guild.linkedSimklHandle.isNotBlank() ||
+                                        guild.linkedTraktHandle.isNotBlank()
+                                    )
+                                ) {
+                                    Spacer(Modifier.height(7.dp))
+                                    KizakuLinkedTrackersRow(
+                                        anilistHandle = guild.linkedAnilistHandle,
+                                        malHandle = guild.linkedMalHandle,
+                                        simklHandle = guild.linkedSimklHandle,
+                                        traktHandle = guild.linkedTraktHandle
+                                    )
+                                }
+                            }
+
+                            IconButton(onClick = { showEditProfileDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = "Edit profile",
+                                    tint = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 

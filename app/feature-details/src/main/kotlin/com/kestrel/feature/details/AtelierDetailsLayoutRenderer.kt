@@ -52,8 +52,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.kestrel.core.R
+import com.kestrel.core.designsystem.atelierIconShapeFor
 import com.kestrel.core.designsystem.computeOnAccent
 import com.kestrel.core.designsystem.rememberAtelierAccentColor
 import com.kestrel.core.preferences.AtelierDetailBackdropSource
@@ -64,6 +65,7 @@ import com.kestrel.core.preferences.DetailStudioElementId
 import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.MediaDetails
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -83,14 +85,16 @@ fun AtelierDetailsBackdropLayer(
     val accent = rememberAtelierAccentColor(settings)
 
     val imageUrl = when (stage.backdropSource) {
-        AtelierDetailBackdropSource.COVER -> details.bannerUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl
-        AtelierDetailBackdropSource.POSTER -> details.posterUrl?.takeIf { it.isNotBlank() } ?: details.bannerUrl
+        AtelierDetailBackdropSource.COVER -> details.backdropUrl?.takeIf { it.isNotBlank() } ?: details.posterUrl
+        AtelierDetailBackdropSource.POSTER -> details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl
     }
 
+    val configuredBlur = stage.blurAmountPx.coerceIn(0, 40).toFloat()
     val blurDp = when (stage.blurStyle) {
-        AtelierDetailBlurStyle.GAUSSIAN -> (16f * atelier.canvasDock.blurMultiplier).coerceIn(6f, 28f).dp
-        AtelierDetailBlurStyle.FLUID_MESH -> (26f * atelier.canvasDock.blurMultiplier).coerceIn(12f, 40f).dp
+        AtelierDetailBlurStyle.GAUSSIAN -> (configuredBlur * atelier.canvasDock.blurMultiplier).coerceIn(0f, 36f).dp
+        AtelierDetailBlurStyle.PRISM_AURORA -> ((configuredBlur + 6f) * atelier.canvasDock.blurMultiplier).coerceIn(0f, 44f).dp
     }
+    val brightnessAlpha = (stage.backdropBrightnessPercent.coerceIn(20, 100) / 100f)
     val baseColor = if (stage.oledDetails || atelier.chroma.oledBlack) Color.Black else Color(0xFF0A0D14)
 
     Box(modifier = modifier.fillMaxSize().background(baseColor)) {
@@ -98,11 +102,11 @@ fun AtelierDetailsBackdropLayer(
             AtelierDetailBlurScope.HEADER_ONLY -> Modifier
                 .fillMaxWidth()
                 .height(340.dp)
-                .blur(blurDp)
+                .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier)
             AtelierDetailBlurScope.FULL_SCREEN,
             AtelierDetailBlurScope.GRADIENT -> Modifier
                 .fillMaxSize()
-                .blur(blurDp)
+                .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier)
         }
 
         if (!imageUrl.isNullOrBlank()) {
@@ -110,6 +114,7 @@ fun AtelierDetailsBackdropLayer(
                 model = imageUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alpha = brightnessAlpha,
                 modifier = imageModifier
             )
         } else {
@@ -117,6 +122,7 @@ fun AtelierDetailsBackdropLayer(
                 painter = painterResource(id = R.drawable.kestrel_sky_backdrop),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alpha = brightnessAlpha,
                 modifier = imageModifier
             )
         }
@@ -220,7 +226,7 @@ fun AtelierCustomDetailsStage(
                                 Icon(Icons.Rounded.Star, null, tint = accent, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = details.rating?.let { String.format("%.1f", it) } ?: "8.8",
+                                    text = details.rating?.let { String.format(Locale.US, "%.1f", it) } ?: "8.8",
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
@@ -262,10 +268,10 @@ fun AtelierCustomDetailsStage(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (!details.description.isNullOrBlank()) {
+                                if (!details.plot.isNullOrBlank()) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = details.description.orEmpty(),
+                                        text = details.plot.orEmpty(),
                                         color = Color.White.copy(alpha = 0.78f),
                                         fontSize = 12.sp,
                                         lineHeight = 16.sp,
@@ -288,43 +294,56 @@ fun AtelierCustomDetailsStage(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, null, tint = onAccent, modifier = Modifier.size(22.dp))
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    null,
+                                    tint = onAccent,
+                                    modifier = Modifier.size(stage.actionIconSizeDp.coerceIn(16, 28).dp)
+                                )
                                 Spacer(Modifier.width(6.dp))
                                 Text("Watch Now", color = onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
                         DetailStudioElementId.WATCHLIST_BUTTON -> {
+                            val actionShape = atelierIconShapeFor(stage.actionIconShape)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(46.dp)
-                                    .clip(RoundedCornerShape(radiusDp))
+                                    .clip(actionShape)
                                     .background(if (isSavedInWatchlist) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.13f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(radiusDp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), actionShape)
                                     .clickable(onClick = onToggleWatchlist),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = if (isSavedInWatchlist) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                                     contentDescription = "Watchlist",
-                                    tint = if (isSavedInWatchlist) accent else Color.White
+                                    tint = if (isSavedInWatchlist) accent else Color.White,
+                                    modifier = Modifier.size(stage.actionIconSizeDp.coerceIn(16, 28).dp)
                                 )
                             }
                         }
 
                         DetailStudioElementId.DOWNLOAD_BUTTON -> {
+                            val actionShape = atelierIconShapeFor(stage.actionIconShape)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(46.dp)
-                                    .clip(RoundedCornerShape(radiusDp))
+                                    .clip(actionShape)
                                     .background(Color.White.copy(alpha = 0.13f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(radiusDp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), actionShape)
                                     .clickable(onClick = onDownload),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Download, "Download", tint = Color.White)
+                                Icon(
+                                    Icons.Rounded.Download,
+                                    "Download",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(stage.actionIconSizeDp.coerceIn(16, 28).dp)
+                                )
                             }
                         }
 
@@ -338,10 +357,10 @@ fun AtelierCustomDetailsStage(
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                SpecBadgeItem("Year", details.releaseYear?.toString() ?: "—")
-                                SpecBadgeItem("Status", details.status ?: "Ongoing")
+                                SpecBadgeItem("Year", details.year?.toString() ?: "—")
+                                SpecBadgeItem("Status", details.showStatus ?: "Ongoing")
                                 SpecBadgeItem("Type", details.type.name)
-                                SpecBadgeItem("Genres", details.genres.firstOrNull() ?: "Anime")
+                                SpecBadgeItem("Genres", details.tags.firstOrNull() ?: "Anime")
                             }
                         }
 
