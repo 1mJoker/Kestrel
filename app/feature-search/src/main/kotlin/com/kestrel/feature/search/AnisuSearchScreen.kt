@@ -1094,6 +1094,22 @@ fun AnisuSearchScreen(
             }
         }
     }
+
+    selectedUserProfile?.let { member ->
+        SearchMemberDossierDialog(
+            member = member,
+            isFollowing = member.id in atelier.guildProfile.followedMemberIds,
+            accent = accent,
+            onAccent = onAccent,
+            onToggleFollow = {
+                KestrelAtelierStore.updateGuildProfile { g ->
+                    val next = if (member.id in g.followedMemberIds) g.followedMemberIds - member.id else g.followedMemberIds + member.id
+                    g.copy(followedMemberIds = next)
+                }
+            },
+            onDismiss = { selectedUserProfile = null }
+        )
+    }
 }
 
 @Composable
@@ -1193,22 +1209,6 @@ private fun AuraGenreDiscoveryCard(
                 )
             }
         }
-    }
-
-    selectedUserProfile?.let { member ->
-        SearchMemberDossierDialog(
-            member = member,
-            isFollowing = member.id in atelier.guildProfile.followedMemberIds,
-            accent = accent,
-            onAccent = onAccent,
-            onToggleFollow = {
-                KestrelAtelierStore.updateGuildProfile { g ->
-                    val next = if (member.id in g.followedMemberIds) g.followedMemberIds - member.id else g.followedMemberIds + member.id
-                    g.copy(followedMemberIds = next)
-                }
-            },
-            onDismiss = { selectedUserProfile = null }
-        )
     }
 }
 
