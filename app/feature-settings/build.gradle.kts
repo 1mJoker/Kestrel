@@ -23,6 +23,8 @@ dependencies {
     implementation(project(":domain"))
     // KestrelNextViewModel schedules com.kestrel.data.notifications.AiRecommendationWorker
     implementation(project(":data"))
+    // Kizaku (.zaku) Repositories page lives in plugin-host
+    implementation(project(":plugin-host"))
     // VaultSnapshotViewModel uses KestrelDatabase, whose supertype androidx.room.RoomDatabase must be on this classpath.
     implementation(libs.room.runtime)
     implementation(libs.androidx.work.runtime.ktx)

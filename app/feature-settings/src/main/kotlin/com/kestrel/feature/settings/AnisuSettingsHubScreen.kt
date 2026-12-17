@@ -130,6 +130,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuFrostedCard
 import com.kestrel.core.designsystem.AnisuFrostedTopBar
+import com.kestrel.pluginhost.kizaku.KizakuReposContent
 import com.kestrel.core.designsystem.AtelierBackdropLayer
 import com.kestrel.core.designsystem.AuraToggleSwitch
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
@@ -220,6 +221,7 @@ enum class AuraSettingsRoute {
     UNIVERSAL_SCRAPER,
     HOME_SERVERS,
     KESTREL_PLUG,
+    KIZAKU_REPOS,
     DOWNLOADS,
     NET_SHIELD,
     KIZAKU_COMMUNITY,
@@ -321,7 +323,8 @@ fun AnisuSettingsHubScreen(
             AuraSettingsRoute.MANGA_NOVEL_HUB,
             AuraSettingsRoute.UNIVERSAL_SCRAPER,
             AuraSettingsRoute.HOME_SERVERS,
-            AuraSettingsRoute.KESTREL_PLUG -> AuraSettingsRoute.EXTENSIONS_HUB
+            AuraSettingsRoute.KESTREL_PLUG,
+            AuraSettingsRoute.KIZAKU_REPOS -> AuraSettingsRoute.EXTENSIONS_HUB
             AuraSettingsRoute.REPO_DETAIL,
             AuraSettingsRoute.PLUGIN_DOWNLOAD -> AuraSettingsRoute.REPO_INSTALLS
             AuraSettingsRoute.MANGA_NOVEL_DOWNLOAD -> AuraSettingsRoute.MANGA_NOVEL_HUB
@@ -844,6 +847,23 @@ fun AnisuSettingsHubScreen(
                     onOpenSearchForPick = onOpenSearchForPick
                 )
 
+                AuraSettingsRoute.KIZAKU_REPOS -> Box(modifier = Modifier.fillMaxSize()) {
+                    KizakuReposContent(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp,
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = 112.dp
+                        )
+                    )
+                    AnisuFrostedTopBar(
+                        title = "Kizaku (.zaku) Repositories",
+                        onBack = ::navigateUp,
+                        blurSettings = settings.frostedBlur
+                    )
+                }
+
                 AuraSettingsRoute.KESTREL_PLUG -> WithSettingsVm(settingsViewModel) { vm ->
                     val settingsState by vm.uiState.collectAsStateWithLifecycle()
                     KestrelPlugPage(
@@ -1223,6 +1243,14 @@ private fun ExtensionsHubContent(
                         subtitle = "Auto-discover CS3, Nuvio, Stremio, Sora, AnymeX & community repos",
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.BROWSE_REPOSITORY) }
+                    )
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Extension,
+                        title = "Kizaku (.zaku) Repositories",
+                        subtitle = "Add a Kizaku repo link & install .zaku providers",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.KIZAKU_REPOS) }
                     )
                     HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
