@@ -658,7 +658,7 @@ private fun RepoProvidersInspectView(
                                     }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(prov.name, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(prov.ecosystem.badge, fontSize = 11.sp, color = accent, fontWeight = FontWeight.SemiBold)
+                                        Text(repo.ecosystem.badge, fontSize = 11.sp, color = accent, fontWeight = FontWeight.SemiBold)
                                     }
                                     if (!prov.isMangaOrNovel) {
                                         Box(
