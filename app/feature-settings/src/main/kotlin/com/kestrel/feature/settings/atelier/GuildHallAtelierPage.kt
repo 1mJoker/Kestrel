@@ -1279,7 +1279,8 @@ fun GuildHallAtelierPage(
                                 guild.linkedMalHandle,
                                 guild.linkedSimklHandle,
                                 guild.linkedTraktHandle,
-                                community.recommendations
+                                community.recommendations,
+                                community.userVotes
                             ) {
                                 val selfEntry = GuildMemberEntry(
                                     id = "self",
@@ -1314,7 +1315,7 @@ fun GuildHallAtelierPage(
                                     .map { (key, entries) ->
                                         val firstNote = entries.first().second
                                         val votesTotal = entries.sumOf { (rec, _) ->
-                                            (rec.baseVotes + rec.userVote).coerceAtLeast(1)
+                                            (rec.baseVotes + (community.userVotes[rec.id] ?: 0)).coerceAtLeast(1)
                                         }
                                         GuildMemberEntry(
                                             id = "live_$key",
