@@ -22,6 +22,8 @@
 }
 
 # Plugin APIs (see also :plugin-host consumer-rules.pro)
+# Kizaku .zaku providers are loaded at runtime and link against this SDK by name
+-keep class com.kizaku.sdk.** { *; }
 -keep class com.lagradost.** { *; }
 -keep interface com.lagradost.** { *; }
 -keep enum com.lagradost.** { *; }
