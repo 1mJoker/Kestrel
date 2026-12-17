@@ -70,3 +70,9 @@
 -dontwarn io.ktor.**
 -dontwarn com.fleeksoft.ksoup.**
 -dontwarn kotlinx.datetime.**
+
+# Kizaku (.zaku) engine: the SDK lives in the host and is called by DexClassLoader-loaded providers
+-keep class com.kizaku.sdk.** { *; }
+-keep interface com.kizaku.sdk.** { *; }
+-keep enum com.kizaku.sdk.** { *; }
+-keep class com.kestrel.pluginhost.kizaku.** { *; }
