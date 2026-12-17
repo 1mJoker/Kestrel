@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.pluginhost.metaaddons
 
+import com.kestrel.core.preferences.ContentCatalogPrefsStore
+import com.kestrel.core.preferences.TmdbUserKeyStore
+import com.kestrel.domain.model.CatalogRow
+import com.kestrel.domain.model.HomeDiscoverType
+import com.kestrel.domain.model.HomeGenreFilter
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.MediaType
 import com.kestrel.domain.model.MetaAddons
@@ -473,22 +478,251 @@ class TmdbServiceCatalog @Inject constructor(
         return out
     }
 
-    /** GET on the TMDB API. Every configured key is tried in turn; the first valid answer wins. */
+    fun clearCache() {
+        pageCache.clear()
+        imdbCache.clear()
+        watchProviderCache.clear()
+    }
+
+    /**
+     * Builds Home discovery rows for Movies / TV shows / Anime / For you & optional genre
+     * using the user's Personal TMDB API Key first (falling back to built-in keys).
+     */
+    suspend fun discoverHomeRows(
+        type: HomeDiscoverType,
+        genre: HomeGenreFilter? = null,
+        page: Int = 1,
+        forceRefresh: Boolean = false
+    ): List<CatalogRow> = withContext(Dispatchers.IO) {
+        val safePage = page.coerceIn(1, MAX_PAGE)
+        if (forceRefresh) {
+            pageCache.keys.filter { it.startsWith("HOME_DISC|") }.forEach { pageCache.remove(it) }
+        }
+        val catalogPrefs = ContentCatalogPrefsStore.current
+        val lang = catalogPrefs.languageCode.takeIf { it.isNotBlank() }?.let {
+            if (it == "en") "en-US" else it
+        } ?: "en-US"
+        val includeAdult = !catalogPrefs.hideAdultContent && false // Keep TMDB discover SFW unless explicit search
+        val adultFlag = if (catalogPrefs.hideAdultContent) "false" else "false"
+        val hasPersonal = TmdbUserKeyStore.current.hasPersonalKey
+        val badge = if (hasPersonal) "TMDB API" else "TMDB"
+
+        data class Spec(
+            val title: String,
+            val path: String,
+            val query: String,
+            val forcedIsMovie: Boolean?
+        )
+
+        val specs: List<Spec> = when (type) {
+            HomeDiscoverType.MOVIES -> if (genre != null) {
+                listOf(
+                    Spec(
+                        "${genre.name} Movies · $badge",
+                        "/discover/movie",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=${genre.movieGenreId}&page=$safePage",
+                        true
+                    ),
+                    Spec(
+                        "Top Rated ${genre.name} Movies",
+                        "/discover/movie",
+                        "language=$lang&include_adult=$adultFlag&sort_by=vote_average.desc&vote_count.gte=250&with_genres=${genre.movieGenreId}&page=$safePage",
+                        true
+                    )
+                )
+            } else {
+                listOf(
+                    Spec("Trending Movies · $badge", "/trending/movie/week", "language=$lang&page=$safePage", true),
+                    Spec("Popular Movies", "/movie/popular", "language=$lang&page=$safePage", true),
+                    Spec("Now Playing Movies", "/movie/now_playing", "language=$lang&page=$safePage", true),
+                    Spec("Top Rated Movies", "/movie/top_rated", "language=$lang&page=$safePage", true)
+                )
+            }
+
+            HomeDiscoverType.TV_SHOWS -> if (genre != null) {
+                listOf(
+                    Spec(
+                        "${genre.name} TV Shows · $badge",
+                        "/discover/tv",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=${genre.tvGenreId}&page=$safePage",
+                        false
+                    ),
+                    Spec(
+                        "Top Rated ${genre.name} TV",
+                        "/discover/tv",
+                        "language=$lang&include_adult=$adultFlag&sort_by=vote_average.desc&vote_count.gte=200&with_genres=${genre.tvGenreId}&page=$safePage",
+                        false
+                    )
+                )
+            } else {
+                listOf(
+                    Spec("Trending TV Shows · $badge", "/trending/tv/week", "language=$lang&page=$safePage", false),
+                    Spec("Popular TV Shows", "/tv/popular", "language=$lang&page=$safePage", false),
+                    Spec("On The Air", "/tv/on_the_air", "language=$lang&page=$safePage", false),
+                    Spec("Top Rated TV Shows", "/tv/top_rated", "language=$lang&page=$safePage", false)
+                )
+            }
+
+            HomeDiscoverType.ANIME -> if (genre != null) {
+                listOf(
+                    Spec(
+                        "${genre.name} Anime Series · $badge",
+                        "/discover/tv",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=16,${genre.tvGenreId}&with_original_language=ja&page=$safePage",
+                        false
+                    ),
+                    Spec(
+                        "${genre.name} Anime Movies",
+                        "/discover/movie",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=16,${genre.movieGenreId}&with_original_language=ja&page=$safePage",
+                        true
+                    )
+                )
+            } else {
+                listOf(
+                    Spec(
+                        "Popular Anime Series · $badge",
+                        "/discover/tv",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=16&with_original_language=ja&page=$safePage",
+                        false
+                    ),
+                    Spec(
+                        "Top Rated Anime · $badge",
+                        "/discover/tv",
+                        "language=$lang&include_adult=$adultFlag&sort_by=vote_average.desc&vote_count.gte=150&with_genres=16&with_original_language=ja&page=$safePage",
+                        false
+                    ),
+                    Spec(
+                        "Anime Movies · $badge",
+                        "/discover/movie",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=16&with_original_language=ja&page=$safePage",
+                        true
+                    )
+                )
+            }
+
+            HomeDiscoverType.FOR_YOU -> if (genre != null) {
+                listOf(
+                    Spec(
+                        "For You · ${genre.name} Movies",
+                        "/discover/movie",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=${genre.movieGenreId}&page=$safePage",
+                        true
+                    ),
+                    Spec(
+                        "For You · ${genre.name} TV Shows",
+                        "/discover/tv",
+                        "language=$lang&include_adult=$adultFlag&sort_by=popularity.desc&with_genres=${genre.tvGenreId}&page=$safePage",
+                        false
+                    )
+                )
+            } else {
+                listOf(
+                    Spec("Trending For You · $badge", "/trending/all/week", "language=$lang&page=$safePage", null),
+                    Spec("Popular Movies For You", "/movie/popular", "language=$lang&page=$safePage", true),
+                    Spec("Popular TV For You", "/tv/popular", "language=$lang&page=$safePage", false)
+                )
+            }
+        }
+
+        coroutineScope {
+            specs.mapIndexed { idx, spec ->
+                async {
+                    val cacheKey = "HOME_DISC|${type.name}|${genre?.id ?: "all"}|$idx|$safePage"
+                    val now = System.currentTimeMillis()
+                    if (!forceRefresh) {
+                        pageCache[cacheKey]?.let { (at, cached) ->
+                            if (now - at < PAGE_TTL_MS && cached.items.isNotEmpty()) {
+                                return@async CatalogRow(
+                                    id = stableId("tmdb_home_${type.name}_${genre?.id ?: "all"}_$idx"),
+                                    providerId = MetaAddons.PROVIDER_ID,
+                                    providerName = badge,
+                                    title = spec.title,
+                                    items = cached.items,
+                                    hasNextPage = cached.hasMore
+                                )
+                            }
+                        }
+                    }
+                    val root = apiGet(spec.path, spec.query) ?: return@async null
+                    val results = root["results"] as? JsonArray ?: return@async null
+                    val parsed = parseTmdbResults(
+                        results = results,
+                        labelOverride = badge,
+                        filterMediaTypes = spec.forcedIsMovie == null,
+                        forcedIsMovie = spec.forcedIsMovie
+                    )
+                    if (parsed.isEmpty()) return@async null
+                    val totalPages = jStr(root, "total_pages")?.toIntOrNull()?.coerceAtMost(MAX_PAGE) ?: 1
+                    pageCache[cacheKey] = now to ServicePage(items = parsed, hasMore = safePage < totalPages)
+                    CatalogRow(
+                        id = stableId("tmdb_home_${type.name}_${genre?.id ?: "all"}_$idx"),
+                        providerId = MetaAddons.PROVIDER_ID,
+                        providerName = badge,
+                        title = spec.title,
+                        items = parsed,
+                        hasNextPage = safePage < totalPages
+                    )
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    /**
+     * GET on the TMDB API. Prioritizes the user's Personal TMDB API Key / Bearer token first,
+     * then falls back to configured keys if empty or rejected.
+     */
     private suspend fun apiGet(path: String, query: String): JsonObject? {
-        for (key in MetaAddonConfig.TMDB_API_KEYS) {
-            val url = "${MetaAddonConfig.TMDB_API_BASE}$path?" +
-                (if (query.isEmpty()) "" else "$query&") + "api_key=$key"
-            val root = getJson(url) ?: continue
+        val personal = TmdbUserKeyStore.current
+        val attempts = buildList {
+            if (personal.accessToken.isNotBlank()) {
+                add(personal.apiKey to personal.accessToken)
+            }
+            if (personal.apiKey.isNotBlank()) {
+                add(personal.apiKey to "")
+            }
+            for (fallback in MetaAddonConfig.TMDB_API_KEYS) {
+                if (!fallback.equals(personal.apiKey, ignoreCase = false)) {
+                    add(fallback to "")
+                }
+            }
+        }
+        for ((apiKey, bearerToken) in attempts) {
+            val isJwtKey = apiKey.startsWith("eyJ") && apiKey.length > 40
+            val effectiveBearer = when {
+                bearerToken.isNotBlank() -> bearerToken
+                isJwtKey -> apiKey
+                else -> ""
+            }
+            val effectiveQueryKey = if (effectiveBearer.isNotBlank() && isJwtKey) "" else apiKey
+            val url = buildString {
+                append(MetaAddonConfig.TMDB_API_BASE)
+                append(path)
+                val qParts = buildList {
+                    if (query.isNotBlank()) add(query)
+                    if (effectiveQueryKey.isNotBlank()) add("api_key=$effectiveQueryKey")
+                }
+                if (qParts.isNotEmpty()) {
+                    append("?")
+                    append(qParts.joinToString("&"))
+                }
+            }
+            val root = getJson(url, effectiveBearer.takeIf { it.isNotBlank() }) ?: continue
             return root
         }
         return null
     }
 
-    private suspend fun getJson(url: String): JsonObject? {
+    private suspend fun getJson(url: String, bearerToken: String? = null): JsonObject? {
         val request = try {
             Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
+                .apply {
+                    if (!bearerToken.isNullOrBlank()) {
+                        header("Authorization", "Bearer $bearerToken")
+                    }
+                }
                 .get()
                 .build()
         } catch (e: IllegalArgumentException) {

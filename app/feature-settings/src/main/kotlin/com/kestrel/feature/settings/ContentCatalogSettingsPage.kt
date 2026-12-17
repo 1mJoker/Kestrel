@@ -71,7 +71,11 @@ import com.kestrel.core.designsystem.KestrelThemeIconTile
 import com.kestrel.core.designsystem.KestrelThemeSwitch
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.kestrelNavClearance
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.rememberAuraResolvedStyle
+import com.kestrel.core.preferences.ContentCatalogPrefs
+import com.kestrel.core.preferences.ContentCatalogPrefsStore
+import com.kestrel.core.preferences.MetadataSourcePref
 
 data class EpisodeMetadataSourcePref(
     val id: String,
@@ -688,4 +692,62 @@ private fun ContentToggleRow(
         }
         KestrelThemeSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
+}
+
+
+@Composable
+fun ContentCatalogHostPage(
+    onBack: () -> Unit
+) {
+    val prefs by ContentCatalogPrefsStore.state.collectAsStateWithLifecycle()
+    val uiState = remember(prefs) {
+        ContentCatalogState(
+            languageCode = prefs.languageCode,
+            languageDisplay = prefs.languageDisplay,
+            metadataSources = prefs.metadataSources.map {
+                EpisodeMetadataSourcePref(
+                    id = it.id,
+                    title = it.title,
+                    subtitle = it.subtitle,
+                    enabled = it.enabled
+                )
+            },
+            unifiedLibrary = prefs.unifiedLibrary,
+            hideAdultContent = prefs.hideAdultContent,
+            showCommunityRecommendations = prefs.showCommunityRecommendations,
+            hideNsfwRecommendations = prefs.hideNsfwRecommendations,
+            hideByListStatus = prefs.filterByLibraryStatus,
+            anilistHomeCards = prefs.anilistHomeCards,
+            malHomeCards = prefs.malHomeCards,
+            simklHomeCards = prefs.simklHomeCards
+        )
+    }
+    ContentCatalogSettingsPage(
+        state = uiState,
+        onStateChange = { updated ->
+            ContentCatalogPrefsStore.update(
+                ContentCatalogPrefs(
+                    languageCode = updated.languageCode,
+                    languageDisplay = updated.languageDisplay,
+                    metadataSources = updated.metadataSources.map {
+                        MetadataSourcePref(
+                            id = it.id,
+                            title = it.title,
+                            subtitle = it.subtitle,
+                            enabled = it.enabled
+                        )
+                    },
+                    unifiedLibrary = updated.unifiedLibrary,
+                    hideAdultContent = updated.hideAdultContent,
+                    showCommunityRecommendations = updated.showCommunityRecommendations,
+                    hideNsfwRecommendations = updated.hideNsfwRecommendations,
+                    filterByLibraryStatus = updated.hideByListStatus,
+                    anilistHomeCards = updated.anilistHomeCards,
+                    malHomeCards = updated.malHomeCards,
+                    simklHomeCards = updated.simklHomeCards
+                )
+            )
+        },
+        onBack = onBack
+    )
 }

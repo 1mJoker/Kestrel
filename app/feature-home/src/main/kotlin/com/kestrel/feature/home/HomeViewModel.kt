@@ -4,6 +4,10 @@ package com.kestrel.feature.home
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kestrel.core.designsystem.KizakuLiveRecommendationsStore
+import com.kestrel.core.preferences.TmdbUserKeyStore
+import com.kestrel.domain.model.HomeDiscoverType
+import com.kestrel.domain.model.HomeGenreFilter
 import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.MediaDetails
 import com.kestrel.domain.model.MediaSummary
@@ -58,6 +62,13 @@ data class ProviderOption(
 @Immutable
 data class HomeUiState(
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMoreCatalogPages: Boolean = true,
+    val currentCatalogPage: Int = 1,
+    val activeDiscoverType: HomeDiscoverType? = null,
+    val activeDiscoverGenre: HomeGenreFilter? = null,
+    val tmdbPersonalKeyActive: Boolean = false,
     val providers: List<ProviderOption> = emptyList(),
     val selectedProviderId: String? = null,
     val rows: List<CatalogRow> = emptyList(),
@@ -140,7 +151,28 @@ class HomeViewModel @Inject constructor(
         explicitNulls = false
     }
 
+    private var discoverRowsCache: List<CatalogRow> = emptyList()
+    private var discoverJob: Job? = null
+    private var loadMoreJob: Job? = null
+
     init {
+        TmdbUserKeyStore.initialize(appContext)
+        KizakuLiveRecommendationsStore.loadCached(appContext)
+        viewModelScope.launch {
+            TmdbUserKeyStore.credentials.collect { creds ->
+                val wasActive = _uiState.value.tmdbPersonalKeyActive
+                _uiState.update { it.copy(tmdbPersonalKeyActive = creds.hasPersonalKey) }
+                if (creds.hasPersonalKey && !wasActive &&
+                    (_uiState.value.activeDiscoverType != null || _uiState.value.activeDiscoverGenre != null)
+                ) {
+                    selectDiscoverFilter(
+                        _uiState.value.activeDiscoverType,
+                        _uiState.value.activeDiscoverGenre,
+                        forceRefresh = true
+                    )
+                }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             loadCatalogSnapshotFromDisk()
         }
@@ -747,15 +779,209 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun selectDiscoverFilter(
+        type: HomeDiscoverType?,
+        genre: HomeGenreFilter? = null,
+        forceRefresh: Boolean = false
+    ) {
+        val current = _uiState.value
+        if (!forceRefresh &&
+            current.activeDiscoverType == type &&
+            current.activeDiscoverGenre?.id == genre?.id &&
+            discoverRowsCache.isNotEmpty()
+        ) {
+            return
+        }
+        discoverJob?.cancel()
+        loadMoreJob?.cancel()
+
+        if (type == null && genre == null) {
+            discoverRowsCache = emptyList()
+            val providerFilter = _uiState.value.selectedProviderId
+            val restored = filterRows(allCachedRows, providerFilter).ifEmpty {
+                filterRows(snapshotFallbackRows, providerFilter)
+            }
+            _uiState.update {
+                it.copy(
+                    activeDiscoverType = null,
+                    activeDiscoverGenre = null,
+                    currentCatalogPage = 1,
+                    hasMoreCatalogPages = true,
+                    isRefreshing = false,
+                    isLoadingMore = false,
+                    rows = restored,
+                    providerErrors = filterErrors(allCachedErrors, providerFilter)
+                )
+            }
+            if (restored.isEmpty()) {
+                refreshCatalogs()
+            }
+            return
+        }
+
+        val effectiveType = type ?: HomeDiscoverType.FOR_YOU
+        _uiState.update {
+            it.copy(
+                activeDiscoverType = effectiveType,
+                activeDiscoverGenre = genre,
+                currentCatalogPage = 1,
+                hasMoreCatalogPages = true,
+                isRefreshing = true,
+                isLoadingMore = false,
+                isLoading = it.rows.isEmpty()
+            )
+        }
+
+        discoverJob = viewModelScope.launch {
+            val remoteRows = runCatching {
+                catalogRepository.fetchDiscoverCatalogRows(
+                    type = effectiveType,
+                    genre = genre,
+                    page = 1,
+                    forceRefresh = forceRefresh
+                )
+            }.getOrDefault(emptyList())
+
+            discoverRowsCache = remoteRows
+            val merged = buildDiscoverMergedRows(
+                discoverRows = remoteRows,
+                type = effectiveType,
+                genre = genre,
+                providerFilterId = _uiState.value.selectedProviderId
+            )
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    currentCatalogPage = 1,
+                    hasMoreCatalogPages = remoteRows.any { row -> row.hasNextPage } || merged.isNotEmpty(),
+                    rows = merged,
+                    providerErrors = emptyList()
+                )
+            }
+        }
+    }
+
+    fun loadMoreHomeCatalogs() {
+        val current = _uiState.value
+        if (current.isLoading || current.isRefreshing || current.isLoadingMore || !current.hasMoreCatalogPages) {
+            return
+        }
+        val nextPage = (current.currentCatalogPage + 1).coerceAtLeast(2)
+        _uiState.update { it.copy(isLoadingMore = true) }
+
+        loadMoreJob?.cancel()
+        loadMoreJob = viewModelScope.launch {
+            val activeType = current.activeDiscoverType
+            val activeGenre = current.activeDiscoverGenre
+            if (activeType != null || activeGenre != null) {
+                val effectiveType = activeType ?: HomeDiscoverType.FOR_YOU
+                val extraRows = runCatching {
+                    catalogRepository.fetchDiscoverCatalogRows(
+                        type = effectiveType,
+                        genre = activeGenre,
+                        page = nextPage,
+                        forceRefresh = false
+                    )
+                }.getOrDefault(emptyList())
+
+                val merged = appendPageItems(current.rows, extraRows)
+                discoverRowsCache = appendPageItems(discoverRowsCache, extraRows)
+                val addedAny = merged.sumOf { it.items.size } > current.rows.sumOf { it.items.size }
+                _uiState.update {
+                    it.copy(
+                        isLoadingMore = false,
+                        currentCatalogPage = if (addedAny) nextPage else current.currentCatalogPage,
+                        hasMoreCatalogPages = addedAny && nextPage < 15,
+                        rows = merged
+                    )
+                }
+            } else {
+                val providerFilter = current.selectedProviderId
+                val pageResults = runCatching {
+                    catalogRepository.fetchHomeCatalogs(
+                        providerFilterId = providerFilter,
+                        page = nextPage
+                    )
+                }.getOrDefault(emptyList())
+                val incomingRows = pageResults.flatMap { it.rows }
+                val merged = appendPageItems(current.rows, incomingRows)
+                val addedAny = merged.sumOf { it.items.size } > current.rows.sumOf { it.items.size }
+                if (addedAny) {
+                    allCachedRows = appendPageItems(allCachedRows, incomingRows)
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoadingMore = false,
+                        currentCatalogPage = if (addedAny) nextPage else current.currentCatalogPage,
+                        hasMoreCatalogPages = addedAny && nextPage < 15,
+                        rows = merged
+                    )
+                }
+            }
+        }
+    }
+
     fun refreshCatalogs() {
         fetchJob?.cancel()
-        val selectedAtStart = _uiState.value.selectedProviderId
+        discoverJob?.cancel()
+        loadMoreJob?.cancel()
+        val stateAtStart = _uiState.value
+        val selectedAtStart = stateAtStart.selectedProviderId
+        val activeType = stateAtStart.activeDiscoverType
+        val activeGenre = stateAtStart.activeDiscoverGenre
         if (selectedAtStart != null) {
             explicitlyLoadedProviderIds.add(selectedAtStart)
         }
+
+        // Refresh live community recommendations in parallel on every pull-to-refresh
+        viewModelScope.launch {
+            KizakuLiveRecommendationsStore.refreshFromRemote(appContext, force = true)
+        }
+
         fetchJob = viewModelScope.launch {
             lastPublishAt = 0L
             publishJob?.cancel()
+            catalogRepository.invalidateCatalogCaches()
+
+            if (activeType != null || activeGenre != null) {
+                val effectiveType = activeType ?: HomeDiscoverType.FOR_YOU
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = true,
+                        isLoading = it.rows.isEmpty(),
+                        currentCatalogPage = 1,
+                        hasMoreCatalogPages = true
+                    )
+                }
+                val freshDiscover = runCatching {
+                    catalogRepository.fetchDiscoverCatalogRows(
+                        type = effectiveType,
+                        genre = activeGenre,
+                        page = 1,
+                        forceRefresh = true
+                    )
+                }.getOrDefault(emptyList())
+                discoverRowsCache = freshDiscover
+                val merged = buildDiscoverMergedRows(
+                    discoverRows = freshDiscover,
+                    type = effectiveType,
+                    genre = activeGenre,
+                    providerFilterId = _uiState.value.selectedProviderId
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        currentCatalogPage = 1,
+                        hasMoreCatalogPages = freshDiscover.any { r -> r.hasNextPage } || merged.isNotEmpty(),
+                        rows = merged.ifEmpty { it.rows },
+                        providerErrors = emptyList()
+                    )
+                }
+                return@launch
+            }
+
             if (selectedAtStart == null) {
                 allCachedRows = emptyList()
                 allCachedErrors = emptyMap()
@@ -770,6 +996,9 @@ class HomeViewModel @Inject constructor(
                 }
                 it.copy(
                     isLoading = initialRows.isEmpty(),
+                    isRefreshing = true,
+                    currentCatalogPage = 1,
+                    hasMoreCatalogPages = true,
                     rows = initialRows,
                     providerErrors = filterErrors(allCachedErrors, selectedAtStart)
                 )
@@ -792,16 +1021,14 @@ class HomeViewModel @Inject constructor(
                     } else {
                         allCachedErrors - result.providerId
                     }
-                    // Publish the first arriving batch immediately, then batch at 160ms
-                    // so startup shows rows fast without per-provider full-screen churn.
                     val now = System.currentTimeMillis()
                     if (lastPublishAt == 0L || now - lastPublishAt >= PUBLISH_INTERVAL_MS) {
                         publishJob?.cancel()
-                        publishRows()
+                        publishRows(keepRefreshing = true)
                     } else if (publishJob?.isActive != true) {
                         publishJob = launch {
                             delay(PUBLISH_INTERVAL_MS)
-                            publishRows()
+                            publishRows(keepRefreshing = true)
                         }
                     }
                 }
@@ -820,6 +1047,7 @@ class HomeViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isLoading = false,
+                    isRefreshing = false,
                     rows = finalRows,
                     providerErrors = filterErrors(allCachedErrors, finalFilter)
                 )
@@ -827,15 +1055,85 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    private fun buildDiscoverMergedRows(
+        discoverRows: List<CatalogRow>,
+        type: HomeDiscoverType,
+        genre: HomeGenreFilter?,
+        providerFilterId: String?
+    ): List<CatalogRow> {
+        val baseProviderRows = filterRows(
+            allCachedRows.ifEmpty { snapshotFallbackRows },
+            providerFilterId
+        )
+        val matchingProviderRows = if (genre != null) {
+            baseProviderRows.mapNotNull { row ->
+                val filtered = row.items.filter { item ->
+                    val typeMatches = when (type) {
+                        HomeDiscoverType.MOVIES -> item.type == MediaType.MOVIE
+                        HomeDiscoverType.TV_SHOWS -> item.type == MediaType.TV_SERIES
+                        HomeDiscoverType.ANIME -> item.type == MediaType.ANIME || item.type == MediaType.OVA
+                        HomeDiscoverType.FOR_YOU -> true
+                    }
+                    val genreMatches = item.genres.any { it.contains(genre.name, ignoreCase = true) }
+                    typeMatches && genreMatches
+                }
+                if (filtered.isEmpty()) null else row.copy(items = filtered)
+            }
+        } else {
+            baseProviderRows.mapNotNull { row ->
+                val filtered = row.items.filter { item ->
+                    when (type) {
+                        HomeDiscoverType.MOVIES -> item.type == MediaType.MOVIE
+                        HomeDiscoverType.TV_SHOWS -> item.type == MediaType.TV_SERIES
+                        HomeDiscoverType.ANIME -> item.type == MediaType.ANIME || item.type == MediaType.OVA
+                        HomeDiscoverType.FOR_YOU -> true
+                    }
+                }
+                if (filtered.isEmpty()) null else row.copy(items = filtered)
+            }
+        }
+        return (discoverRows + matchingProviderRows).distinctBy { "${it.providerId}|${it.title.lowercase()}" }
+    }
+
+    private fun appendPageItems(existing: List<CatalogRow>, incoming: List<CatalogRow>): List<CatalogRow> {
+        if (incoming.isEmpty()) return existing
+        if (existing.isEmpty()) return incoming
+        val mutable = existing.toMutableList()
+        for (inc in incoming) {
+            val idx = mutable.indexOfFirst {
+                it.title.equals(inc.title, ignoreCase = true) && it.providerId == inc.providerId
+            }
+            if (idx >= 0) {
+                val cur = mutable[idx]
+                val seen = cur.items.map { it.url }.toHashSet()
+                val appended = cur.items + inc.items.filter { seen.add(it.url) }
+                mutable[idx] = cur.copy(items = appended, hasNextPage = inc.hasNextPage)
+            } else {
+                mutable.add(inc)
+            }
+        }
+        return mutable
+    }
+
     private var publishJob: Job? = null
     private var lastPublishAt = 0L
 
-    private fun publishRows() {
+    private fun publishRows(keepRefreshing: Boolean = false) {
         lastPublishAt = System.currentTimeMillis()
+        if (_uiState.value.activeDiscoverType != null || _uiState.value.activeDiscoverGenre != null) {
+            return
+        }
         val currentFilter = _uiState.value.selectedProviderId
         val rows = filterRows(allCachedRows, currentFilter)
         val errors = filterErrors(allCachedErrors, currentFilter)
-        _uiState.update { it.copy(isLoading = false, rows = rows, providerErrors = errors) }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = keepRefreshing && it.isRefreshing,
+                rows = rows,
+                providerErrors = errors
+            )
+        }
     }
 
     private fun loadCatalogSnapshotFromDisk() {

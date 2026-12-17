@@ -65,6 +65,7 @@ fun AnisuGlassHomeRoute(
     val notificationHistory by anisuViewModel.notificationHistory.collectAsStateWithLifecycle()
     val updatesOverview by anisuViewModel.updatesOverview.collectAsStateWithLifecycle()
     val isLoadingUpdatesOverview by anisuViewModel.isLoadingUpdatesOverview.collectAsStateWithLifecycle()
+    val tmdbConnected by anisuViewModel.tmdbConnected.collectAsStateWithLifecycle()
 
     val heroItems = remember(homeState.rows) {
         val richRow = homeState.rows.firstOrNull { row ->
@@ -171,7 +172,24 @@ fun AnisuGlassHomeRoute(
                 onDiscoveryConsumed = { drawerDiscovery = null }
             )
         },
-        onDrawerDiscover = { drawerDiscovery = it }
+        onDrawerDiscover = { drawerDiscovery = it },
+        isCatalogRefreshing = homeState.isRefreshing,
+        isCatalogLoadingMore = homeState.isLoadingMore,
+        hasMoreCatalogPages = homeState.hasMoreCatalogPages,
+        activeDiscoverType = homeState.activeDiscoverType,
+        activeDiscoverGenre = homeState.activeDiscoverGenre,
+        tmdbConnected = tmdbConnected,
+        okHttpClient = anisuViewModel.okHttpClient,
+        onSelectDiscoverType = { type ->
+            homeViewModel.selectDiscoverFilter(type = type, genre = homeState.activeDiscoverGenre)
+        },
+        onSelectDiscoverGenre = { genre ->
+            homeViewModel.selectDiscoverFilter(type = homeState.activeDiscoverType, genre = genre)
+        },
+        onSelectDiscoverFilter = { type, genre ->
+            homeViewModel.selectDiscoverFilter(type = type, genre = genre)
+        },
+        onLoadMoreCatalogs = homeViewModel::loadMoreHomeCatalogs
     )
 }
 

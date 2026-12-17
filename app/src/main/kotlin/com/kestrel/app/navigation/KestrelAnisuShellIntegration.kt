@@ -5,7 +5,20 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.kestrel.core.designsystem.KizakuLiveSignalStore
+import com.kestrel.core.designsystem.KizakuLiveRecommendationsStore
+import com.kestrel.domain.model.DefaultHomeGenreFilters
+import com.kestrel.domain.model.HomeDiscoverType
+import com.kestrel.domain.model.HomeGenreFilter
 import com.kestrel.feature.home.DiscoverCategory
+import com.kestrel.feature.home.DrawerLibraryDestination
+import com.kestrel.feature.schedule.ScheduleOrNewsHostScreen
+import okhttp3.OkHttpClient
 import com.kestrel.feature.home.KestrelHomeDrawerContent
 import com.kestrel.feature.search.DefaultSearchGenreCategories
 import android.Manifest
@@ -198,12 +211,24 @@ fun KestrelAnisuShellHost(
     dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground,
     downloadManager: HighSpeedDownloadManager? = null,
     searchTabContent: (@Composable (onOpenExtensions: () -> Unit) -> Unit)? = null,
-    onDrawerDiscover: (HomeDrawerDiscovery) -> Unit = {}
+    onDrawerDiscover: (HomeDrawerDiscovery) -> Unit = {},
+    isCatalogRefreshing: Boolean = false,
+    isCatalogLoadingMore: Boolean = false,
+    hasMoreCatalogPages: Boolean = false,
+    activeDiscoverType: HomeDiscoverType? = null,
+    activeDiscoverGenre: HomeGenreFilter? = null,
+    tmdbConnected: Boolean = false,
+    okHttpClient: OkHttpClient? = null,
+    onSelectDiscoverType: (HomeDiscoverType?) -> Unit = {},
+    onSelectDiscoverGenre: (HomeGenreFilter?) -> Unit = {},
+    onSelectDiscoverFilter: (HomeDiscoverType?, HomeGenreFilter?) -> Unit = { _, _ -> },
+    onLoadMoreCatalogs: () -> Unit = {}
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         KestrelAtelierStore.initialize(context)
         KestrelSystemDeckStore.initialize(context)
+        KizakuLiveRecommendationsStore.refreshFromRemote(context, force = false)
     }
     AtelierImmersiveModeEffect()
 
@@ -219,6 +244,8 @@ fun KestrelAnisuShellHost(
     var showingDrawer by remember { mutableStateOf(false) }
     var drawerCategory by rememberSaveable { mutableStateOf(DiscoverCategory.MOVIES) }
     var drawerQuery by rememberSaveable { mutableStateOf("") }
+    var profileInitialOverlay by remember { mutableStateOf<ProfileLibraryOverlay?>(null) }
+    var showDrawerHelpDialog by remember { mutableStateOf(false) }
 
     val settingsInitialRoute = remember(settingsInitialRouteName) {
         runCatching { AuraSettingsRoute.valueOf(settingsInitialRouteName) }
@@ -313,6 +340,15 @@ fun KestrelAnisuShellHost(
                     onOpenProviderPicker = onOpenProviderPicker,
                     unreadNotificationCount = unreadCount,
                     isLoading = isCatalogLoading,
+                    isRefreshing = isCatalogRefreshing,
+                    isLoadingMore = isCatalogLoadingMore,
+                    hasMorePages = hasMoreCatalogPages,
+                    activeDiscoverType = activeDiscoverType,
+                    activeDiscoverGenre = activeDiscoverGenre,
+                    tmdbPersonalKeyActive = tmdbConnected,
+                    onSelectDiscoverType = onSelectDiscoverType,
+                    onSelectDiscoverGenre = onSelectDiscoverGenre,
+                    onLoadMore = onLoadMoreCatalogs,
                     providerErrors = catalogErrors,
                     onRetryCatalog = onRetryCatalog,
                     onPlayMedia = onPlayMedia,
@@ -356,25 +392,42 @@ fun KestrelAnisuShellHost(
                     onOpenNovelProvider = onOpenNovelProvider,
                     onContinueNovelChapter = onContinueNovelChapter
                 )
-                AtelierNavTabId.SCHEDULE -> AnisuScheduleScreen(
-                    scheduleItems = scheduleItems,
-                    settings = settings,
-                    onToggleNotify = onToggleScheduleNotify,
-                    onOpenItem = { sched ->
-                        onOpenDetails(
-                            MediaSummary(
-                                id = sched.id,
-                                providerId = sched.providerId,
-                                providerName = "TMDB",
-                                title = sched.title,
-                                url = sched.url,
-                                posterUrl = sched.posterUrl,
-                                backdropUrl = sched.backdropUrl,
-                                rating = sched.rating
-                            )
+                AtelierNavTabId.SCHEDULE -> {
+                    val newsClient = remember(okHttpClient) { okHttpClient ?: OkHttpClient() }
+                    ScheduleOrNewsHostScreen(
+                        okHttpClient = newsClient,
+                        onOpenArticleUrl = { articleUrl ->
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(articleUrl))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }.onFailure {
+                                Toast.makeText(context, "Could not open article link", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    ) {
+                        AnisuScheduleScreen(
+                            scheduleItems = scheduleItems,
+                            settings = settings,
+                            onToggleNotify = onToggleScheduleNotify,
+                            onOpenItem = { sched ->
+                                onOpenDetails(
+                                    MediaSummary(
+                                        id = sched.id,
+                                        providerId = sched.providerId,
+                                        providerName = "TMDB",
+                                        title = sched.title,
+                                        url = sched.url,
+                                        posterUrl = sched.posterUrl,
+                                        backdropUrl = sched.backdropUrl,
+                                        rating = sched.rating
+                                    )
+                                )
+                            }
                         )
                     }
-                )
+                }
                 AtelierNavTabId.PROFILE -> AnisuProfileScreen(
                     profileName = profileName,
                     activeProfile = activeProfile,
@@ -420,7 +473,9 @@ fun KestrelAnisuShellHost(
                     onOpenCommunity = {
                         settingsInitialRouteName = AuraSettingsRoute.KIZAKU_COMMUNITY.name
                         showingSettings = true
-                    }
+                    },
+                    initialLibraryOverlay = profileInitialOverlay,
+                    onConsumeInitialLibraryOverlay = { profileInitialOverlay = null }
                 )
                 AtelierNavTabId.EXTENSIONS -> AnisuSettingsHubScreen(
                     settings = settings,
@@ -454,6 +509,10 @@ fun KestrelAnisuShellHost(
                     activeProfile = activeProfile,
                     settings = settings,
                     onClose = { selectedTabName = AtelierNavTabId.HOME.name },
+                    onOpenStudioEqualizer = {
+                        settingsInitialRouteName = AuraSettingsRoute.MUSIC_EQUALIZER.name
+                        showingSettings = true
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
                 AtelierNavTabId.IPTV -> {
@@ -532,19 +591,53 @@ fun KestrelAnisuShellHost(
             enter = slideInHorizontally(animationSpec = tween(240)) { -it },
             exit = slideOutHorizontally(animationSpec = tween(180)) { -it }
         ) {
+            val drawerSelectedCategory = when (activeDiscoverType) {
+                HomeDiscoverType.MOVIES -> DiscoverCategory.MOVIES
+                HomeDiscoverType.TV_SHOWS -> DiscoverCategory.TV_SHOWS
+                HomeDiscoverType.ANIME -> DiscoverCategory.ANIME
+                HomeDiscoverType.FOR_YOU -> DiscoverCategory.FOR_YOU
+                null -> null
+            }
             KestrelHomeDrawerContent(
-                tmdbConnected = true,
-                selectedCategory = drawerCategory,
-                selectedGenre = null,
-                availableGenres = listOf(ALL_GENRES_LABEL) + DefaultSearchGenreCategories.map { genre ->
-                    genre.name.replaceFirstChar { it.uppercase() }
-                },
+                tmdbConnected = tmdbConnected,
+                selectedCategory = drawerSelectedCategory,
+                selectedGenre = activeDiscoverGenre?.name,
+                availableGenres = DefaultHomeGenreFilters.map { it.name },
                 searchQuery = drawerQuery,
+                appVersionName = appVersionName,
                 onSearchQueryChange = { drawerQuery = it },
-                onSelectCategory = { drawerCategory = it },
-                onSelectGenre = { name ->
-                    val genre = DefaultSearchGenreCategories.firstOrNull { it.name.equals(name, ignoreCase = true) }
-                    openDiscovery(HomeDrawerDiscovery(searchCategory, genre))
+                onSelectCategory = { cat ->
+                    if (cat != null) drawerCategory = cat
+                    showingDrawer = false
+                    onSelectDiscoverFilter(cat?.toHomeDiscoverType(), activeDiscoverGenre)
+                },
+                onSelectGenre = { genreName ->
+                    val matchedGenre = genreName?.let { name ->
+                        DefaultHomeGenreFilters.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    }
+                    showingDrawer = false
+                    val nextType = activeDiscoverType ?: if (matchedGenre != null) HomeDiscoverType.FOR_YOU else null
+                    onSelectDiscoverFilter(nextType, matchedGenre)
+                },
+                onOpenLibraryDestination = { dest ->
+                    showingDrawer = false
+                    when (dest) {
+                        DrawerLibraryDestination.CONTINUE_WATCHING -> {
+                            profileInitialOverlay = ProfileLibraryOverlay.CONTINUE
+                            selectedTabName = AtelierNavTabId.PROFILE.name
+                        }
+                        DrawerLibraryDestination.WATCHLIST -> {
+                            profileInitialOverlay = ProfileLibraryOverlay.MY_LIST
+                            selectedTabName = AtelierNavTabId.PROFILE.name
+                        }
+                        DrawerLibraryDestination.HISTORY -> {
+                            profileInitialOverlay = ProfileLibraryOverlay.COLLECTION
+                            selectedTabName = AtelierNavTabId.PROFILE.name
+                        }
+                        DrawerLibraryDestination.DOWNLOADS -> {
+                            onOpenDownloads()
+                        }
+                    }
                 },
                 onOpenMusic = {
                     showingDrawer = false
@@ -553,6 +646,11 @@ fun KestrelAnisuShellHost(
                 onOpenIptv = {
                     showingDrawer = false
                     onOpenIptv()
+                },
+                onOpenExtensions = {
+                    showingDrawer = false
+                    settingsInitialRouteName = AuraSettingsRoute.EXTENSIONS_HUB.name
+                    showingSettings = true
                 },
                 onOpenConnectApi = {
                     showingDrawer = false
@@ -571,6 +669,37 @@ fun KestrelAnisuShellHost(
                     showingDrawer = false
                     settingsInitialRouteName = AuraSettingsRoute.ROOT.name
                     showingSettings = true
+                },
+                onOpenHelp = {
+                    showingDrawer = false
+                    showDrawerHelpDialog = true
+                },
+                onOpenOfficialSite = {
+                    showingDrawer = false
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/1mjoker/Kestrel"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.onFailure {
+                        Toast.makeText(context, "Could not open official site", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onOpenDiscord = {
+                    showingDrawer = false
+                    val broadcast = KizakuLiveSignalStore.state.value.payload
+                    val communityUrl = broadcast?.discordUrl?.takeIf {
+                        it.startsWith("http", ignoreCase = true) && !it.contains("your_discord_invite")
+                    } ?: broadcast?.telegramUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
+                        ?: "https://t.me/KiazkuOfficials"
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(communityUrl))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.onFailure {
+                        Toast.makeText(context, "Could not open community link", Toast.LENGTH_SHORT).show()
+                    }
                 },
                 // Swallow taps on the panel so they do not reach the scrim behind it
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
@@ -600,7 +729,31 @@ fun KestrelAnisuShellHost(
                 activeProfile = activeProfile,
                 settings = settings,
                 onClose = { showingMusicOverlay = false },
+                onOpenStudioEqualizer = {
+                    showingMusicOverlay = false
+                    settingsInitialRouteName = AuraSettingsRoute.MUSIC_EQUALIZER.name
+                    showingSettings = true
+                },
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (showDrawerHelpDialog) {
+            AlertDialog(
+                onDismissRequest = { showDrawerHelpDialog = false },
+                title = { Text("Kizaku Help") },
+                text = {
+                    Text(
+                        "• Tap Movies, TV shows, Anime, For you, or any Genre in the drawer to load live catalogs from Stremio TMDB, Anime Kitsu & your Personal TMDB API key directly on Home.\n" +
+                            "• Pull down on Home to refresh or scroll to the bottom to load more pages.\n" +
+                            "• Add your Personal TMDB API Key inside Integrations Auth for unlocked TMDB rows."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showDrawerHelpDialog = false }) {
+                        Text("Got it")
+                    }
+                }
             )
         }
 

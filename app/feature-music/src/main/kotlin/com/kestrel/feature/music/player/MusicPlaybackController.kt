@@ -5,6 +5,9 @@ import android.content.Context
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
+import com.kestrel.core.preferences.MusicEqualizerPrefsStore
+import com.kestrel.core.preferences.StudioEqualizerPrefs
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
@@ -108,7 +111,18 @@ class MusicPlaybackController @Inject constructor(
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var presetReverb: PresetReverb? = null
     private var attachedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var latestStudioEq: StudioEqualizerPrefs = MusicEqualizerPrefsStore.current
+
+    init {
+        scope.launch {
+            MusicEqualizerPrefsStore.state.collect { prefs ->
+                latestStudioEq = prefs
+                applyStudioEqualizerPrefs(prefs)
+            }
+        }
+    }
 
     private val resolvedCache = HashMap<String, ResolvedMusicStreams>()
     private val resolvedVideoCache = HashMap<String, ResolvedMusicStreams>()
@@ -1122,6 +1136,14 @@ class MusicPlaybackController @Inject constructor(
         }
         _state.update { it.copy(eqPreset = preset, eqBands = updatedBands) }
         applyEqualizerBands(updatedBands, preset)
+        val studioBands = expandBandsToTen(updatedBands.map { it.levelDb })
+        MusicEqualizerPrefsStore.update(
+            latestStudioEq.copy(
+                enabled = preset != EqPreset.FLAT,
+                activePreset = preset.label,
+                bandsDb = studioBands
+            )
+        )
     }
 
     fun setEqBandLevel(bandIndex: Int, levelDb: Float) {
@@ -1132,6 +1154,13 @@ class MusicPlaybackController @Inject constructor(
         }
         _state.update { it.copy(eqPreset = EqPreset.CUSTOM, eqBands = updated) }
         applyEqualizerBands(updated, EqPreset.CUSTOM)
+        MusicEqualizerPrefsStore.update(
+            latestStudioEq.copy(
+                enabled = true,
+                activePreset = "Custom",
+                bandsDb = expandBandsToTen(updated.map { it.levelDb })
+            )
+        )
     }
 
     fun setBassBoost(strengthFraction: Float) {
@@ -1141,6 +1170,12 @@ class MusicPlaybackController @Inject constructor(
             bassBoost?.enabled = clamped > 0.02f
             bassBoost?.setStrength((clamped * 1000f).roundToInt().toShort())
         }
+        MusicEqualizerPrefsStore.update(
+            latestStudioEq.copy(
+                enabled = latestStudioEq.enabled || clamped > 0.02f,
+                bass = (clamped * 12f).roundToInt()
+            )
+        )
     }
 
     fun setLoudnessGain(gainDb: Float) {
@@ -1248,6 +1283,122 @@ class MusicPlaybackController @Inject constructor(
             le.setTargetGain((gain * 100f).roundToInt())
             loudnessEnhancer = le
         }
+
+        runCatching {
+            presetReverb = PresetReverb(0, sessionId).apply {
+                preset = if (latestStudioEq.progenitorReverbEnabled) {
+                    PresetReverb.PRESET_LARGEROOM
+                } else {
+                    PresetReverb.PRESET_NONE
+                }
+                enabled = latestStudioEq.enabled && latestStudioEq.progenitorReverbEnabled
+            }
+        }
+
+        applyStudioEqualizerPrefs(latestStudioEq)
+    }
+
+    private fun applyStudioEqualizerPrefs(prefs: StudioEqualizerPrefs) {
+        val eq = equalizer
+        val studioEnabled = prefs.enabled
+        if (eq != null) {
+            runCatching {
+                val numBands = eq.numberOfBands.toInt().coerceAtLeast(1)
+                val range = eq.bandLevelRange
+                val minDb = range[0] / 100f
+                val maxDb = range[1] / 100f
+                val studioTen = normalizeStudioBands(prefs.bandsDb)
+                val mappedBands = (0 until numBands).map { idx ->
+                    val centerHz = eq.getCenterFreq(idx.toShort()) / 1000
+                    val mappedDb = interpolateTenBandDb(studioTen, idx, numBands)
+                        .coerceIn(minDb, maxDb)
+                    EqBandState(
+                        index = idx,
+                        centerFreqHz = centerHz,
+                        levelDb = if (studioEnabled) mappedDb else 0f,
+                        minDb = minDb,
+                        maxDb = maxDb
+                    )
+                }
+                val presetEnum = EqPreset.entries.firstOrNull {
+                    it.label.equals(prefs.activePreset, ignoreCase = true)
+                } ?: if (studioEnabled) EqPreset.CUSTOM else EqPreset.FLAT
+                _state.update { it.copy(eqPreset = presetEnum, eqBands = mappedBands) }
+                val active = studioEnabled && (prefs.activePreset != "Flat" || mappedBands.any { kotlin.math.abs(it.levelDb) >= 0.1f })
+                eq.enabled = active
+                if (active) {
+                    mappedBands.forEach { b ->
+                        eq.setBandLevel(b.index.toShort(), (b.levelDb * 100f).roundToInt().toShort())
+                    }
+                }
+            }
+        }
+        runCatching {
+            val boostStrength = if (!studioEnabled) {
+                0f
+            } else {
+                (_state.value.bassBoostStrength.coerceAtLeast((prefs.bass.coerceAtLeast(0) / 12f).coerceIn(0f, 1f)))
+            }
+            bassBoost?.enabled = boostStrength > 0.02f
+            if (bassBoost?.strengthSupported == true) {
+                bassBoost?.setStrength((boostStrength * 1000f).roundToInt().toShort())
+            }
+        }
+        runCatching {
+            val extraGain = when {
+                !studioEnabled -> 0f
+                prefs.stereoWidenerEnabled -> prefs.stereoWidenerAmount * 4.5f
+                prefs.spatial8dEnabled -> prefs.spatial8dDepth * 3.5f
+                else -> 0f
+            }
+            val totalGain = (_state.value.loudnessGainDb + extraGain).coerceIn(0f, 12f)
+            loudnessEnhancer?.enabled = totalGain > 0.2f
+            loudnessEnhancer?.setTargetGain((totalGain * 100f).roundToInt())
+        }
+        runCatching {
+            presetReverb?.let { rev ->
+                val active = studioEnabled && prefs.progenitorReverbEnabled
+                rev.preset = if (active) {
+                    if (prefs.reverbMix >= 0.55f) PresetReverb.PRESET_LARGEHALL else PresetReverb.PRESET_MEDIUMROOM
+                } else {
+                    PresetReverb.PRESET_NONE
+                }
+                rev.enabled = active
+            }
+        }
+    }
+
+    private fun normalizeStudioBands(raw: List<Float>): List<Float> {
+        if (raw.isEmpty()) return List(10) { 0f }
+        // Default signature baseline had +10dB average offset; keep actual -12..12 curves directly.
+        val avg = raw.average().toFloat()
+        val shifted = if (avg > 8.0f && raw.all { it > 6.5f }) {
+            raw.map { (it - 8.5f).coerceIn(-12f, 12f) }
+        } else {
+            raw.map { it.coerceIn(-12f, 12f) }
+        }
+        return if (shifted.size >= 10) shifted.take(10) else shifted + List(10 - shifted.size) { shifted.last() }
+    }
+
+    private fun interpolateTenBandDb(tenBands: List<Float>, bandIndex: Int, numBands: Int): Float {
+        if (numBands <= 1) return tenBands.average().toFloat()
+        val pos = bandIndex.toFloat() / (numBands - 1).toFloat() * (tenBands.size - 1).toFloat()
+        val lo = pos.toInt().coerceIn(0, tenBands.lastIndex)
+        val hi = (lo + 1).coerceIn(0, tenBands.lastIndex)
+        val frac = pos - lo
+        return tenBands[lo] * (1f - frac) + tenBands[hi] * frac
+    }
+
+    private fun expandBandsToTen(bands: List<Float>): List<Float> {
+        if (bands.isEmpty()) return List(10) { 0f }
+        if (bands.size >= 10) return bands.take(10)
+        return List(10) { idx ->
+            val pos = idx.toFloat() / 9f * (bands.size - 1).toFloat()
+            val lo = pos.toInt().coerceIn(0, bands.lastIndex)
+            val hi = (lo + 1).coerceIn(0, bands.lastIndex)
+            val frac = pos - lo
+            bands[lo] * (1f - frac) + bands[hi] * frac
+        }
     }
 
     private fun applyEqualizerBands(bands: List<EqBandState>, preset: EqPreset) {
@@ -1268,9 +1419,11 @@ class MusicPlaybackController @Inject constructor(
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
         runCatching { loudnessEnhancer?.release() }
+        runCatching { presetReverb?.release() }
         equalizer = null
         bassBoost = null
         loudnessEnhancer = null
+        presetReverb = null
     }
 
     fun release() {

@@ -2,6 +2,8 @@
 package com.kestrel.domain.repository
 
 import com.kestrel.domain.model.CatalogRow
+import com.kestrel.domain.model.HomeDiscoverType
+import com.kestrel.domain.model.HomeGenreFilter
 import com.kestrel.domain.model.MediaDetails
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.MultiServerResolutionUpdate
@@ -60,6 +62,20 @@ interface CatalogRepository {
         providerFilterId: String? = null,
         page: Int = 1
     ): List<ProviderCatalogResult>
+
+    /**
+     * Fetches live Home discovery catalog rows for [type] (Movies / TV shows / Anime / For you)
+     * and optional [genre] filter using the user's personal TMDB API key, Stremio TMDB addon,
+     * and Stremio Anime Kitsu addon.
+     */
+    suspend fun fetchDiscoverCatalogRows(
+        type: HomeDiscoverType,
+        genre: HomeGenreFilter? = null,
+        page: Int = 1,
+        forceRefresh: Boolean = false
+    ): List<CatalogRow> = emptyList()
+
+    suspend fun invalidateCatalogCaches() {}
 
     suspend fun searchAll(
         query: String,

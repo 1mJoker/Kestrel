@@ -37,7 +37,8 @@ val DefaultSearchGenreCategories = listOf(
     GenreCategory("thriller", "thriller", tmdbMovieGenreId = 53, tmdbTvGenreId = 80, tintHex = 0xFF3E4440),
     GenreCategory("drama", "drama", tmdbMovieGenreId = 18, tmdbTvGenreId = 18, tintHex = 0xFF6E5746),
     GenreCategory("romance", "romance", tmdbMovieGenreId = 10749, tmdbTvGenreId = 10749, tintHex = 0xFF7D4B26),
-    GenreCategory("crime", "crime", tmdbMovieGenreId = 80, tmdbTvGenreId = 80, tintHex = 0xFF5B4A3C)
+    GenreCategory("crime", "crime", tmdbMovieGenreId = 80, tmdbTvGenreId = 80, tintHex = 0xFF5B4A3C),
+    GenreCategory("fantasy", "fantasy", tmdbMovieGenreId = 14, tmdbTvGenreId = 10765, tintHex = 0xFF4C5578)
 )
 
 data class SearchUiState(

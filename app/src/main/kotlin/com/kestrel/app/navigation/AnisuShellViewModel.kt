@@ -3,7 +3,13 @@ package com.kestrel.app.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.content.Context
+import com.kestrel.core.designsystem.KizakuLiveRecommendationsStore
 import com.kestrel.core.download.HighSpeedDownloadManager
+import com.kestrel.core.preferences.TmdbUserKeyStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.map
+import okhttp3.OkHttpClient
 import com.kestrel.data.repository.TmdbExtendedDetailsClient
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 import com.kestrel.domain.model.AppUpdatesOverview
@@ -32,11 +38,29 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class AnisuShellViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val settingsRepository: SettingsRepository,
     private val tmdbClient: TmdbExtendedDetailsClient,
     private val appUpdateRepository: AppUpdateRepository,
-    val downloadManager: HighSpeedDownloadManager
+    val downloadManager: HighSpeedDownloadManager,
+    val okHttpClient: OkHttpClient
 ) : ViewModel() {
+
+    val tmdbConnected: StateFlow<Boolean> = TmdbUserKeyStore.credentials
+        .map { it.hasPersonalKey }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = TmdbUserKeyStore.current.hasPersonalKey
+        )
+
+    init {
+        TmdbUserKeyStore.initialize(appContext)
+        KizakuLiveRecommendationsStore.loadCached(appContext)
+        viewModelScope.launch(Dispatchers.IO) {
+            KizakuLiveRecommendationsStore.refreshFromRemote(appContext, force = false)
+        }
+    }
 
     private val rawSchedule = MutableStateFlow<List<ScheduleAiringItem>>(emptyList())
     private val notifiedIds = MutableStateFlow<Set<String>>(emptySet())

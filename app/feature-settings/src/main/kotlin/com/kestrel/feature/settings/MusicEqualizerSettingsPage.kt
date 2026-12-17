@@ -62,7 +62,10 @@ import com.kestrel.core.designsystem.KestrelThemeSwitch
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.kestrelNavClearance
 import com.kestrel.core.designsystem.kestrelThemeSliderColors
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.rememberAuraResolvedStyle
+import com.kestrel.core.preferences.MusicEqualizerPrefsStore
+import com.kestrel.core.preferences.StudioEqualizerPrefs
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -647,4 +650,56 @@ private fun VerticalBandFader(
                 .background(accent)
         )
     }
+}
+
+
+@Composable
+fun StudioEqualizerHostPage(
+    onBack: () -> Unit
+) {
+    val prefs by MusicEqualizerPrefsStore.state.collectAsStateWithLifecycle()
+    val uiState = remember(prefs) {
+        MusicEqualizerState(
+            enabled = prefs.enabled,
+            mode = prefs.mode,
+            mids = prefs.mids,
+            treble = prefs.treble,
+            bass = prefs.bass,
+            bandsDb = prefs.bandsDb,
+            activePreset = prefs.activePreset,
+            autoEqProfile = prefs.autoEqProfile,
+            progenitorReverbEnabled = prefs.progenitorReverbEnabled,
+            reverbMix = prefs.reverbMix,
+            spatial8dEnabled = prefs.spatial8dEnabled,
+            spatial8dSpeed = prefs.spatial8dSpeed,
+            spatial8dDepth = prefs.spatial8dDepth,
+            stereoWidenerEnabled = prefs.stereoWidenerEnabled,
+            stereoWidenerAmount = prefs.stereoWidenerAmount
+        )
+    }
+    MusicEqualizerSettingsPage(
+        state = uiState,
+        onStateChange = { updated ->
+            MusicEqualizerPrefsStore.update(
+                StudioEqualizerPrefs(
+                    enabled = updated.enabled,
+                    mode = updated.mode,
+                    mids = updated.mids,
+                    treble = updated.treble,
+                    bass = updated.bass,
+                    bandsDb = updated.bandsDb,
+                    activePreset = updated.activePreset,
+                    autoEqProfile = updated.autoEqProfile,
+                    progenitorReverbEnabled = updated.progenitorReverbEnabled,
+                    reverbMix = updated.reverbMix,
+                    spatial8dEnabled = updated.spatial8dEnabled,
+                    spatial8dSpeed = updated.spatial8dSpeed,
+                    spatial8dDepth = updated.spatial8dDepth,
+                    stereoWidenerEnabled = updated.stereoWidenerEnabled,
+                    stereoWidenerAmount = updated.stereoWidenerAmount
+                )
+            )
+        },
+        onBack = onBack
+    )
 }

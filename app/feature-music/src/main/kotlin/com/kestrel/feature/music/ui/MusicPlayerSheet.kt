@@ -229,7 +229,8 @@ fun MusicPlayerSheet(
     controller: MusicPlaybackController,
     playerState: MusicPlayerUiState,
     lyricsState: LyricsState,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenStudioEqualizer: (() -> Unit)? = null
 ) {
     val track = playerState.currentTrack ?: return
     val colors = KestrelTheme.colors
@@ -569,7 +570,13 @@ fun MusicPlayerSheet(
                             onSelectPreset = controller::selectEqPreset,
                             onBandChange = controller::setEqBandLevel,
                             onBassChange = controller::setBassBoost,
-                            onLoudnessChange = controller::setLoudnessGain
+                            onLoudnessChange = controller::setLoudnessGain,
+                            onOpenStudioEqualizer = onOpenStudioEqualizer?.let { openStudio ->
+                                {
+                                    onDismiss()
+                                    openStudio()
+                                }
+                            }
                         )
                         PhonePlayerSubPanel.NONE -> Unit
                     }
@@ -1838,7 +1845,8 @@ private fun PhoneEqualizerPanel(
     onSelectPreset: (EqPreset) -> Unit,
     onBandChange: (Int, Float) -> Unit,
     onBassChange: (Float) -> Unit,
-    onLoudnessChange: (Float) -> Unit
+    onLoudnessChange: (Float) -> Unit,
+    onOpenStudioEqualizer: (() -> Unit)? = null
 ) {
     val colors = KestrelTheme.colors
     LazyColumn(
@@ -1846,6 +1854,40 @@ private fun PhoneEqualizerPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (onOpenStudioEqualizer != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.accent.copy(alpha = 0.16f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .clickable { onOpenStudioEqualizer() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "10-Band Studio EQ & 8D Spatial",
+                            color = colors.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "AutoEq headphone curves, Dolby, Dirac & reverb",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.GraphicEq,
+                        contentDescription = "Open Studio Equalizer",
+                        tint = colors.accent
+                    )
+                }
+            }
+        }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(EqPreset.entries, key = { it.name }) { preset ->

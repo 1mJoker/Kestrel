@@ -66,6 +66,8 @@ object DefaultRepositories {
         // SkyStream Repositories
         "https://raw.githubusercontent.com/akashdh11/skystream-plugins/main/repo.json",
         "https://raw.githubusercontent.com/akashdh11/sky-universe/main/mega_repo.json",
+        // Kizaku Own Providers Repository
+        "https://raw.githubusercontent.com/1mjoker/kizaku-repo/main/builds/repo.json",
         // Hikari Repository
         "https://raw.githubusercontent.com/codegeasse1/hikari-extensions/builds/repo.json"
     )

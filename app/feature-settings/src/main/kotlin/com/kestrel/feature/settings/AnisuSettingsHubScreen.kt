@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -227,6 +228,7 @@ enum class AuraSettingsRoute {
     BACKUP,
     LICENSE,
     CONTENT_CATALOG,
+    MUSIC_EQUALIZER,
     ABOUT
 }
 
@@ -426,14 +428,13 @@ fun AnisuSettingsHubScreen(
                     onOpenSearchForPick = onOpenSearchForPick
                 )
 
-                AuraSettingsRoute.CONTENT_CATALOG -> {
-                    var catalogState by remember { mutableStateOf(ContentCatalogState()) }
-                    ContentCatalogSettingsPage(
-                        state = catalogState,
-                        onStateChange = { catalogState = it },
-                        onBack = ::navigateUp
-                    )
-                }
+                AuraSettingsRoute.CONTENT_CATALOG -> ContentCatalogHostPage(
+                    onBack = ::navigateUp
+                )
+
+                AuraSettingsRoute.MUSIC_EQUALIZER -> StudioEqualizerHostPage(
+                    onBack = ::navigateUp
+                )
 
                 AuraSettingsRoute.APPEARANCE -> AppearanceMenuContent(
                     settings = settings,
@@ -1050,15 +1051,25 @@ private fun SettingsRootContent(
         }
 
         item {
-            SettingsSectionLabel("PLAYER")
+            SettingsSectionLabel("PLAYER & AUDIO")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                SettingsNavRow(
-                    icon = Icons.Outlined.PlayCircleOutline,
-                    title = "Playback & Player",
-                    subtitle = "Sources, quality, audio, gestures, Playback HUD studio, servers & Watch Party",
-                    accent = accent,
-                    onClick = { onNavigate(AuraSettingsRoute.PLAYBACK) }
-                )
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.PlayCircleOutline,
+                        title = "Playback & Player",
+                        subtitle = "Sources, quality, audio, gestures, Playback HUD studio, servers & Watch Party",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.PLAYBACK) }
+                    )
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
+                    SettingsNavRow(
+                        icon = Icons.Outlined.GraphicEq,
+                        title = "Music Equalizer & 8D Audio",
+                        subtitle = "10-band EQ, AutoEq headphone curves, Dolby, Dirac & reverb",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.MUSIC_EQUALIZER) }
+                    )
+                }
             }
         }
 
@@ -2852,7 +2863,7 @@ private fun ServerSearchSettingsContent(
  * Live GitHub Updates Dashboard (Extra #4):
  * - Displays Total Download count, Stars, Current vs Latest version & Check Update CTA
  * - Displays Structured Release Changelog (Added / Fixed / Changed) + per-release downloads
- * - Displays Full Recent GitHub Commit History from error-898-15/Kestrel
+ * - Displays Full Recent GitHub Commit History from 1mjoker/Kestrel
  */
 @Composable
 private fun UpdatesSettingsContent(
@@ -2895,7 +2906,7 @@ private fun UpdatesSettingsContent(
                             Text("Kizaku $appVersionName", color = KestrelTheme.colors.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 text = overview?.latestVersion?.takeIf { it.isNotBlank() }?.let { "Latest on GitHub: $it" }
-                                    ?: "error-898-15/Kestrel",
+                                    ?: "1mjoker/Kestrel",
                                 color = KestrelTheme.colors.textSecondary,
                                 fontSize = 13.sp
                             )
@@ -3033,7 +3044,7 @@ private fun UpdatesSettingsContent(
 
         // 5. Recent GitHub Commits
         if (overview != null && overview.commits.isNotEmpty()) {
-            item { SettingsSectionLabel("RECENT COMMITS (error-898-15/Kestrel)") }
+            item { SettingsSectionLabel("RECENT COMMITS (1mjoker/Kestrel)") }
             item {
                 AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                     Column {

@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -162,6 +163,7 @@ fun AuraMusicScreen(
     settings: AnisuUiRedesignSettings,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenStudioEqualizer: (() -> Unit)? = null,
     viewModel: MusicViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -313,6 +315,7 @@ fun AuraMusicScreen(
                     accent = activeNavColor,
                     bottomClearance = bottomClearance,
                     onAvatarClick = onClose,
+                    onOpenStudioEqualizer = onOpenStudioEqualizer,
                     onCardClick = { card, shelfItems, title ->
                         viewModel.onCardClick(card, shelfItems, title)
                     },
@@ -547,6 +550,7 @@ private fun AuraMusicHeaderBar(
     title: String,
     activeProfile: UserProfile,
     onAvatarClick: () -> Unit,
+    onOpenStudioEqualizer: (() -> Unit)? = null,
     leadingAction: (@Composable () -> Unit)? = null
 ) {
     Row(
@@ -567,6 +571,25 @@ private fun AuraMusicHeaderBar(
             letterSpacing = (-0.5).sp,
             modifier = Modifier.weight(1f)
         )
+        if (onOpenStudioEqualizer != null) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                    .clickable(onClick = onOpenStudioEqualizer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = "Studio Equalizer",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .size(38.dp)
@@ -602,6 +625,7 @@ private fun AuraMusicListenNowTab(
     accent: Color,
     bottomClearance: androidx.compose.ui.unit.Dp,
     onAvatarClick: () -> Unit,
+    onOpenStudioEqualizer: (() -> Unit)? = null,
     onCardClick: (MusicCardItem, List<MusicCardItem>, String) -> Unit,
     onPlayTrack: (MusicTrack, List<MusicTrack>, String) -> Unit,
     onMoreTrack: (MusicTrack) -> Unit,
@@ -635,7 +659,8 @@ private fun AuraMusicListenNowTab(
             AuraMusicHeaderBar(
                 title = "Listen Now",
                 activeProfile = activeProfile,
-                onAvatarClick = onAvatarClick
+                onAvatarClick = onAvatarClick,
+                onOpenStudioEqualizer = onOpenStudioEqualizer
             )
         }
 

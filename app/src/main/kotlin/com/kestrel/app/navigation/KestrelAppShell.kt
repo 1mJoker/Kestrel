@@ -112,6 +112,7 @@ import com.kestrel.feature.search.SearchScreen
 import com.kestrel.feature.settings.InAppUpdateDialog
 import com.kestrel.feature.settings.SettingsDestination
 import com.kestrel.feature.settings.SettingsScreen
+import com.kestrel.feature.settings.StudioEqualizerHostPage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -1054,6 +1055,8 @@ fun KestrelAppShell(
             )
         }
 
+        var showStudioEqualizerModal by remember { mutableStateOf(false) }
+
         if (isMusicExpanded && musicPlayerState.currentTrack != null) {
             if (isTvLayout) {
                 TvMusicPlayerScreen(
@@ -1067,9 +1070,16 @@ fun KestrelAppShell(
                     controller = musicController,
                     playerState = musicPlayerState,
                     lyricsState = musicLyricsState,
-                    onDismiss = { musicController.closePlayerOverlay() }
+                    onDismiss = { musicController.closePlayerOverlay() },
+                    onOpenStudioEqualizer = { showStudioEqualizerModal = true }
                 )
             }
+        }
+
+        if (showStudioEqualizerModal) {
+            StudioEqualizerHostPage(
+                onBack = { showStudioEqualizerModal = false }
+            )
         }
     }
 }

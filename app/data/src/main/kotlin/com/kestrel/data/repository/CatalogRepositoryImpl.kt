@@ -5,6 +5,9 @@ import com.kestrel.core.di.IoDispatcher
 import com.kestrel.data.local.PluginDao
 import com.kestrel.data.local.toDomain
 import com.kestrel.data.local.toEntity
+import com.kestrel.core.preferences.ContentCatalogPrefsStore
+import com.kestrel.domain.model.HomeDiscoverType
+import com.kestrel.domain.model.HomeGenreFilter
 import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.MediaDetails
 import com.kestrel.domain.model.MediaSummary
@@ -362,6 +365,37 @@ class CatalogRepositoryImpl @Inject constructor(
                 (stremioTrailers + hubTrailers).distinctBy { it.url }
             }
         }
+
+    override suspend fun invalidateCatalogCaches() {
+        synchronized(detailsCache) { detailsCache.clear() }
+        synchronized(linksCache) { linksCache.clear() }
+        metaAddonHub.invalidateCaches()
+    }
+
+    override suspend fun fetchDiscoverCatalogRows(
+        type: HomeDiscoverType,
+        genre: HomeGenreFilter?,
+        page: Int,
+        forceRefresh: Boolean
+    ): List<CatalogRow> = withContext(ioDispatcher) {
+        try {
+            val rows = metaAddonHub.discoverCatalogRows(type, genre, page, forceRefresh)
+            if (ContentCatalogPrefsStore.current.hideAdultContent) {
+                rows.mapNotNull { row ->
+                    val filtered = row.items.filterNot { item ->
+                        item.genres.any { it.equals("Hentai", true) || it.equals("Ecchi", true) || it.equals("Adult", true) }
+                    }
+                    if (filtered.isEmpty()) null else row.copy(items = filtered)
+                }
+            } else {
+                rows
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 
     override suspend fun fetchServiceRows(service: StreamingServiceFilter): List<CatalogRow> =
         withContext(ioDispatcher) {

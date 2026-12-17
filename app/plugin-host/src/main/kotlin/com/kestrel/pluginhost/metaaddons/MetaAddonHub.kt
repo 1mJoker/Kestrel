@@ -5,6 +5,8 @@ import com.kestrel.domain.model.ActorCredit
 import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.Episode
 import com.kestrel.domain.model.MediaDetails
+import com.kestrel.domain.model.HomeDiscoverType
+import com.kestrel.domain.model.HomeGenreFilter
 import com.kestrel.domain.model.MediaSummary
 import com.kestrel.domain.model.MediaType
 import com.kestrel.domain.model.MetaAddons
@@ -276,6 +278,200 @@ class MetaAddonHub @Inject constructor(
     suspend fun fetchGenreArtwork(
         category: SearchContentCategory
     ): Map<String, String> = tmdbCatalog.genreArtwork(category)
+
+    fun invalidateCaches() {
+        rowCache.clear()
+        docCache.clear()
+        kitsuCache.clear()
+        tmdbCatalog.clearCache()
+    }
+
+    /**
+     * Loads Home discovery rows from:
+     * 1. Personal TMDB API Key / TMDB v3 Discover (`tmdbCatalog.discoverHomeRows`)
+     * 2. Stremio TMDB Addon (`TMDB_ADDON_URL`) catalogs (Movies / Series, optionally genre-filtered)
+     * 3. Stremio Anime Kitsu Addon (`KITSU_URL`) catalogs (for Anime / For You)
+     */
+    suspend fun discoverCatalogRows(
+        type: HomeDiscoverType,
+        genre: HomeGenreFilter? = null,
+        page: Int = 1,
+        forceRefresh: Boolean = false
+    ): List<CatalogRow> = withContext(Dispatchers.IO) {
+        if (forceRefresh) {
+            rowCache.clear()
+        }
+        val safePage = page.coerceAtLeast(1)
+        coroutineScope {
+            val tmdbDeferred = async {
+                runCatching {
+                    tmdbCatalog.discoverHomeRows(type, genre, safePage, forceRefresh)
+                }.getOrDefault(emptyList())
+            }
+            val stremioTmdbDeferred = async {
+                if (type == HomeDiscoverType.ANIME) {
+                    emptyList()
+                } else {
+                    runCatching {
+                        fetchStremioTmdbCatalogRows(type, genre, safePage)
+                    }.getOrDefault(emptyList())
+                }
+            }
+            val kitsuDeferred = async {
+                if (type == HomeDiscoverType.ANIME || type == HomeDiscoverType.FOR_YOU) {
+                    runCatching {
+                        fetchStremioKitsuRows(genre, safePage)
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+            }
+
+            val tmdbRows = tmdbDeferred.await()
+            val stremioTmdbRows = stremioTmdbDeferred.await()
+            val kitsuRows = kitsuDeferred.await()
+
+            val combined = when (type) {
+                HomeDiscoverType.ANIME -> kitsuRows + tmdbRows
+                HomeDiscoverType.FOR_YOU -> tmdbRows + stremioTmdbRows.take(2) + kitsuRows.take(2)
+                HomeDiscoverType.MOVIES, HomeDiscoverType.TV_SHOWS -> tmdbRows + stremioTmdbRows
+            }
+            combined.distinctBy { it.title.lowercase(Locale.US) }
+        }
+    }
+
+    private suspend fun fetchStremioTmdbCatalogRows(
+        type: HomeDiscoverType,
+        genre: HomeGenreFilter?,
+        page: Int
+    ): List<CatalogRow> = coroutineScope {
+        val addon = manifestOf(MetaAddonConfig.TMDB_ADDON_URL) ?: return@coroutineScope emptyList()
+        if (!declaresResource(addon, "catalog")) return@coroutineScope emptyList()
+        val wantedTypes = when (type) {
+            HomeDiscoverType.MOVIES -> setOf("movie")
+            HomeDiscoverType.TV_SHOWS -> setOf("series")
+            HomeDiscoverType.FOR_YOU -> setOf("movie", "series")
+            HomeDiscoverType.ANIME -> emptySet()
+        }
+        val skip = ((page - 1) * 20).coerceAtLeast(0)
+        val matchingCats = catalogsOf(addon)
+            .filter { it.type.lowercase(Locale.US) in wantedTypes }
+            .take(3)
+        matchingCats.mapIndexed { idx, cat ->
+            async {
+                val extraPath = buildList {
+                    if (genre != null) add("genre=${enc(genre.name)}")
+                    if (skip > 0 && cat.supportsSkip) add("skip=$skip")
+                }.joinToString("&")
+                val url = if (extraPath.isNotEmpty()) {
+                    "${addon.baseUrl}/catalog/${enc(cat.type)}/${enc(cat.id)}/$extraPath.json"
+                } else {
+                    "${addon.baseUrl}/catalog/${enc(cat.type)}/${enc(cat.id)}.json"
+                }
+                val root = fetchJson(url, CATALOG_MS) ?: return@async null
+                val metas = root["metas"] as? JsonArray ?: return@async null
+                val items = parseStremioCatalogMetas(metas, cat.type, "Stremio TMDB")
+                if (items.isEmpty()) return@async null
+                val rowTitle = buildString {
+                    if (genre != null) append("${genre.name} · ")
+                    append(cat.name)
+                    append(" · Stremio TMDB")
+                }
+                CatalogRow(
+                    id = stableId("${MetaAddons.PROVIDER_ID}:stremio_tmdb:${cat.type}:${cat.id}:${genre?.id ?: "all"}:$page:$idx"),
+                    providerId = MetaAddons.PROVIDER_ID,
+                    providerName = "Stremio TMDB",
+                    title = rowTitle,
+                    items = items,
+                    hasNextPage = items.size >= 15
+                )
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    private suspend fun fetchStremioKitsuRows(
+        genre: HomeGenreFilter?,
+        page: Int
+    ): List<CatalogRow> = coroutineScope {
+        val addon = manifestOf(MetaAddonConfig.KITSU_URL) ?: return@coroutineScope emptyList()
+        if (!declaresResource(addon, "catalog")) return@coroutineScope emptyList()
+        val skip = ((page - 1) * 20).coerceAtLeast(0)
+        val cats = catalogsOf(addon)
+            .filter { it.type.equals("anime", ignoreCase = true) }
+            .take(4)
+        cats.mapIndexed { idx, cat ->
+            async {
+                val extraPath = buildList {
+                    if (genre != null) add("genre=${enc(genre.name)}")
+                    if (skip > 0 && cat.supportsSkip) add("skip=$skip")
+                }.joinToString("&")
+                val url = if (extraPath.isNotEmpty()) {
+                    "${addon.baseUrl}/catalog/${enc(cat.type)}/${enc(cat.id)}/$extraPath.json"
+                } else {
+                    "${addon.baseUrl}/catalog/${enc(cat.type)}/${enc(cat.id)}.json"
+                }
+                val root = fetchJson(url, CATALOG_MS) ?: return@async null
+                val metas = root["metas"] as? JsonArray ?: return@async null
+                val items = parseStremioCatalogMetas(metas, "anime", "Anime Kitsu")
+                if (items.isEmpty()) return@async null
+                val rowTitle = if (genre != null) {
+                    "${genre.name} · ${cat.name} (Kitsu)"
+                } else {
+                    "${cat.name} (Anime Kitsu)"
+                }
+                CatalogRow(
+                    id = stableId("${MetaAddons.PROVIDER_ID}:kitsu:${cat.id}:${genre?.id ?: "all"}:$page:$idx"),
+                    providerId = MetaAddons.PROVIDER_ID,
+                    providerName = "Anime Kitsu",
+                    title = rowTitle,
+                    items = items,
+                    hasNextPage = items.size >= 15
+                )
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    private fun parseStremioCatalogMetas(
+        metas: JsonArray,
+        fallbackType: String,
+        providerLabel: String
+    ): List<MediaSummary> {
+        val out = ArrayList<MediaSummary>(metas.size)
+        val seen = HashSet<String>()
+        for (el in metas) {
+            val o = el as? JsonObject ?: continue
+            val id = jStr(o, "id") ?: continue
+            val name = jStr(o, "name") ?: continue
+            if (!seen.add(id)) continue
+            val rawType = (jStr(o, "type") ?: fallbackType).lowercase(Locale.US)
+            val kind = when (rawType) {
+                "movie" -> "movie"
+                "anime" -> "anime"
+                else -> "series"
+            }
+            out.add(
+                MediaSummary(
+                    id = stableId("${MetaAddons.PROVIDER_ID}:$id"),
+                    providerId = MetaAddons.PROVIDER_ID,
+                    providerName = providerLabel,
+                    title = name,
+                    url = "$kind::$id",
+                    type = when (kind) {
+                        "movie" -> MediaType.MOVIE
+                        "anime" -> MediaType.ANIME
+                        else -> MediaType.TV_SERIES
+                    },
+                    posterUrl = jStr(o, "poster"),
+                    backdropUrl = jStr(o, "background"),
+                    year = (jStr(o, "releaseInfo") ?: jStr(o, "year") ?: jStr(o, "released"))
+                        ?.take(4)?.toIntOrNull(),
+                    rating = jStr(o, "imdbRating")?.toDoubleOrNull()?.takeIf { it > 0.0 },
+                    genres = jStrings(o, "genres").ifEmpty { jStrings(o, "genre") }.take(3)
+                )
+            )
+        }
+        return out
+    }
 
     suspend fun fetchVerifiedNewReleases(): List<MediaSummary> =
         tmdbCatalog.fetchVerifiedNewReleases()

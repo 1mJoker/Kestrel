@@ -75,6 +75,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.tvFocusable
+import com.kestrel.core.preferences.SubtitleStudioPrefs
 import com.kestrel.domain.model.AppCustomizeSettings
 import com.kestrel.domain.model.Episode
 import kotlinx.coroutines.delay
@@ -87,16 +88,26 @@ import java.util.Locale
 @UnstableApi
 fun applyTvSubtitleStyle(
     playerView: PlayerView,
-    customize: AppCustomizeSettings
+    customize: AppCustomizeSettings,
+    subtitlePrefs: SubtitleStudioPrefs? = null
 ) {
     val sv = playerView.subtitleView ?: return
     runCatching {
         sv.setApplyEmbeddedStyles(false)
         sv.setApplyEmbeddedFontSizes(false)
-        val fgColor = customize.tvSubtitleTextColorHex.toInt()
-        val bgColor = customize.tvSubtitleBgColorHex.toInt()
+        val fgColor = subtitlePrefs?.textColorHex?.toInt() ?: customize.tvSubtitleTextColorHex.toInt()
+        val bgColor = if (subtitlePrefs != null) {
+            android.graphics.Color.argb(
+                (subtitlePrefs.backgroundOpacity.coerceIn(0f, 1f) * 255f).toInt(),
+                0,
+                0,
+                0
+            )
+        } else {
+            customize.tvSubtitleBgColorHex.toInt()
+        }
         val edgeColor = customize.tvSubtitleOutlineColorHex.toInt()
-        val edgeType = if (customize.tvSubtitleOutline) {
+        val edgeType = if (customize.tvSubtitleOutline || subtitlePrefs != null) {
             CaptionStyleCompat.EDGE_TYPE_OUTLINE
         } else {
             CaptionStyleCompat.EDGE_TYPE_NONE
@@ -116,7 +127,11 @@ fun applyTvSubtitleStyle(
                 typeface
             )
         )
-        val sizeFactor = (customize.tvSubtitleSizePercent.coerceIn(60, 200)) / 100f
+        val sizeFactor = if (subtitlePrefs != null) {
+            (subtitlePrefs.fontSizeSp.coerceIn(12, 36) / 20f)
+        } else {
+            (customize.tvSubtitleSizePercent.coerceIn(60, 200)) / 100f
+        }
         sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * sizeFactor)
         val bottomFraction = (customize.tvSubtitleVerticalOffsetPercent.coerceIn(0, 35)) / 100f
         sv.setBottomPaddingFraction(bottomFraction)

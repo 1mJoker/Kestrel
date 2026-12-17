@@ -37,6 +37,10 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -93,6 +97,7 @@ private val MintPlayGreen = Color(0xFF2EE59D)
  * launcher icon on the top-left beside live multi-scraper Genre pills, and renders the
  * screenshot-exact Hero, Continue watching, For you, Because you watched, and On now rows.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AmbientCinemaHomeScreen(
     state: HomeUiState,
@@ -104,6 +109,7 @@ internal fun AmbientCinemaHomeScreen(
     onToggleWatchlist: (MediaSummary, MediaDetails?) -> Unit,
     onRequestHeroDetails: (MediaSummary) -> Unit,
     onResumeMedia: ((MediaSummary) -> Unit)? = null,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val liquid = KestrelTheme.liquidGlass
@@ -211,6 +217,26 @@ internal fun AmbientCinemaHomeScreen(
                 )
             }
     ) {
+        val pullRefreshState = rememberPullToRefreshState()
+        val effectiveRefreshing = state.isRefreshing || (state.isLoading && state.rows.isEmpty())
+        PullToRefreshBox(
+            isRefreshing = effectiveRefreshing,
+            onRefresh = onRefresh,
+            state = pullRefreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullRefreshState,
+                    isRefreshing = effectiveRefreshing,
+                    containerColor = Color(0xE8161922),
+                    color = MintPlayGreen,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp)
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
         if (state.isLoading && state.rows.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MintPlayGreen)
@@ -458,6 +484,7 @@ internal fun AmbientCinemaHomeScreen(
             }
         }
 
+        }
         // Floating Sticky Top Bar: Kizaku App Icon on Left + Scrollable Translucent Genre Pills
         Row(
             modifier = Modifier

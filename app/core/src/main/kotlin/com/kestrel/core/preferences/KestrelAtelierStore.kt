@@ -460,7 +460,8 @@ data class CircleRecommendationRecord(
     val baseVotes: Int = 18,
     val tags: List<String> = emptyList(),
     val curatorNotes: List<CircleCuratorNote> = emptyList(),
-    val createdByMe: Boolean = false
+    val createdByMe: Boolean = false,
+    val isRemoteLive: Boolean = false
 )
 
 // Ships empty: the list only holds recommendations the person adds themselves.
@@ -565,6 +566,10 @@ object KestrelAtelierStore {
                         _state.value = sanitizeConfig(loaded)
                     }
             }
+            TmdbUserKeyStore.initialize(context)
+            MusicEqualizerPrefsStore.initialize(context)
+            ContentCatalogPrefsStore.initialize(context)
+            SubtitlePrefsStore.initialize(context)
         }
     }
 
@@ -793,6 +798,20 @@ object KestrelAtelierStore {
                 guildProfile = cfg.guildProfile.copy(points = cfg.guildProfile.points + 25),
                 circleCommunity = cfg.circleCommunity.copy(recommendations = nextPicks)
             )
+        }
+    }
+
+    fun mergeRemoteCircleRecommendations(remotePicks: List<CircleRecommendationRecord>) {
+        if (remotePicks.isEmpty()) return
+        val remoteIds = remotePicks.map { it.id }.toSet()
+        updateCircleCommunity { community ->
+            // Keep user's own local picks or local picks with user's own notes, plus fresh live remote picks
+            val localKept = community.recommendations.filter { existing ->
+                existing.id !in remoteIds && (existing.createdByMe || existing.curatorNotes.any { it.isMine })
+            }
+            val merged = (localKept + remotePicks.map { it.copy(isRemoteLive = true) })
+                .distinctBy { "${it.id}|${it.title.lowercase()}|${it.category.name}" }
+            community.copy(recommendations = merged)
         }
     }
 

@@ -31,6 +31,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import com.kestrel.core.designsystem.KizakuLiveRecommendationsStore
+import com.kestrel.domain.model.DefaultHomeGenreFilters
+import com.kestrel.domain.model.HomeDiscoverType
+import com.kestrel.domain.model.HomeGenreFilter
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -147,6 +154,15 @@ fun AnisuHomeScreen(
     onOpenProviderPicker: () -> Unit = {},
     unreadNotificationCount: Int = 0,
     isLoading: Boolean = false,
+    isRefreshing: Boolean = false,
+    isLoadingMore: Boolean = false,
+    hasMorePages: Boolean = false,
+    activeDiscoverType: HomeDiscoverType? = null,
+    activeDiscoverGenre: HomeGenreFilter? = null,
+    tmdbPersonalKeyActive: Boolean = false,
+    onSelectDiscoverType: (HomeDiscoverType?) -> Unit = {},
+    onSelectDiscoverGenre: (HomeGenreFilter?) -> Unit = {},
+    onLoadMore: () -> Unit = {},
     providerErrors: List<String> = emptyList(),
     onRetryCatalog: () -> Unit = {},
     onPlayMedia: (MediaSummary) -> Unit = onOpenDetails,
@@ -228,6 +244,7 @@ fun AnisuHomeScreen(
         LaunchedEffect(Unit) {
             homeVisitTrigger++
             KizakuLiveSignalStore.refreshFromGithub(context, force = true)
+            KizakuLiveRecommendationsStore.refreshFromRemote(context, force = true)
         }
 
         DisposableEffect(lifecycleOwner) {
@@ -236,6 +253,7 @@ fun AnisuHomeScreen(
                     homeVisitTrigger++
                     liveSignalScope.launch {
                         KizakuLiveSignalStore.refreshFromGithub(context, force = false)
+                        KizakuLiveRecommendationsStore.refreshFromRemote(context, force = false)
                     }
                 }
             }
@@ -272,20 +290,42 @@ fun AnisuHomeScreen(
             settings.colorSwatch.onPrimaryColor()
         }
         val pullRefreshState = rememberPullToRefreshState()
+        val effectiveRefreshing = isRefreshing || (isLoading && orderedRows.isEmpty())
+        val homeListState = rememberLazyListState()
         val baseCardWidth = if (showcase.landscapeCards) 196f else 122f
         val posterScale = (showcase.cardScalePercent.coerceIn(75, 140) / 100f) *
             settings.posterSizeScale.coerceIn(0.75f, 1.40f)
         val posterWidthDp = (baseCardWidth * posterScale).coerceIn(88f, 260f).dp
 
+        LaunchedEffect(homeListState, orderedRows.size, hasMorePages, isLoadingMore, effectiveRefreshing) {
+            snapshotFlow {
+                val info = homeListState.layoutInfo
+                val total = info.totalItemsCount
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                total > 2 && lastVisible >= total - 2
+            }
+                .distinctUntilChanged()
+                .collect { nearEnd ->
+                    if (nearEnd && hasMorePages && !isLoadingMore && !effectiveRefreshing && orderedRows.isNotEmpty()) {
+                        onLoadMore()
+                    }
+                }
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
             PullToRefreshBox(
-                isRefreshing = isLoading && orderedRows.isNotEmpty(),
-                onRefresh = onRetryCatalog,
+                isRefreshing = effectiveRefreshing,
+                onRefresh = {
+                    liveSignalScope.launch {
+                        KizakuLiveRecommendationsStore.refreshFromRemote(context, force = true)
+                    }
+                    onRetryCatalog()
+                },
                 state = pullRefreshState,
                 indicator = {
                     PullToRefreshDefaults.Indicator(
                         state = pullRefreshState,
-                        isRefreshing = isLoading && orderedRows.isNotEmpty(),
+                        isRefreshing = effectiveRefreshing,
                         containerColor = Color(0xE8161922),
                         color = if (dynamicBgColor != Color.Transparent) dynamicBgColor else accent,
                         modifier = Modifier
@@ -298,6 +338,7 @@ fun AnisuHomeScreen(
             ) {
                 WithoutPlatformOverscroll {
                     LazyColumn(
+                        state = homeListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 120.dp),
                         flingBehavior = rememberKestrelFling(1.26f)
@@ -368,6 +409,91 @@ fun AnisuHomeScreen(
                             }
                         }
 
+            item(key = "aura_home_discover_strip", contentType = "discover_strip") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "type_all") {
+                            val active = activeDiscoverType == null && activeDiscoverGenre == null
+                            HomeFilterPill(
+                                label = "All",
+                                selected = active,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onSelectDiscoverType(null) }
+                            )
+                        }
+                        itemsIndexed(HomeDiscoverType.entries, key = { _, t -> "type_${t.name}" }) { _, t ->
+                            val active = activeDiscoverType == t
+                            HomeFilterPill(
+                                label = t.label,
+                                selected = active,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onSelectDiscoverType(if (active && activeDiscoverGenre == null) null else t) }
+                            )
+                        }
+                        itemsIndexed(DefaultHomeGenreFilters, key = { _, g -> "genre_${g.id}" }) { _, g ->
+                            val active = activeDiscoverGenre?.id == g.id
+                            HomeFilterPill(
+                                label = g.name,
+                                selected = active,
+                                accent = accent,
+                                onAccent = onAccent,
+                                onClick = { onSelectDiscoverGenre(if (active) null else g) }
+                            )
+                        }
+                    }
+
+                    if (activeDiscoverType != null || activeDiscoverGenre != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val sourceText = buildString {
+                                append(activeDiscoverType?.label ?: "Discover")
+                                activeDiscoverGenre?.let { append(" · ${it.name}") }
+                                append(" · ")
+                                append(if (tmdbPersonalKeyActive) "Personal TMDB API" else "TMDB")
+                                append(" + Stremio TMDB")
+                                if (activeDiscoverType == HomeDiscoverType.ANIME || activeDiscoverType == HomeDiscoverType.FOR_YOU) {
+                                    append(" + Anime Kitsu")
+                                }
+                            }
+                            Text(
+                                text = sourceText,
+                                color = themeColors.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Reset",
+                                color = accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onSelectDiscoverType(null) }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             if (orderedRows.isEmpty()) {
                 item(key = "aura_home_empty_state") {
                     AnisuFrostedCard(
@@ -383,7 +509,7 @@ fun AnisuHomeScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (isLoading) {
+                            if (isLoading || isRefreshing) {
                                 CircularProgressIndicator(
                                     color = accent,
                                     modifier = Modifier.size(28.dp),
@@ -492,6 +618,41 @@ fun AnisuHomeScreen(
                         onOpenDetails = onOpenDetails
                     )
                 }
+
+                if (isLoadingMore || hasMorePages) {
+                    item(key = "aura_home_load_more", contentType = "footer") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isLoadingMore) {
+                                CircularProgressIndicator(
+                                    color = accent,
+                                    modifier = Modifier.size(26.dp),
+                                    strokeWidth = 2.4.dp
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                        .clickable(onClick = onLoadMore)
+                                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = "Load More Titles",
+                                        color = themeColors.textPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
                     }
                 }
@@ -548,7 +709,7 @@ private fun HomeCirclePicksRow(
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "CURATED",
+                        text = "LIVE COMMUNITY",
                         color = accent,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -1623,5 +1784,36 @@ private fun AnisuHighlightedPosterCarousel(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HomeFilterPill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onAccent: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) accent else Color.White.copy(alpha = 0.10f))
+            .border(
+                1.dp,
+                if (selected) accent else Color.White.copy(alpha = 0.18f),
+                CircleShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) onAccent else Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }

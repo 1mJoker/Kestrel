@@ -105,7 +105,12 @@ import com.kestrel.core.designsystem.KizakuBadgeDetailDialog
 import com.kestrel.core.designsystem.KizakuLinkedTrackersRow
 import com.kestrel.core.designsystem.KizakuSigilMedallion
 import com.kestrel.core.designsystem.KizakuUserBadge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.kestrel.core.designsystem.KizakuLiveRecommendationsStore
 import com.kestrel.core.designsystem.KizakuUserBadgesRow
+import kotlinx.coroutines.launch
 import com.kestrel.core.designsystem.WithoutPlatformOverscroll
 import com.kestrel.core.designsystem.computeOnAccent
 import com.kestrel.core.designsystem.rememberAtelierAccentColor
@@ -200,88 +205,6 @@ private val EffectsCatalog = listOf(
     CosmeticItem("starlight_rain", "Starlight Mist", "Sky & Sea", Color(0xFFE2E8F0), Color(0xFF94A3B8))
 )
 
-private val InitialGuildMembers = listOf(
-    GuildMemberEntry(
-        id = "m1",
-        handle = "SoraKestrel",
-        title = "Lead Steward · Top 1%",
-        roleId = "lead_steward",
-        badgeIds = listOf("top_rank", "archivist", "pioneer"),
-        anilistHandle = "SoraKestrel",
-        malHandle = "SoraK",
-        points = 18420,
-        animeCount = 312,
-        episodesWatched = 4820,
-        minutesWatched = 115680,
-        meanAnimeScore = 8.4f,
-        mangaCount = 128,
-        chaptersRead = 6490,
-        volumesRead = 418,
-        meanMangaScore = 8.6f,
-        accentHex = Color(0xFF8EE596),
-        recentActivity = listOf("Completed Frieren Episode 28", "Curated Circle Pick: Frieren", "Read Sakamoto Days Ch. 192")
-    ),
-    GuildMemberEntry(
-        id = "m2",
-        handle = "RenjiHorizon",
-        title = "Circle Warden",
-        roleId = "warden",
-        badgeIds = listOf("curator", "pioneer"),
-        malHandle = "RenjiH",
-        simklHandle = "renji",
-        points = 15210,
-        animeCount = 248,
-        episodesWatched = 3710,
-        minutesWatched = 89040,
-        meanAnimeScore = 8.1f,
-        mangaCount = 94,
-        chaptersRead = 4120,
-        volumesRead = 264,
-        meanMangaScore = 8.3f,
-        accentHex = Color(0xFF38BDF8),
-        recentActivity = listOf("Curated Circle Pick: Apothecary Diaries", "Added Blue Box to Watching", "Completed Dungeon Meshi")
-    ),
-    GuildMemberEntry(
-        id = "m3",
-        handle = "MikaelDrift",
-        title = "Kizaku Architect",
-        roleId = "architect",
-        badgeIds = listOf("top_rank", "archivist"),
-        anilistHandle = "MikaelDrift",
-        traktHandle = "mikaeldrift",
-        points = 12890,
-        animeCount = 195,
-        episodesWatched = 2940,
-        minutesWatched = 70560,
-        meanAnimeScore = 7.9f,
-        mangaCount = 160,
-        chaptersRead = 8210,
-        volumesRead = 510,
-        meanMangaScore = 8.8f,
-        accentHex = Color(0xFFF59E0B),
-        recentActivity = listOf("Curated Circle Pick: Vagabond", "Watched Apothecary Diaries Ep. 24", "Equipped Amber Lantern")
-    ),
-    GuildMemberEntry(
-        id = "m4",
-        handle = "YukiAether",
-        title = "Subtitle Linguist",
-        roleId = "curator",
-        badgeIds = listOf("linguist", "pioneer"),
-        anilistHandle = "YukiAether",
-        points = 10940,
-        animeCount = 162,
-        episodesWatched = 2310,
-        minutesWatched = 55440,
-        meanAnimeScore = 8.5f,
-        mangaCount = 72,
-        chaptersRead = 2940,
-        volumesRead = 190,
-        meanMangaScore = 8.2f,
-        accentHex = Color(0xFF34D399),
-        recentActivity = listOf("Curated Circle Pick: Look Back", "Completed Violet Evergarden", "Rated Mushishi 9.6/10")
-    )
-)
-
 @Composable
 fun GuildHallAtelierPage(
     settings: AnisuUiRedesignSettings,
@@ -291,8 +214,15 @@ fun GuildHallAtelierPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val liveRecState by KizakuLiveRecommendationsStore.state.collectAsStateWithLifecycle()
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
     val guild = atelier.guildProfile
+
+    LaunchedEffect(Unit) {
+        KizakuLiveRecommendationsStore.refreshFromRemote(context, force = false)
+    }
     val community = atelier.circleCommunity
     val accent = rememberAtelierAccentColor(settings)
     val onAccent = computeOnAccent(accent)
@@ -1153,6 +1083,26 @@ fun GuildHallAtelierPage(
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(Color.White.copy(alpha = 0.08f))
                                             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                            .clickable(enabled = !liveRecState.isRefreshing) {
+                                                scope.launch {
+                                                    KizakuLiveRecommendationsStore.refreshFromRemote(context, force = true)
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "Sync live picks",
+                                            tint = if (liveRecState.isRefreshing) accent else Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                                             .clickable {
                                                 KestrelAtelierStore.updateCircleCommunity {
                                                     it.copy(gridLayout = !it.gridLayout)
@@ -1308,8 +1258,13 @@ fun GuildHallAtelierPage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AtelierSectionHeader("Season Circle Standings")
-                                IconButton(onClick = { refreshEpoch++ }) {
-                                    Icon(Icons.Rounded.Refresh, "Refresh leaderboard", tint = accent)
+                                IconButton(onClick = {
+                                    refreshEpoch++
+                                    scope.launch {
+                                        KizakuLiveRecommendationsStore.refreshFromRemote(context, force = true)
+                                    }
+                                }) {
+                                    Icon(Icons.Rounded.Refresh, "Refresh live standings", tint = accent)
                                 }
                             }
                         }
@@ -1323,7 +1278,8 @@ fun GuildHallAtelierPage(
                                 guild.linkedAnilistHandle,
                                 guild.linkedMalHandle,
                                 guild.linkedSimklHandle,
-                                guild.linkedTraktHandle
+                                guild.linkedTraktHandle,
+                                community.recommendations
                             ) {
                                 val selfEntry = GuildMemberEntry(
                                     id = "self",
@@ -1336,18 +1292,52 @@ fun GuildHallAtelierPage(
                                     simklHandle = guild.linkedSimklHandle,
                                     traktHandle = guild.linkedTraktHandle,
                                     points = guild.points + (refreshEpoch * 15),
-                                    animeCount = 148,
-                                    episodesWatched = 2140,
-                                    minutesWatched = 51360,
-                                    meanAnimeScore = 8.3f,
-                                    mangaCount = 64,
-                                    chaptersRead = 2890,
-                                    volumesRead = 182,
-                                    meanMangaScore = 8.4f,
+                                    animeCount = community.recommendations.count { it.createdByMe },
+                                    episodesWatched = 0,
+                                    minutesWatched = 0,
+                                    meanAnimeScore = 0f,
+                                    mangaCount = 0,
+                                    chaptersRead = 0,
+                                    volumesRead = 0,
+                                    meanMangaScore = 0f,
                                     accentHex = accent,
-                                    recentActivity = listOf("Equipped Kizaku Sigil Badges", "Synced Vault Snapshot")
+                                    recentActivity = community.recommendations
+                                        .filter { it.createdByMe }
+                                        .take(3)
+                                        .map { "Recommended ${it.title}" }
+                                        .ifEmpty { listOf("Active in Kizaku Circle") }
                                 )
-                                (InitialGuildMembers + selfEntry).sortedByDescending { it.points }
+                                val liveCurators = community.recommendations
+                                    .flatMap { rec -> rec.curatorNotes.map { note -> rec to note } }
+                                    .filterNot { (_, note) -> note.authorHandle.equals(profileDisplayName, ignoreCase = true) }
+                                    .groupBy { (_, note) -> note.authorHandle.lowercase(Locale.US) }
+                                    .map { (key, entries) ->
+                                        val firstNote = entries.first().second
+                                        val votesTotal = entries.sumOf { (rec, _) ->
+                                            (rec.baseVotes + rec.userVote).coerceAtLeast(1)
+                                        }
+                                        GuildMemberEntry(
+                                            id = "live_$key",
+                                            handle = firstNote.authorHandle,
+                                            title = "Live Circle Curator · ${entries.size} pick(s)",
+                                            roleId = firstNote.authorRole,
+                                            badgeIds = firstNote.authorBadgeIds,
+                                            anilistHandle = firstNote.linkedAnilist,
+                                            malHandle = firstNote.linkedMal,
+                                            points = (entries.size * 120) + (votesTotal * 10),
+                                            animeCount = entries.count { it.first.category == CircleMediaCategory.ANIME },
+                                            episodesWatched = 0,
+                                            minutesWatched = 0,
+                                            meanAnimeScore = entries.map { it.first.rating.toFloat() }.average().toFloat(),
+                                            mangaCount = entries.count { it.first.category == CircleMediaCategory.MANGA },
+                                            chaptersRead = 0,
+                                            volumesRead = 0,
+                                            meanMangaScore = 0f,
+                                            accentHex = Color(0xFF38BDF8),
+                                            recentActivity = entries.take(3).map { (rec, _) -> "Recommended: ${rec.title}" }
+                                        )
+                                    }
+                                (liveCurators + selfEntry).sortedByDescending { it.points }
                             }
 
                             AtelierCardGroup {
@@ -1459,6 +1449,55 @@ fun GuildHallAtelierPage(
                     }
 
                     GuildHallSection.OPTIONS -> {
+                        item { AtelierSectionHeader("Live Community Recommendations Relay") }
+                        item {
+                            var relayUrlInput by remember {
+                                mutableStateOf(KizakuLiveRecommendationsStore.getCustomFeedUrl(context))
+                            }
+                            AtelierCardGroup {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Live picks synced: ${liveRecState.liveCount}",
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    OutlinedTextField(
+                                        value = relayUrlInput,
+                                        onValueChange = { relayUrlInput = it },
+                                        singleLine = true,
+                                        label = { Text("Shared Live Recommendations Feed / Relay URL") },
+                                        placeholder = { Text("https://.../recommendations") },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = accent,
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = {
+                                                KizakuLiveRecommendationsStore.setCustomFeedUrl(context, relayUrlInput)
+                                                scope.launch {
+                                                    KizakuLiveRecommendationsStore.refreshFromRemote(context, force = true)
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                                        ) {
+                                            Text("Save & Sync Live")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Community Recommendations Feed & Library Filter Settings
                         item { AtelierSectionHeader("Community Recommendations & Discovery Filters") }
                         item {
@@ -1730,6 +1769,13 @@ fun GuildHallAtelierPage(
                     isMature = isMature,
                     tags = tags
                 )
+                val published = KestrelAtelierStore.state.value.circleCommunity.recommendations
+                    .firstOrNull { it.title.equals(title.trim(), ignoreCase = true) }
+                if (published != null) {
+                    scope.launch {
+                        KizakuLiveRecommendationsStore.publishLiveRecommendation(context, published)
+                    }
+                }
                 showSubmitPickDialog = false
             }
         )

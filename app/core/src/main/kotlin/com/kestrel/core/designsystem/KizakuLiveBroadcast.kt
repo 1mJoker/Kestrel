@@ -78,10 +78,11 @@ import kotlinx.serialization.json.Json
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+$extra_imports
 import java.util.concurrent.TimeUnit
 
 /**
- * Schema for `live_broadcast.json` hosted in the owner's GitHub repository (`error-898-15/Kestrel`).
+ * Schema for `live_broadcast.json` hosted in the owner's GitHub repository (`1mjoker/Kestrel`).
  * Only the repository owner can edit this file on GitHub; all app users receive updates live
  * on app launch and whenever returning to Home without needing to install a new APK.
  */
@@ -121,7 +122,7 @@ data class KizakuLiveSignalUiState(
 
 /**
  * Owner-controlled GitHub Live Signal manager.
- * Fetches `live_broadcast.json` directly from GitHub (`error-898-15/Kestrel` main branch) with
+ * Fetches `live_broadcast.json` directly from GitHub (`1mjoker/Kestrel` main branch) with
  * jsDelivr CDN fallback and cache-busting so owner edits go live immediately for every user.
  */
 object KizakuLiveSignalStore {
@@ -130,9 +131,9 @@ object KizakuLiveSignalStore {
     private const val KEY_CACHED_JSON = "cached_live_signal_json"
 
     private const val GITHUB_RAW_URL =
-        "https://raw.githubusercontent.com/error-898-15/Kestrel/main/live_broadcast.json"
+        "https://raw.githubusercontent.com/1mjoker/Kestrel/main/live_broadcast.json"
     private const val JSDELIVR_FALLBACK_URL =
-        "https://cdn.jsdelivr.net/gh/error-898-15/Kestrel@main/live_broadcast.json"
+        "https://cdn.jsdelivr.net/gh/1mjoker/Kestrel@main/live_broadcast.json"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -730,3 +731,171 @@ fun KizakuLiveSignalOverlay(
     }
 }
 
+
+
+@Serializable
+data class KizakuLiveRecommendationsFeed(
+    val version: Int = 1,
+    val recommendations: List<CircleRecommendationRecord> = emptyList()
+)
+
+data class KizakuLiveRecommendationsUiState(
+    val isRefreshing: Boolean = false,
+    val lastUpdatedMs: Long = 0L,
+    val lastError: String? = null,
+    val liveCount: Int = 0
+)
+
+/**
+ * Live Community Recommendations sync engine.
+ * - Fetches live recommendations from `1mjoker/Kestrel` (`live_recommendations.json` + jsDelivr CDN
+ *   cache-busted) and any optional shared WatchParty / Community relay URL configured by the user.
+ * - Publishes user-submitted Circle Recommendations to the live community relay (or public Gist if
+ *   configured) so recommendations are visible live across users on Home and Community Standings.
+ */
+object KizakuLiveRecommendationsStore {
+    private const val PREFS_NAME = "kestrel_live_recommendations_prefs"
+    private const val KEY_CACHED_JSON = "cached_live_recommendations_json"
+    private const val KEY_CUSTOM_FEED_URL = "custom_live_recommendations_feed_url"
+
+    private const val GITHUB_RAW_URL =
+        "https://raw.githubusercontent.com/1mjoker/Kestrel/main/live_recommendations.json"
+    private const val JSDELIVR_FALLBACK_URL =
+        "https://cdn.jsdelivr.net/gh/1mjoker/Kestrel@main/live_recommendations.json"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+        encodeDefaults = true
+    }
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    @Volatile
+    private var lastFetchMs: Long = 0L
+
+    private val _state = MutableStateFlow(KizakuLiveRecommendationsUiState())
+    val state: StateFlow<KizakuLiveRecommendationsUiState> = _state.asStateFlow()
+
+    fun getCustomFeedUrl(context: Context): String {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sp.getString(KEY_CUSTOM_FEED_URL, "").orEmpty().trim()
+    }
+
+    fun setCustomFeedUrl(context: Context, url: String) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        sp.edit().putString(KEY_CUSTOM_FEED_URL, url.trim()).apply()
+    }
+
+    fun loadCached(context: Context) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cachedRaw = sp.getString(KEY_CACHED_JSON, null) ?: return
+        val parsed = parseFeed(cachedRaw)
+        if (parsed.isNotEmpty()) {
+            KestrelAtelierStore.mergeRemoteCircleRecommendations(parsed)
+            _state.value = _state.value.copy(liveCount = parsed.size)
+        }
+    }
+
+    suspend fun refreshFromRemote(context: Context, force: Boolean = false) {
+        loadCached(context)
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastFetchMs) < 12_000L) return
+        lastFetchMs = now
+        _state.value = _state.value.copy(isRefreshing = true, lastError = null)
+
+        val customUrl = getCustomFeedUrl(context)
+        val candidates = buildList {
+            if (customUrl.startsWith("http://", true) || customUrl.startsWith("https://", true)) {
+                val sep = if ('?' in customUrl) "&" else "?"
+                add("${customUrl}${sep}t=$now")
+            }
+            add("$GITHUB_RAW_URL?t=$now")
+            add("$JSDELIVR_FALLBACK_URL?t=$now")
+        }
+
+        val collected = mutableListOf<CircleRecommendationRecord>()
+        withContext(Dispatchers.IO) {
+            for (url in candidates) {
+                val raw = fetchUrlText(url) ?: continue
+                val items = parseFeed(raw)
+                if (items.isNotEmpty()) {
+                    collected.addAll(items)
+                    if (url.contains("raw.githubusercontent.com") || url.contains("cdn.jsdelivr.net")) {
+                        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        sp.edit().putString(KEY_CACHED_JSON, raw).apply()
+                    }
+                    if (collected.size >= 3) break
+                }
+            }
+        }
+
+        val unique = collected.distinctBy { "${it.id}|${it.title.lowercase()}|${it.category.name}" }
+        if (unique.isNotEmpty()) {
+            KestrelAtelierStore.mergeRemoteCircleRecommendations(unique)
+        }
+        _state.value = _state.value.copy(
+            isRefreshing = false,
+            lastUpdatedMs = System.currentTimeMillis(),
+            liveCount = unique.size
+        )
+    }
+
+    /**
+     * Broadcasts a newly created recommendation to the user's configured shared live feed endpoint
+     * (when it ends with `/recommendations` or similar POST-capable relay) so other users see it live.
+     */
+    suspend fun publishLiveRecommendation(
+        context: Context,
+        record: CircleRecommendationRecord
+    ): Boolean = withContext(Dispatchers.IO) {
+        val customUrl = getCustomFeedUrl(context).trimEnd('/')
+        if (customUrl.isBlank() || (!customUrl.startsWith("http://", true) && !customUrl.startsWith("https://", true))) {
+            return@withContext false
+        }
+        if (customUrl.contains("raw.githubusercontent.com") || customUrl.contains("cdn.jsdelivr.net")) {
+            return@withContext false
+        }
+        runCatching {
+            val payload = json.encodeToString(record)
+            val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+            val req = Request.Builder()
+                .url(customUrl)
+                .header("Accept", "application/json")
+                .header("User-Agent", "Kestrel-LiveRecs/1.0")
+                .post(body)
+                .build()
+            httpClient.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    private fun parseFeed(raw: String): List<CircleRecommendationRecord> {
+        val fromWrapper = runCatching {
+            json.decodeFromString<KizakuLiveRecommendationsFeed>(raw).recommendations
+        }.getOrNull()
+        if (!fromWrapper.isNullOrEmpty()) return fromWrapper
+        return runCatching {
+            json.decodeFromString<List<CircleRecommendationRecord>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun fetchUrlText(url: String): String? = runCatching {
+        val request = Request.Builder()
+            .url(url)
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("Accept", "application/json")
+            .header("User-Agent", "Kestrel-LiveRecs/1.0")
+            .get()
+            .build()
+        httpClient.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            resp.body?.string()?.takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+}

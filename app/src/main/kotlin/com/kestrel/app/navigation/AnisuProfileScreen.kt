@@ -54,6 +54,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import com.kestrel.core.designsystem.KizakuLiveRecommendationsStore
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -125,7 +129,7 @@ import com.kestrel.domain.model.WatchlistBucket
 import com.kestrel.feature.home.AnisuPosterCard
 import kotlin.math.sin
 
-private enum class ProfileLibraryOverlay {
+enum class ProfileLibraryOverlay {
     MY_LIST,
     CONTINUE,
     COLLECTION
@@ -171,7 +175,9 @@ fun AnisuProfileScreen(
     modifier: Modifier = Modifier,
     catalogRows: List<CatalogRow> = emptyList(),
     activeProviderName: String? = null,
-    onOpenCommunity: () -> Unit = {}
+    onOpenCommunity: () -> Unit = {},
+    initialLibraryOverlay: ProfileLibraryOverlay? = null,
+    onConsumeInitialLibraryOverlay: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = KestrelTheme.colors
@@ -188,6 +194,12 @@ fun AnisuProfileScreen(
     }
 
     var libraryOverlay by rememberSaveable { mutableStateOf<ProfileLibraryOverlay?>(null) }
+    LaunchedEffect(initialLibraryOverlay) {
+        if (initialLibraryOverlay != null) {
+            libraryOverlay = initialLibraryOverlay
+            onConsumeInitialLibraryOverlay()
+        }
+    }
     var selectedBucket by rememberSaveable { mutableStateOf(WatchlistBucket.FAVOURITES) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
@@ -888,7 +900,7 @@ fun AnisuProfileScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showHelpDialog = false
-                    openBrowser("https://github.com/error-898-15/Kestrel#readme")
+                    openBrowser("https://github.com/1mjoker/Kestrel#readme")
                 }) {
                     Text("Open Docs", color = accent)
                 }
@@ -1303,6 +1315,8 @@ private fun ProfileRecommendPickDialog(
                 ) {
                     Text("Cancel", color = KestrelTheme.colors.textPrimary)
                 }
+                val dialogContext = LocalContext.current
+                val dialogScope = rememberCoroutineScope()
                 Button(
                     onClick = {
                         KestrelAtelierStore.submitCircleRecommendation(
@@ -1319,6 +1333,13 @@ private fun ProfileRecommendPickDialog(
                             isMature = isMature,
                             tags = selectedTags
                         )
+                        val created = KestrelAtelierStore.state.value.circleCommunity.recommendations
+                            .firstOrNull { it.title.equals(title.trim(), ignoreCase = true) }
+                        if (created != null) {
+                            dialogScope.launch {
+                                KizakuLiveRecommendationsStore.publishLiveRecommendation(dialogContext, created)
+                            }
+                        }
                         onPublished()
                     },
                     enabled = title.isNotBlank() && reason.isNotBlank(),

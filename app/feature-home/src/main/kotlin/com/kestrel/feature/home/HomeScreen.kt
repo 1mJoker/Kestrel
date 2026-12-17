@@ -193,6 +193,7 @@ fun HomeScreen(
             onToggleWatchlist = viewModel::toggleWatchlist,
             onRequestHeroDetails = viewModel::requestHeroDetails,
             onResumeMedia = onResumeMedia,
+            onRefresh = viewModel::refreshCatalogs,
             modifier = modifier
         )
         return

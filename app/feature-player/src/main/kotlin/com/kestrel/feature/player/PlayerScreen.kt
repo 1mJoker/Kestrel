@@ -63,7 +63,11 @@ import com.kestrel.core.preferences.rememberCinemaConsoleConfig
 import com.kestrel.core.preferences.KestrelStudioConfigStore
 import com.kestrel.core.preferences.CinemaTonePalette
 import com.kestrel.core.preferences.CinemaFrameFit
+import androidx.compose.ui.text.style.TextAlign
 import com.kestrel.core.preferences.CinemaConsoleConfig
+import com.kestrel.core.preferences.SubtitlePrefsStore
+import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Palette
@@ -349,6 +353,16 @@ fun PlayerScreen(
     var retryCounter by remember { mutableIntStateOf(0) }
     var disableExternalSubtitles by remember(session.selectedSource.id, session.selectedEpisode?.id) {
         mutableStateOf(false)
+    }
+    val subtitlePrefs by SubtitlePrefsStore.state.collectAsStateWithLifecycle()
+    var customSubtitleCues by remember(session.selectedSource.id, session.selectedEpisode?.id) {
+        mutableStateOf<List<SubtitleCue>>(emptyList())
+    }
+    var customSubtitleLabel by remember(session.selectedSource.id, session.selectedEpisode?.id) {
+        mutableStateOf<String?>(null)
+    }
+    var activeCustomCueText by remember(session.selectedSource.id, session.selectedEpisode?.id) {
+        mutableStateOf<String?>(null)
     }
     var hasReachedReadyForSource by remember(session.selectedSource.id, session.selectedEpisode?.id) {
         mutableStateOf(false)
@@ -1393,9 +1407,11 @@ fun PlayerScreen(
                         useController = false
                         keepScreenOn = true
                         resizeMode = resizeModes[resizeModeIndex]
-                        if (isTvLayout) {
-                            applyTvSubtitleStyle(this, appCustomize)
-                        }
+                        applyTvSubtitleStyle(
+                            playerView = this,
+                            customize = appCustomize,
+                            subtitlePrefs = if (isTvLayout) null else subtitlePrefs
+                        )
                     }
             },
             update = { view ->
@@ -1406,12 +1422,48 @@ fun PlayerScreen(
                 if (view.resizeMode != targetResize) {
                     view.resizeMode = targetResize
                 }
-                if (isTvLayout) {
-                    applyTvSubtitleStyle(view, appCustomize)
-                }
+                applyTvSubtitleStyle(
+                    playerView = view,
+                    customize = appCustomize,
+                    subtitlePrefs = if (isTvLayout) null else subtitlePrefs
+                )
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+
+        LaunchedEffect(customSubtitleCues, exoPlayer) {
+            if (customSubtitleCues.isEmpty()) {
+                activeCustomCueText = null
+                return@LaunchedEffect
+            }
+            while (true) {
+                val posMs = exoPlayer.currentPosition
+                val cue = customSubtitleCues.firstOrNull { posMs >= it.startMs && posMs <= it.endMs }
+                if (activeCustomCueText != cue?.text) {
+                    activeCustomCueText = cue?.text
+                }
+                delay(120L)
+            }
+        }
+
+        if (!activeCustomCueText.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = if (controlsVisible) 88.dp else 32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = subtitlePrefs.backgroundOpacity.coerceIn(0f, 1f)))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = activeCustomCueText.orEmpty(),
+                    fontSize = subtitlePrefs.fontSizeSp.sp,
+                    color = Color(subtitlePrefs.textColorHex),
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
 
         // Apply incoming Watch Party playback sync commands (drift-corrected, loop-safe)
@@ -3132,7 +3184,24 @@ fun PlayerScreen(
                                 }
                                 sheetMode = PlayerSheetMode.NONE
                             },
+                            okHttpClient = viewModel.okHttpClient,
+                            customSubtitleCues = customSubtitleCues,
+                            customSubtitleLabel = customSubtitleLabel,
+                            onActivateCustomCues = { label, cues ->
+                                customSubtitleCues = cues
+                                customSubtitleLabel = label
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                    .build()
+                            },
+                            onClearCustomCues = {
+                                customSubtitleCues = emptyList()
+                                customSubtitleLabel = null
+                            },
                             onDisableSubtitles = {
+                                customSubtitleCues = emptyList()
+                                customSubtitleLabel = null
                                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                     .buildUpon()
                                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -3140,6 +3209,8 @@ fun PlayerScreen(
                                 sheetMode = PlayerSheetMode.NONE
                             },
                             onSelectSubtitle = { opt ->
+                                customSubtitleCues = emptyList()
+                                customSubtitleLabel = null
                                 val group = currentTracks.groups.getOrNull(opt.groupIndex)
                                 if (group != null) {
                                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -3288,7 +3359,24 @@ fun PlayerScreen(
                                 }
                                 sheetMode = PlayerSheetMode.NONE
                             },
+                            okHttpClient = viewModel.okHttpClient,
+                            customSubtitleCues = customSubtitleCues,
+                            customSubtitleLabel = customSubtitleLabel,
+                            onActivateCustomCues = { label, cues ->
+                                customSubtitleCues = cues
+                                customSubtitleLabel = label
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                    .build()
+                            },
+                            onClearCustomCues = {
+                                customSubtitleCues = emptyList()
+                                customSubtitleLabel = null
+                            },
                             onDisableSubtitles = {
+                                customSubtitleCues = emptyList()
+                                customSubtitleLabel = null
                                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                     .buildUpon()
                                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -3296,6 +3384,8 @@ fun PlayerScreen(
                                 sheetMode = PlayerSheetMode.NONE
                             },
                             onSelectSubtitle = { opt ->
+                                customSubtitleCues = emptyList()
+                                customSubtitleLabel = null
                                 val group = currentTracks.groups.getOrNull(opt.groupIndex)
                                 if (group != null) {
                                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -3467,6 +3557,11 @@ private fun PlayerDrawerContent(
     onSelectSource: (StreamSource) -> Unit,
     onResetAudioDefault: () -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
+    okHttpClient: OkHttpClient,
+    customSubtitleCues: List<SubtitleCue>,
+    customSubtitleLabel: String?,
+    onActivateCustomCues: (String, List<SubtitleCue>) -> Unit,
+    onClearCustomCues: () -> Unit,
     onDisableSubtitles: () -> Unit,
     onSelectSubtitle: (TrackOption) -> Unit,
     onSelectSpeed: (Float) -> Unit,
@@ -3719,7 +3814,8 @@ private fun PlayerDrawerContent(
 
         PlayerSheetMode.SUBTITLES -> {
             val textTracks = extractTracks(currentTracks, C.TRACK_TYPE_TEXT)
-            val anySelected = textTracks.any { it.isSelected }
+            val hasCustomActive = customSubtitleCues.isNotEmpty()
+            val anySelected = hasCustomActive || textTracks.any { it.isSelected }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -3755,19 +3851,53 @@ private fun PlayerDrawerContent(
                         }
                     }
                 }
+                if (hasCustomActive) {
+                    item(key = "sub_custom_active") {
+                        DrawerSelectableCard(
+                            selected = true,
+                            onClick = onClearCustomCues
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = customSubtitleLabel ?: "Online / Translated Subtitles",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = DrawerInkPrimary
+                                    )
+                                    Text(
+                                        text = "${customSubtitleCues.size} synced cues • Tap to disable",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = DrawerAmber
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = "Active",
+                                    tint = DrawerAmber,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 if (textTracks.isEmpty()) {
                     item(key = "subs_empty") {
                         Text(
-                            text = "No subtitle tracks reported for this stream.",
+                            text = "No embedded subtitle tracks reported for this stream. Use Online Subtitle Search & Translator below.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = DrawerInkSecondary,
-                            modifier = Modifier.padding(top = 6.dp)
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 } else {
                     itemsIndexed(textTracks, key = { idx, track -> "text_${track.id}_$idx" }) { _, track ->
                         DrawerSelectableCard(
-                            selected = track.isSelected,
+                            selected = !hasCustomActive && track.isSelected,
                             onClick = { onSelectSubtitle(track) }
                         ) {
                             Row(
@@ -3790,7 +3920,7 @@ private fun PlayerDrawerContent(
                                         )
                                     }
                                 }
-                                if (track.isSelected) {
+                                if (!hasCustomActive && track.isSelected) {
                                     Icon(
                                         imageVector = Icons.Outlined.Check,
                                         contentDescription = "Selected",
@@ -3801,6 +3931,24 @@ private fun PlayerDrawerContent(
                             }
                         }
                     }
+                }
+                item(key = "hdr_sub_translator") {
+                    DrawerSectionLabel("ONLINE SUBTITLES, TRANSLATOR & STYLE")
+                }
+                item(key = "sub_translator_drawer") {
+                    InPlayerSubtitleAndTranslatorDrawer(
+                        okHttpClient = okHttpClient,
+                        session = session,
+                        activeCues = customSubtitleCues,
+                        activeCustomLabel = customSubtitleLabel,
+                        onOnlineCuesLoaded = { label, cues ->
+                            onActivateCustomCues(label, cues)
+                        },
+                        onTranslatedCuesReady = { langCode, translated ->
+                            onActivateCustomCues("Translated (${langCode.uppercase()})", translated)
+                        },
+                        onClearCustomCues = onClearCustomCues
+                    )
                 }
             }
         }

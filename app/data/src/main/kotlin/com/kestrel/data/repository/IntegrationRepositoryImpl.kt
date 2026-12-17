@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kestrel.core.di.IoDispatcher
+import com.kestrel.core.preferences.TmdbUserKeyStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.kestrel.domain.model.EnrichedMediaMetadata
 import com.kestrel.domain.model.ExternalMediaIds
 import com.kestrel.domain.model.IntegrationAccount
@@ -57,6 +61,18 @@ class IntegrationRepositoryImpl @Inject constructor(
 ) : IntegrationRepository {
 
     private val accountsKey = stringPreferencesKey("accounts_json")
+
+    init {
+        TmdbUserKeyStore.initialize(context)
+        CoroutineScope(SupervisorJob() + ioDispatcher).launch {
+            runCatching {
+                val tmdb = accounts.first().firstOrNull { it.service == IntegrationService.TMDB }
+                if (tmdb != null && (tmdb.apiKey.isNotBlank() || tmdb.accessToken.isNotBlank())) {
+                    TmdbUserKeyStore.syncFromAccount(tmdb.apiKey, tmdb.accessToken, tmdb.username)
+                }
+            }
+        }
+    }
     private val ratingsKey = stringPreferencesKey("ratings_json")
     private val malPkceKey = stringPreferencesKey("mal_pkce_verifier")
 
@@ -911,9 +927,20 @@ class IntegrationRepositoryImpl @Inject constructor(
                 else "Client Ready (Tap Authorize)" to null
             }
             IntegrationService.TMDB -> {
+                val isJwtKey = apiKey.startsWith("eyJ") && apiKey.length > 40
+                val bearer = when {
+                    accessToken.isNotBlank() -> accessToken
+                    isJwtKey -> apiKey
+                    else -> ""
+                }
+                val url = if (bearer.isNotBlank() && isJwtKey) {
+                    "https://api.themoviedb.org/3/configuration"
+                } else {
+                    "https://api.themoviedb.org/3/configuration?api_key=$apiKey"
+                }
                 val req = Request.Builder()
-                    .url("https://api.themoviedb.org/3/configuration?api_key=$apiKey")
-                    .apply { if (accessToken.isNotBlank()) header("Authorization", "Bearer $accessToken") }
+                    .url(url)
+                    .apply { if (bearer.isNotBlank()) header("Authorization", "Bearer $bearer") }
                     .get()
                     .build()
                 okHttpClient.newCall(req).execute().use { resp ->
@@ -1077,6 +1104,13 @@ class IntegrationRepositoryImpl @Inject constructor(
                 runCatching { json.decodeFromString<List<IntegrationAccount>>(it) }.getOrDefault(emptyList())
             }.orEmpty().filterNot { it.service == account.service }
             prefs[accountsKey] = json.encodeToString(current + account)
+        }
+        if (account.service == IntegrationService.TMDB) {
+            if (account.apiKey.isNotBlank() || account.accessToken.isNotBlank()) {
+                TmdbUserKeyStore.syncFromAccount(account.apiKey, account.accessToken, account.username)
+            } else {
+                TmdbUserKeyStore.clear()
+            }
         }
     }
 

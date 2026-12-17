@@ -726,7 +726,7 @@ fun AnisuSearchScreen(
                     // 3. Discovery Home (Recent Searches, For You Tags, 2-Col Genre Discovery Cards)
                     uiState.query.isBlank() -> {
                         val genreRows = remember(uiState.genreCategories) {
-                            uiState.genreCategories.chunked(2)
+                            uiState.genreCategories.chunked(3)
                         }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -808,12 +808,12 @@ fun AnisuSearchScreen(
                             }
 
                             items(genreRows.size, key = { idx -> "aura_genre_row_$idx" }) { rowIndex ->
-                                val pair = genreRows[rowIndex]
+                                val trio = genreRows[rowIndex]
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    pair.forEach { genre ->
+                                    trio.forEach { genre ->
                                         AuraGenreDiscoveryCard(
                                             genre = genre,
                                             artworkUrl = uiState.genreArtwork[genre.id],
@@ -821,7 +821,7 @@ fun AnisuSearchScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
-                                    if (pair.size == 1) {
+                                    repeat((3 - trio.size).coerceAtLeast(0)) {
                                         Spacer(Modifier.weight(1f))
                                     }
                                 }
@@ -1179,7 +1179,7 @@ private fun AuraGenreDiscoveryCard(
     val tint = Color(genre.tintHex)
     Box(
         modifier = modifier
-            .height(106.dp)
+            .height(92.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.linearGradient(
@@ -1261,60 +1261,13 @@ private fun AuraUsersSearchContent(
                 roleId = guild.userRole,
                 badgeIds = guild.equippedBadgeIds,
                 points = guild.points,
-                watchedCount = 42,
+                watchedCount = 0,
                 picksCount = recommendations.count { it.createdByMe || it.curatorNotes.any { n -> n.isMine } },
                 anilist = guild.linkedAnilistHandle,
                 mal = guild.linkedMalHandle,
                 simkl = guild.linkedSimklHandle,
                 trakt = guild.linkedTraktHandle,
                 isSelf = true
-            ),
-            SearchCommunityMember(
-                id = "sora_kestrel",
-                handle = "SoraKestrel",
-                subtitle = "Lead Steward · Top 1%",
-                roleId = "lead_steward",
-                badgeIds = listOf("top_rank", "archivist", "verified_gold_crown"),
-                points = 18420,
-                watchedCount = 412,
-                picksCount = 19,
-                anilist = "SoraKestrel",
-                mal = "SoraK"
-            ),
-            SearchCommunityMember(
-                id = "renji_horizon",
-                handle = "RenjiHorizon",
-                subtitle = "Circle Warden · Reviewer",
-                roleId = "warden",
-                badgeIds = listOf("curator", "pioneer", "verified_sky"),
-                points = 15210,
-                watchedCount = 329,
-                picksCount = 14,
-                mal = "RenjiH",
-                simkl = "renji"
-            ),
-            SearchCommunityMember(
-                id = "mikael_drift",
-                handle = "MikaelDrift",
-                subtitle = "Kizaku Architect · Seinen Reader",
-                roleId = "architect",
-                badgeIds = listOf("archivist", "top_rank", "konoha_leaf"),
-                points = 12890,
-                watchedCount = 278,
-                picksCount = 11,
-                anilist = "MikaelDrift",
-                trakt = "mikael"
-            ),
-            SearchCommunityMember(
-                id = "yuki_aether",
-                handle = "YukiAether",
-                subtitle = "Subtitle Linguist · Animator Fan",
-                roleId = "curator",
-                badgeIds = listOf("linguist", "pioneer", "verified_sakura"),
-                points = 10940,
-                watchedCount = 215,
-                picksCount = 16,
-                anilist = "YukiAether"
             )
         )
         recommendations.flatMap { it.curatorNotes }.forEach { note ->
