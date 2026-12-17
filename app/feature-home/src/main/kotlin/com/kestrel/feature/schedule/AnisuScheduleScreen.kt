@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.kestrel.core.designsystem.KestrelTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,13 +84,13 @@ fun AnisuScheduleScreen(
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Text(
                     text = "Schedule",
-                    color = Color.White,
+                    color = KestrelTheme.colors.textPrimary,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "Airing episodes synced via TMDB & connected trackers",
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = KestrelTheme.colors.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -103,13 +104,13 @@ fun AnisuScheduleScreen(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (active) accent else Color.White.copy(alpha = 0.08f))
+                            .background(if (active) accent else KestrelTheme.colors.surfaceLow)
                             .clickable { selectedDay = index }
                             .padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = label,
-                            color = if (active) onAccent else Color.White.copy(alpha = 0.8f),
+                            color = if (active) onAccent else KestrelTheme.colors.textPrimary.copy(alpha = 0.85f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -132,7 +133,7 @@ fun AnisuScheduleScreen(
                         ) {
                             Text(
                                 text = "No scheduled episodes for ${days[selectedDay]}",
-                                color = Color.White.copy(alpha = 0.52f),
+                                color = KestrelTheme.colors.textSecondary,
                                 fontSize = 14.sp
                             )
                         }
@@ -165,7 +166,7 @@ fun AnisuScheduleScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = entry.title,
-                                        color = Color.White,
+                                        color = KestrelTheme.colors.textPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 2,
@@ -186,12 +187,12 @@ fun AnisuScheduleScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Schedule,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.56f),
+                                            tint = KestrelTheme.colors.textSecondary,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = "${entry.airTimeLabel} · ${entry.countdownLabel}",
-                                            color = Color.White.copy(alpha = 0.64f),
+                                            color = KestrelTheme.colors.textSecondary,
                                             fontSize = 12.sp
                                         )
                                     }
@@ -203,12 +204,12 @@ fun AnisuScheduleScreen(
                                         .clip(CircleShape)
                                         .background(
                                             if (entry.isNotified) accent.copy(alpha = 0.22f)
-                                            else Color.White.copy(alpha = 0.08f)
+                                            else KestrelTheme.colors.surfaceLow
                                         )
                                         .border(
                                             1.dp,
                                             if (entry.isNotified) accent.copy(alpha = 0.55f)
-                                            else Color.White.copy(alpha = 0.12f),
+                                            else KestrelTheme.colors.borderSubtle,
                                             CircleShape
                                         )
                                         .clickable { onToggleNotify(entry.id) },
@@ -221,7 +222,7 @@ fun AnisuScheduleScreen(
                                             Icons.Outlined.NotificationsNone
                                         },
                                         contentDescription = "Notify",
-                                        tint = if (entry.isNotified) accent else Color.White.copy(alpha = 0.78f),
+                                        tint = if (entry.isNotified) accent else KestrelTheme.colors.textSecondary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }

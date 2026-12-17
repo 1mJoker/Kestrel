@@ -104,6 +104,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.R
 import com.kestrel.core.designsystem.AtelierBackdropLayer
+import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.KizakuBadgeCatalog
 import com.kestrel.core.designsystem.KizakuBadgeDetailDialog
 import com.kestrel.core.designsystem.KizakuLinkedTrackersRow
@@ -173,8 +174,18 @@ fun AnisuProfileScreen(
     onOpenCommunity: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val accent = settings.colorSwatch.primaryColor()
-    val onAccent = settings.colorSwatch.onPrimaryColor()
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
+    val accent = if (isLight && settings.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+        Color(0xFF0F172A)
+    } else {
+        settings.colorSwatch.primaryColor()
+    }
+    val onAccent = if (isLight && settings.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+        Color.White
+    } else {
+        settings.colorSwatch.onPrimaryColor()
+    }
 
     var libraryOverlay by rememberSaveable { mutableStateOf<ProfileLibraryOverlay?>(null) }
     var selectedBucket by rememberSaveable { mutableStateOf(WatchlistBucket.FAVOURITES) }
@@ -242,20 +253,20 @@ fun AnisuProfileScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                .background(colors.surfaceHigh)
+                                .border(1.dp, colors.borderSubtle, CircleShape)
                                 .clickable { libraryOverlay = null },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
-                                tint = Color.White
+                                tint = colors.textPrimary
                             )
                         }
                         Text(
                             text = overlayTitle,
-                            color = Color.White,
+                            color = KestrelTheme.colors.textPrimary,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -269,13 +280,13 @@ fun AnisuProfileScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(if (active) accent else Color(0xFF171A21))
+                                        .background(if (active) accent else colors.surfaceLow)
                                         .clickable { selectedBucket = bucket }
                                         .padding(horizontal = 16.dp, vertical = 9.dp)
                                 ) {
                                     Text(
                                         text = bucket.displayName,
-                                        color = if (active) onAccent else Color.White.copy(alpha = 0.82f),
+                                        color = if (active) onAccent else colors.textSecondary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -296,7 +307,7 @@ fun AnisuProfileScreen(
                         ) {
                             Text(
                                 text = "Nothing in $overlayTitle yet. Open any movie or show and tap + or Watch to see it here.",
-                                color = Color.White.copy(alpha = 0.56f),
+                                color = KestrelTheme.colors.textSecondary,
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center,
                                 lineHeight = 20.sp
@@ -346,7 +357,7 @@ fun AnisuProfileScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
                                 contentDescription = "Settings",
-                                tint = Color.White,
+                                tint = KestrelTheme.colors.textPrimary,
                                 modifier = Modifier.size(25.dp)
                             )
                         }
@@ -396,7 +407,7 @@ fun AnisuProfileScreen(
                             .clip(RoundedCornerShape(22.dp))
                             .then(
                                 if (hasBanner || effectColors != null) {
-                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                                    Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(22.dp))
                                 } else {
                                     Modifier
                                 }
@@ -482,7 +493,7 @@ fun AnisuProfileScreen(
                                                 shape = CircleShape
                                             )
                                         } else {
-                                            Modifier.border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                            Modifier.border(1.5.dp, colors.borderSubtle, CircleShape)
                                         }
                                     )
                                     .padding(if (frameColors != null) 3.dp else 0.dp)
@@ -505,7 +516,7 @@ fun AnisuProfileScreen(
                                 } else {
                                     Text(
                                         text = profileName.firstOrNull()?.uppercase() ?: "G",
-                                        color = Color.White,
+                                        color = KestrelTheme.colors.textPrimary,
                                         fontSize = 26.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -521,7 +532,7 @@ fun AnisuProfileScreen(
                                 ) {
                                     Text(
                                         text = profileName.ifBlank { "Guest" },
-                                        color = Color.White,
+                                        color = KestrelTheme.colors.textPrimary,
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -540,7 +551,7 @@ fun AnisuProfileScreen(
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = connectedProviderLabel ?: activeProfile.subtitle.ifBlank { "Local account" },
-                                    color = Color.White.copy(alpha = 0.64f),
+                                    color = KestrelTheme.colors.textSecondary,
                                     fontSize = 13.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -557,7 +568,7 @@ fun AnisuProfileScreen(
                                     ) {
                                         Icon(Icons.Rounded.AutoAwesome, null, tint = nameplateSpec.third, modifier = Modifier.size(11.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(nameplateSpec.first, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(nameplateSpec.first, color = KestrelTheme.colors.textPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                                 if (guild.showTrackerBadges && (
@@ -581,7 +592,7 @@ fun AnisuProfileScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Edit,
                                     contentDescription = "Edit profile",
-                                    tint = Color.White.copy(alpha = 0.78f),
+                                    tint = if (hasBanner) Color.White else colors.textSecondary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -657,14 +668,14 @@ fun AnisuProfileScreen(
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = "Recommend", tint = accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Recommend", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Recommend", color = KestrelTheme.colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF141821))
-                                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                .background(colors.surfaceLow)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
                                 .clickable { showStatsDialog = true }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -672,14 +683,14 @@ fun AnisuProfileScreen(
                         ) {
                             Icon(Icons.Rounded.BarChart, contentDescription = "Stats", tint = accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Stats", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("Stats", color = KestrelTheme.colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF141821))
-                                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                .background(colors.surfaceLow)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
                                 .clickable(onClick = onOpenCommunity)
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -687,7 +698,7 @@ fun AnisuProfileScreen(
                         ) {
                             Icon(Icons.Rounded.Groups, contentDescription = "Community", tint = accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Community", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("Community", color = KestrelTheme.colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
 
@@ -698,8 +709,8 @@ fun AnisuProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF0E1015))
-                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(22.dp))
+                            .background(colors.surfaceLow)
+                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(22.dp))
                     ) {
                         ProfileMenuCardRow(
                             icon = Icons.Outlined.Settings,
@@ -733,7 +744,7 @@ fun AnisuProfileScreen(
 
                     Text(
                         text = "Kestrel · v$appVersionName · Aura Glass",
-                        color = Color.White.copy(alpha = 0.42f),
+                        color = colors.textMuted,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
@@ -752,9 +763,9 @@ fun AnisuProfileScreen(
 
         AlertDialog(
             onDismissRequest = { showEditProfileDialog = false },
-            containerColor = Color(0xFF12151D),
-            titleContentColor = Color.White,
-            textContentColor = Color.White.copy(alpha = 0.88f),
+            containerColor = colors.surfaceLow,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = { Text("Edit Profile", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -764,10 +775,10 @@ fun AnisuProfileScreen(
                         label = { Text("Display Name") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
                             focusedBorderColor = accent,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                            unfocusedBorderColor = colors.borderSubtle
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -777,10 +788,10 @@ fun AnisuProfileScreen(
                         label = { Text("Avatar Image URL (optional)") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
                             focusedBorderColor = accent,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                            unfocusedBorderColor = colors.borderSubtle
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -796,7 +807,7 @@ fun AnisuProfileScreen(
                                     .clip(CircleShape)
                                     .background(Color(hex))
                                     .then(
-                                        if (selected) Modifier.border(2.5.dp, Color.White, CircleShape)
+                                        if (selected) Modifier.border(2.5.dp, colors.textPrimary, CircleShape)
                                         else Modifier
                                     )
                                     .clickable { draftColor = hex }
@@ -807,7 +818,7 @@ fun AnisuProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(colors.surfaceHigh)
                             .clickable {
                                 showEditProfileDialog = false
                                 onOpenIntegrationsConnect()
@@ -842,7 +853,7 @@ fun AnisuProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showEditProfileDialog = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                    Text("Cancel", color = colors.textSecondary)
                 }
             }
         )
@@ -851,9 +862,9 @@ fun AnisuProfileScreen(
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
-            containerColor = Color(0xFF12151D),
-            titleContentColor = Color.White,
-            textContentColor = Color.White.copy(alpha = 0.85f),
+            containerColor = colors.surfaceLow,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = { Text("Help Center", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -884,7 +895,7 @@ fun AnisuProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showHelpDialog = false }) {
-                    Text("Close", color = Color.White.copy(alpha = 0.7f))
+                    Text("Close", color = colors.textSecondary)
                 }
             }
         )
@@ -946,12 +957,12 @@ private fun ProfileQuickActionButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = Color.White,
+            tint = KestrelTheme.colors.textPrimary,
             modifier = Modifier.size(23.dp)
         )
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.88f),
+            color = KestrelTheme.colors.textPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -977,14 +988,14 @@ private fun ProfileMenuCardRow(
         Icon(
             imageVector = icon,
             contentDescription = title,
-            tint = Color.White,
+            tint = KestrelTheme.colors.textPrimary,
             modifier = Modifier.size(21.dp)
         )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Normal
             )
@@ -992,7 +1003,7 @@ private fun ProfileMenuCardRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.56f),
+                    color = KestrelTheme.colors.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -1000,7 +1011,7 @@ private fun ProfileMenuCardRow(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.45f),
+            tint = KestrelTheme.colors.textMuted,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -1051,13 +1062,13 @@ private fun ProfileRecommendPickDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xF6101319))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                .background(KestrelTheme.colors.surfaceLow)
+                .border(1.dp, KestrelTheme.colors.borderSubtle, RoundedCornerShape(26.dp))
                 .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Recommend to Community", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Recommend to Community", color = KestrelTheme.colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
                 text = "Posting as $authorHandle · Shown on Home & Community (+25 pts)",
                 color = accent,
@@ -1080,9 +1091,9 @@ private fun ProfileRecommendPickDialog(
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accent,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        unfocusedBorderColor = KestrelTheme.colors.borderSubtle,
+                        focusedTextColor = KestrelTheme.colors.textPrimary,
+                        unfocusedTextColor = KestrelTheme.colors.textPrimary
                     )
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1120,7 +1131,7 @@ private fun ProfileRecommendPickDialog(
                                     .fillMaxWidth()
                                     .aspectRatio(0.72f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF1D2230))
+                                    .background(KestrelTheme.colors.surfaceHigh)
                             ) {
                                 if (!item.posterUrl.isNullOrBlank()) {
                                     AsyncImage(
@@ -1134,7 +1145,7 @@ private fun ProfileRecommendPickDialog(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = item.title,
-                                color = Color.White,
+                                color = KestrelTheme.colors.textPrimary,
                                 fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1153,9 +1164,9 @@ private fun ProfileRecommendPickDialog(
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accent,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White
+                    unfocusedBorderColor = KestrelTheme.colors.borderSubtle,
+                    focusedTextColor = KestrelTheme.colors.textPrimary,
+                    unfocusedTextColor = KestrelTheme.colors.textPrimary
                 )
             )
 
@@ -1169,14 +1180,14 @@ private fun ProfileRecommendPickDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) accent else Color.White.copy(alpha = 0.08f))
+                            .background(if (selected) accent else KestrelTheme.colors.surfaceHigh)
                             .clickable { category = cat }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = cat.displayLabel,
-                            color = if (selected) onAccent else Color.White.copy(alpha = 0.80f),
+                            color = if (selected) onAccent else KestrelTheme.colors.textSecondary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1184,7 +1195,7 @@ private fun ProfileRecommendPickDialog(
                 }
             }
 
-            Text("Tags (up to 5)", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Tags (up to 5)", color = KestrelTheme.colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1194,8 +1205,8 @@ private fun ProfileRecommendPickDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.24f) else KestrelTheme.colors.surfaceHigh)
+                            .border(1.dp, if (active) accent else KestrelTheme.colors.borderSubtle, RoundedCornerShape(10.dp))
                             .clickable {
                                 selectedTags = if (active) selectedTags - tag else (selectedTags + tag).take(5)
                             }
@@ -1203,7 +1214,7 @@ private fun ProfileRecommendPickDialog(
                     ) {
                         Text(
                             text = "#$tag",
-                            color = if (active) accent else Color.White.copy(alpha = 0.80f),
+                            color = if (active) accent else KestrelTheme.colors.textSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1224,9 +1235,9 @@ private fun ProfileRecommendPickDialog(
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accent,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        unfocusedBorderColor = KestrelTheme.colors.borderSubtle,
+                        focusedTextColor = KestrelTheme.colors.textPrimary,
+                        unfocusedTextColor = KestrelTheme.colors.textPrimary
                     )
                 )
                 Button(
@@ -1254,9 +1265,9 @@ private fun ProfileRecommendPickDialog(
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accent,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White
+                    unfocusedBorderColor = KestrelTheme.colors.borderSubtle,
+                    focusedTextColor = KestrelTheme.colors.textPrimary,
+                    unfocusedTextColor = KestrelTheme.colors.textPrimary
                 )
             )
 
@@ -1264,13 +1275,13 @@ private fun ProfileRecommendPickDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
+                    .background(KestrelTheme.colors.surfaceHigh)
                     .clickable { isMature = !isMature }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Tag as Mature / 18+ content", color = Color.White, fontSize = 13.sp)
+                Text("Tag as Mature / 18+ content", color = KestrelTheme.colors.textPrimary, fontSize = 13.sp)
                 Text(
                     text = if (isMature) "Mature" else "Standard",
                     color = if (isMature) Color(0xFFFB7185) else accent,
@@ -1290,7 +1301,7 @@ private fun ProfileRecommendPickDialog(
                         .height(44.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Cancel", color = Color.White)
+                    Text("Cancel", color = KestrelTheme.colors.textPrimary)
                 }
                 Button(
                     onClick = {
@@ -1347,8 +1358,8 @@ private fun ProfileStatsAndBadgeShopDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xF6101319))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                .background(KestrelTheme.colors.surfaceLow)
+                .border(1.dp, KestrelTheme.colors.borderSubtle, RoundedCornerShape(26.dp))
                 .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1359,8 +1370,8 @@ private fun ProfileStatsAndBadgeShopDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("$profileName Stats & Badges", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Earn Watching Points by recommending & tracking titles", color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp)
+                    Text("$profileName Stats & Badges", color = KestrelTheme.colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Earn Watching Points by recommending & tracking titles", color = KestrelTheme.colors.textSecondary, fontSize = 11.5.sp)
                 }
                 Row(
                     modifier = Modifier
@@ -1389,7 +1400,7 @@ private fun ProfileStatsAndBadgeShopDialog(
 
             Text(
                 text = "Badge Shop · 30 Watching Points Each (${equippedBadgeIds.size}/3 Equipped)",
-                color = Color.White,
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
@@ -1406,13 +1417,13 @@ private fun ProfileStatsAndBadgeShopDialog(
                         .background(
                             when {
                                 equipped -> badge.tint.copy(alpha = 0.16f)
-                                owned -> Color.White.copy(alpha = 0.08f)
-                                else -> Color.White.copy(alpha = 0.04f)
+                                owned -> KestrelTheme.colors.surfaceHigh
+                                else -> KestrelTheme.colors.surface
                             }
                         )
                         .border(
                             1.dp,
-                            if (equipped) badge.tint.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.08f),
+                            if (equipped) badge.tint.copy(alpha = 0.72f) else KestrelTheme.colors.borderSubtle,
                             RoundedCornerShape(14.dp)
                         )
                         .clickable {
@@ -1434,10 +1445,10 @@ private fun ProfileStatsAndBadgeShopDialog(
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(badge.title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(badge.title, color = KestrelTheme.colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         Text(
                             text = badge.tierLabel + " · " + if (owned) (if (equipped) "Equipped" else "Owned · Tap to equip") else "${badge.costPoints} pts",
-                            color = if (owned) badge.tint else Color.White.copy(alpha = 0.56f),
+                            color = if (owned) badge.tint else KestrelTheme.colors.textMuted,
                             fontSize = 11.sp
                         )
                     }
@@ -1449,12 +1460,12 @@ private fun ProfileStatsAndBadgeShopDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(if (canAfford) accent else Color.White.copy(alpha = 0.10f))
+                                .background(if (canAfford) accent else KestrelTheme.colors.surface)
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
                                 text = if (canAfford) "Buy ${badge.costPoints}p" else "30 pts",
-                                color = if (canAfford) onAccent else Color.White.copy(alpha = 0.45f),
+                                color = if (canAfford) onAccent else KestrelTheme.colors.textMuted,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1491,14 +1502,13 @@ private fun ProfileStatBox(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .background(KestrelTheme.colors.surfaceHigh)
+            .border(1.dp, KestrelTheme.colors.borderSubtle, RoundedCornerShape(14.dp))
             .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(value, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.height(2.dp))
-        Text(label, color = Color.White.copy(alpha = 0.68f), fontSize = 10.5.sp, maxLines = 1)
+        Text(label, color = KestrelTheme.colors.textSecondary, fontSize = 10.5.sp, maxLines = 1)
     }
 }
-

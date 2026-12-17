@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -83,6 +84,8 @@ import com.kestrel.core.designsystem.posterReveal
 import com.kestrel.core.designsystem.rememberKestrelFling
 import com.kestrel.core.designsystem.rememberDynamicBackdropColor
 import com.kestrel.core.designsystem.rememberKestrelFadeRequest
+import com.kestrel.core.preferences.KestrelAtelierStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.domain.model.AppCustomizeSettings
 import com.kestrel.domain.model.CatalogRow
 import com.kestrel.domain.model.LibraryEntry
@@ -124,6 +127,8 @@ fun SpotlightHomeScreen(
 ) {
     val colors = KestrelTheme.colors
     val navClearance = kestrelNavClearance()
+    val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
+    val showcase = atelier.posterShowcase
     val listState = rememberLazyListState()
     val scrollGate = remember { ScrollActivityGate() }
     val settledRows = rememberSettledValue(state.rows, scrollGate, listState)
@@ -308,40 +313,50 @@ fun SpotlightHomeScreen(
                     }
                 }
 
-                // 2. Large Centered Hero Poster Carousel with Side Peeking Neighbors (No text/button clutter)
+                // 2. Highlighted Poster Carousel (Hikari Style — OFF by default, toggle in Appearance -> Poster Edit Options)
                 if (heroes.isNotEmpty()) {
                     item(key = "spotlight_carousel", contentType = "spotlight_carousel") {
+                        val useHighlighted = showcase.highlightedPosterCarousel
+                        val cardWidth = if (useHighlighted) (screenWidthDp * 0.72f).coerceIn(240.dp, 320.dp) else centerPosterWidth
+                        val cardPadding = ((screenWidthDp - cardWidth) / 2f).coerceAtLeast(16.dp)
+                        val cardRatio = if (useHighlighted) 4f / 3f else 2f / 3f
+
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             HorizontalPager(
                                 state = pagerState,
-                                pageSize = PageSize.Fixed(centerPosterWidth),
-                                contentPadding = PaddingValues(horizontal = sidePadding),
-                                pageSpacing = 12.dp,
+                                pageSize = PageSize.Fixed(cardWidth),
+                                contentPadding = PaddingValues(horizontal = cardPadding),
+                                pageSpacing = if (useHighlighted) 14.dp else 12.dp,
                                 beyondViewportPageCount = 1,
                                 flingBehavior = fastHeroFling,
                                 modifier = Modifier.fillMaxWidth()
                             ) { page ->
                                 val item = heroes[page]
+                                val artworkUrl = if (useHighlighted) {
+                                    item.backdropUrl?.takeIf { it.isNotBlank() } ?: item.posterUrl
+                                } else {
+                                    item.posterUrl
+                                }
                                 val posterReq = rememberKestrelFadeRequest(
-                                    url = item.posterUrl,
+                                    url = artworkUrl,
                                     headers = item.posterHeaders,
-                                    width = 540,
-                                    height = 810
+                                    width = if (useHighlighted) 760 else 540,
+                                    height = if (useHighlighted) 570 else 810
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .width(centerPosterWidth)
-                                        .aspectRatio(2f / 3f)
+                                        .width(cardWidth)
+                                        .aspectRatio(cardRatio)
                                         .graphicsLayer {
                                             val pageOffset = ((pagerState.currentPage - page) +
                                                 pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
-                                            val scale = lerp(1f, 0.88f, pageOffset)
+                                            val scale = lerp(1f, if (useHighlighted) 0.86f else 0.88f, pageOffset)
                                             scaleX = scale
                                             scaleY = scale
-                                            alpha = lerp(1f, 0.58f, pageOffset)
+                                            alpha = lerp(1f, if (useHighlighted) 0.52f else 0.58f, pageOffset)
                                             translationY = lerp(0f, 10.dp.toPx(), pageOffset)
                                         }
                                         .clip(SpotlightPosterShape)
@@ -360,6 +375,64 @@ fun SpotlightHomeScreen(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
+                                    if (useHighlighted) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colorStops = arrayOf(
+                                                            0.0f to Color.Transparent,
+                                                            0.42f to Color.Transparent,
+                                                            1.0f to Color.Black.copy(alpha = 0.86f)
+                                                        )
+                                                    )
+                                                )
+                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Text(
+                                                text = item.title,
+                                                color = Color.White,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                lineHeight = 22.sp
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(Color.White)
+                                                    .clickable { onOpenMedia(item) }
+                                                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFF0E1015),
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = "View Details",
+                                                        color = Color(0xFF0E1015),
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 

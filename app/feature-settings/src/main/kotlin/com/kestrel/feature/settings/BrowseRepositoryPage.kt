@@ -576,9 +576,7 @@ private fun RepoProvidersInspectView(
     val navClearance = kestrelNavClearance()
     var selectedProviderForInfo by remember { mutableStateOf<DiscoveredProviderPreview?>(null) }
 
-    BackHandler(enabled = selectedProviderForInfo == null) {
-        onBack()
-    }
+    BackHandler(enabled = selectedProviderForInfo == null) { onBack() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         WithoutPlatformOverscroll {
@@ -586,7 +584,7 @@ private fun RepoProvidersInspectView(
                 modifier = Modifier.fillMaxSize(),
                 flingBehavior = rememberKestrelFling(),
                 contentPadding = PaddingValues(
-                    top = 92.dp,
+                    top = 112.dp,
                     start = 16.dp,
                     end = 16.dp,
                     bottom = navClearance + 28.dp
@@ -611,60 +609,33 @@ private fun RepoProvidersInspectView(
                 if (isLoading) {
                     item(key = "inspect_loading") {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
-                                Text(
-                                    "Loading providers from repository...",
-                                    fontSize = 13.sp,
-                                    color = style.textSecondary
-                                )
+                                Text("Loading providers from repository...", fontSize = 13.sp, color = style.textSecondary)
                             }
                         }
                     }
                 } else if (providers.isEmpty()) {
                     item(key = "inspect_empty") {
                         AnisuFrostedCard(blurSettings = blur, modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    "No providers parsed yet",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    "Source URL: ${repo.manifestUrl}",
-                                    fontSize = 12.sp,
-                                    color = style.textSecondary
-                                )
+                            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("No providers parsed yet", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Source URL: ${repo.manifestUrl}", fontSize = 12.sp, color = style.textSecondary)
                             }
                         }
                     }
                 } else {
                     items(providers, key = { "prov_${it.id}" }) { prov ->
                         val busy = prov.id in installingIds
-                        val testing = prov.id in testingIds
                         val testRes = testResults[prov.id]
                         AnisuFrostedCard(
                             blurSettings = blur,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedProviderForInfo = prov }
+                            modifier = Modifier.fillMaxWidth().clickable { selectedProviderForInfo = prov }
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -680,62 +651,28 @@ private fun RepoProvidersInspectView(
                                     ) {
                                         val req = rememberKestrelImageRequest(prov.iconUrl, emptyMap(), 88, 88)
                                         if (req != null) {
-                                            AsyncImage(
-                                                model = req,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
+                                            AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                         } else {
-                                            Text(
-                                                text = prov.name.take(1).uppercase(Locale.US),
-                                                fontSize = 17.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = accent
-                                            )
+                                            Text(prov.name.take(1).uppercase(Locale.US), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = accent)
                                         }
                                     }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = prov.name,
-                                            fontSize = 14.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${prov.language} • ${prov.version} • ${prov.types.take(3).joinToString(", ")}",
-                                            fontSize = 11.5.sp,
-                                            color = style.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Text(prov.name, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(prov.ecosystem.badge, fontSize = 11.sp, color = accent, fontWeight = FontWeight.SemiBold)
                                     }
-                                    if (!prov.isMangaOrNovel && prov.downloadUrl.isNotBlank()) {
+                                    if (!prov.isMangaOrNovel) {
                                         Box(
                                             modifier = Modifier
-                                                .height(34.dp)
+                                                .size(34.dp)
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(Color.White.copy(alpha = 0.08f))
-                                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
-                                                .clickable(enabled = !testing) { onTest(prov) }
-                                                .padding(horizontal = 10.dp),
+                                                .clickable(enabled = prov.id !in testingIds) { onTest(prov) },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            if (testing) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(13.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = accent
-                                                )
+                                            if (prov.id in testingIds) {
+                                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = accent)
                                             } else {
-                                                Icon(
-                                                    Icons.Outlined.PlayArrow,
-                                                    contentDescription = "Test",
-                                                    tint = accent,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
+                                                Icon(Icons.Outlined.PlayArrow, "Test", tint = accent, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                     }
@@ -749,12 +686,7 @@ private fun RepoProvidersInspectView(
                                                 .padding(horizontal = 10.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                "Installed",
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = accent
-                                            )
+                                            Text("Installed", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = accent)
                                         }
                                     } else {
                                         Box(
@@ -767,28 +699,11 @@ private fun RepoProvidersInspectView(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (busy) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(14.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = onAccent
-                                                )
+                                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = onAccent)
                                             } else {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Outlined.Download,
-                                                        null,
-                                                        tint = onAccent,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                    Text(
-                                                        "Install",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = onAccent
-                                                    )
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Icon(Icons.Outlined.Download, null, tint = onAccent, modifier = Modifier.size(14.dp))
+                                                    Text("Install", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = onAccent)
                                                 }
                                             }
                                         }
@@ -811,61 +726,25 @@ private fun RepoProvidersInspectView(
             }
         }
 
+        // Single-line clamped header so long Stremio addon names never collide with section labels
         AnisuFrostedTopBar(
-            title = repo.displayName,
+            title = repo.displayName.replace('\n', ' ').trim(),
+            maxTitleLines = 1,
             onBack = onBack,
             blurSettings = blur,
             trailing = {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (repo.isAdded) accent.copy(alpha = 0.16f) else accent)
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                         .clickable(onClick = onAddFullRepo)
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        text = if (repo.isAdded) "Added" else "+ Add Repo",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (repo.isAdded) accent else onAccent
-                    )
+                    Text("+ Repo", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = accent)
                 }
             }
         )
-
-        selectedProviderForInfo?.let { activeProv ->
-            val liveProv = providers.firstOrNull { it.id == activeProv.id } ?: activeProv
-            val testRes = testResults[liveProv.id]
-            AuraPluginInfoOverlay(
-                info = AuraPluginInfoModel(
-                    name = liveProv.name,
-                    ecosystem = repo.ecosystem.label,
-                    version = liveProv.version.ifBlank { "1" },
-                    tags = liveProv.types.ifEmpty {
-                        listOf(if (liveProv.isMangaOrNovel) "Manga / Novel" else "Movies & Series")
-                    },
-                    language = liveProv.language.uppercase(Locale.US).ifBlank { "EN" },
-                    description = liveProv.description,
-                    repoName = repo.displayName,
-                    sourceUrl = liveProv.downloadUrl.ifBlank { repo.manifestUrl },
-                    iconUrl = liveProv.iconUrl,
-                    isReaderSource = liveProv.isMangaOrNovel
-                ),
-                isBusy = liveProv.id in installingIds,
-                isInstalled = liveProv.isInstalled,
-                onDismiss = { selectedProviderForInfo = null },
-                onPrimaryAction = {
-                    if (!liveProv.isInstalled) {
-                        onDownload(liveProv)
-                    }
-                },
-                onTest = if (!liveProv.isMangaOrNovel && liveProv.downloadUrl.isNotBlank()) {
-                    { onTest(liveProv) }
-                } else null,
-                testStatusText = testRes?.summary,
-                testPassed = testRes?.passed
-            )
-        }
     }
 }
 

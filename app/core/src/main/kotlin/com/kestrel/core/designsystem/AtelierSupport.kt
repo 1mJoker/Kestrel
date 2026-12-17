@@ -91,16 +91,21 @@ fun AnisuFrostedTopBar(
     blurSettings: FrostedBlurSettings = FrostedBlurSettings.PixelOsDefault,
     trailing: @Composable (() -> Unit)? = null
 ) {
-    val opacity = (blurSettings.menuSheetOpacityPercent.coerceIn(45, 96) / 100f)
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
+    val opacity = (blurSettings.menuSheetOpacityPercent.coerceIn(78, 98) / 100f)
+    val baseColor = if (isLight) colors.canvas else Color(0xFF0A0C10)
+    val inkPrimary = if (isLight) colors.textPrimary else Color.White
+    val inkSecondary = if (isLight) colors.textSecondary else Color.White.copy(alpha = 0.66f)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0A0C10).copy(alpha = opacity),
-                        Color(0xFF0A0C10).copy(alpha = opacity * 0.72f),
-                        Color.Transparent
+                        baseColor.copy(alpha = opacity),
+                        baseColor.copy(alpha = (opacity * 0.94f).coerceAtLeast(0.86f)),
+                        baseColor.copy(alpha = (opacity * 0.80f).coerceAtLeast(0.72f))
                     )
                 )
             )
@@ -121,21 +126,21 @@ fun AnisuFrostedTopBar(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White
+                            tint = inkPrimary
                         )
                     }
                 }
                 Column {
                     Text(
                         text = title,
-                        color = Color.White,
+                        color = inkPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
-                            color = Color.White.copy(alpha = 0.66f),
+                            color = inkSecondary,
                             fontSize = 12.sp
                         )
                     }

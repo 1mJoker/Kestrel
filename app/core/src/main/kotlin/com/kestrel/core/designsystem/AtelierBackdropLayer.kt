@@ -80,8 +80,8 @@ fun AtelierBackdropLayer(
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
     val chroma = atelier.chroma
     val accent = rememberAtelierAccentColor(settings)
-    val isLight = chroma.themePolarity == AtelierThemePolarity.LIGHT
-    val isOled = chroma.oledBlack || settings.amoledBlack
+    val isLight = KestrelTheme.colors.isLightTheme || chroma.themePolarity == AtelierThemePolarity.LIGHT
+    val isOled = !isLight && (chroma.oledBlack || settings.amoledBlack)
 
     val hasWallpaper = chroma.customWallpaperUri.isNotBlank() || chroma.useBundledSkyBackdrop
 
@@ -180,7 +180,7 @@ fun AtelierBackdropLayer(
         }
 
         // Deterministic Film Grain Texture Overlay
-        if (chroma.filmGrainOverlay) {
+        if (chroma.filmGrainOverlay && !isLight) {
             val grainPoints = remember {
                 val rng = Random(42069)
                 List(260) {

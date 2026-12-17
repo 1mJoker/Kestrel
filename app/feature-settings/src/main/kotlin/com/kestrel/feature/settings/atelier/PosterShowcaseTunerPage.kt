@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CropLandscape
+import androidx.compose.material.icons.rounded.FeaturedVideo
+import com.kestrel.core.designsystem.KestrelTheme
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.Star
@@ -175,10 +177,10 @@ fun PosterShowcaseTunerPage(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
+                                        .background(if (selected) accent.copy(alpha = 0.16f) else KestrelTheme.colors.surface.copy(alpha = 0.6f))
                                         .border(
                                             1.dp,
-                                            if (selected) accent else Color.White.copy(alpha = 0.08f),
+                                            if (selected) accent else KestrelTheme.colors.borderSubtle,
                                             RoundedCornerShape(14.dp)
                                         )
                                         .clickable {
@@ -188,8 +190,8 @@ fun PosterShowcaseTunerPage(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(preset.displayLabel, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(preset.caption, color = Color.White.copy(alpha = 0.56f), fontSize = 11.5.sp)
+                                        Text(preset.displayLabel, color = KestrelTheme.colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(preset.caption, color = KestrelTheme.colors.textSecondary, fontSize = 11.5.sp)
                                     }
                                     if (selected) {
                                         Icon(Icons.Rounded.CheckCircle, null, tint = accent, modifier = Modifier.size(20.dp))
@@ -233,7 +235,7 @@ fun PosterShowcaseTunerPage(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     AtelierPrefixIcon(Icons.Rounded.AspectRatio, accent)
                                     Spacer(Modifier.width(12.dp))
-                                    Text("Portrait Aspect Ratio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Portrait Aspect Ratio", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 Spacer(Modifier.height(10.dp))
                                 AtelierSegmentedBar(
@@ -280,6 +282,17 @@ fun PosterShowcaseTunerPage(
                             accent = accent,
                             onCheckedChange = { v ->
                                 KestrelAtelierStore.updatePosterShowcase { it.copy(showProviderBadge = v) }
+                            }
+                        )
+                        AtelierRowDivider()
+                        AtelierToggleRow(
+                            icon = Icons.Rounded.FeaturedVideo,
+                            title = "Highlighted Poster Carousel (Hikari Style)",
+                            subtitle = "Disabled by default · Show centered Hikari spotlight poster card with peeking neighbors & View Details on Home",
+                            checked = showcase.highlightedPosterCarousel,
+                            accent = accent,
+                            onCheckedChange = { v ->
+                                KestrelAtelierStore.updatePosterShowcase { it.copy(highlightedPosterCarousel = v) }
                             }
                         )
                     }
@@ -408,7 +421,7 @@ private fun LiveTunedPosterCardPreview(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = item.title,
-                color = Color.White.copy(alpha = 0.92f),
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = showcase.titleMaxLines,

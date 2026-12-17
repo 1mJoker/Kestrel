@@ -592,7 +592,7 @@ private fun AuraNotificationsOverlay(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
+                                .background(KestrelTheme.colors.surfaceHigh)
                                 .clickable(onClick = onClearAll)
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
@@ -603,12 +603,12 @@ private fun AuraNotificationsOverlay(
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteSweep,
                                     contentDescription = "Clear notifications",
-                                    tint = Color.White.copy(alpha = 0.85f),
+                                    tint = KestrelTheme.colors.textPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = "Clear",
-                                    color = Color.White.copy(alpha = 0.9f),
+                                    color = KestrelTheme.colors.textPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -654,7 +654,7 @@ private fun AuraNotificationsOverlay(
 
                             Text(
                                 text = "Notifications are off",
-                                color = Color.White,
+                                color = KestrelTheme.colors.textPrimary,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
@@ -662,7 +662,7 @@ private fun AuraNotificationsOverlay(
 
                             Text(
                                 text = "Enable notifications so we can alert you when new episodes release for titles you follow.",
-                                color = Color.White.copy(alpha = 0.65f),
+                                color = KestrelTheme.colors.textSecondary,
                                 fontSize = 14.sp,
                                 lineHeight = 20.sp,
                                 textAlign = TextAlign.Center
@@ -719,25 +719,25 @@ private fun AuraNotificationsOverlay(
                             modifier = Modifier
                                 .size(64.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f)),
+                                .background(KestrelTheme.colors.surfaceHigh),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.6f),
+                                tint = KestrelTheme.colors.textSecondary,
                                 modifier = Modifier.size(28.dp)
                             )
                         }
                         Text(
                             text = "No notifications yet",
-                            color = Color.White,
+                            color = KestrelTheme.colors.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Tap Notify on any show or anime and new episode alerts will appear here.",
-                            color = Color.White.copy(alpha = 0.56f),
+                            color = KestrelTheme.colors.textSecondary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             textAlign = TextAlign.Center
@@ -799,7 +799,7 @@ private fun AuraNotificationsOverlay(
                                 ) {
                                     Text(
                                         text = item.title,
-                                        color = Color.White,
+                                        color = KestrelTheme.colors.textPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -807,7 +807,7 @@ private fun AuraNotificationsOverlay(
                                     )
                                     Text(
                                         text = item.message,
-                                        color = Color.White.copy(alpha = 0.72f),
+                                        color = KestrelTheme.colors.textSecondary,
                                         fontSize = 13.sp,
                                         lineHeight = 18.sp,
                                         maxLines = 2,
@@ -815,7 +815,7 @@ private fun AuraNotificationsOverlay(
                                     )
                                     Text(
                                         text = dateFormatter.format(Date(item.timestampEpochMs)),
-                                        color = Color.White.copy(alpha = 0.45f),
+                                        color = KestrelTheme.colors.textMuted,
                                         fontSize = 11.sp
                                     )
                                 }
@@ -859,6 +859,16 @@ private fun AuraReaderHubScreen(
     val baseColors = KestrelTheme.colors
     val syncedReaderColors = remember(baseColors, accent, onAccent) {
         val isPurpleMode = baseColors.themeMode == AppThemeMode.PURPLE
+        val resolvedAccent = if (baseColors.isLightTheme && readerSettings.colorSwatch == AnisuColorSwatch.WHITE) {
+            Color(0xFF0F172A)
+        } else {
+            accent
+        }
+        val resolvedOnAccent = if (baseColors.isLightTheme && readerSettings.colorSwatch == AnisuColorSwatch.WHITE) {
+            Color.White
+        } else {
+            onAccent
+        }
         baseColors.copy(
             canvas = if (isPurpleMode) Color(0xFF000000) else baseColors.canvas,
             surfaceLow = if (isPurpleMode) Color(0xFF111216) else baseColors.surfaceLow,
@@ -866,28 +876,38 @@ private fun AuraReaderHubScreen(
             surfaceHigh = if (isPurpleMode) Color(0xFF22242E) else baseColors.surfaceHigh,
             borderSubtle = if (isPurpleMode) Color(0xFF262834) else baseColors.borderSubtle,
             borderStrong = if (isPurpleMode) Color(0xFF3A3E50) else baseColors.borderStrong,
-            accent = accent,
-            onAccent = onAccent,
-            accentDim = accent.copy(alpha = 0.16f),
-            accentBorder = accent.copy(alpha = 0.45f),
-            accentAmber = accent,
-            accentAmberDim = accent.copy(alpha = 0.20f),
+            accent = resolvedAccent,
+            onAccent = resolvedOnAccent,
+            accentDim = resolvedAccent.copy(alpha = 0.16f),
+            accentBorder = resolvedAccent.copy(alpha = 0.45f),
+            accentAmber = resolvedAccent,
+            accentAmberDim = resolvedAccent.copy(alpha = 0.20f),
             themeMode = if (isPurpleMode) AppThemeMode.BLACK else baseColors.themeMode
         )
     }
 
     CompositionLocalProvider(LocalKestrelColors provides syncedReaderColors) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AnisuAmbientCirclesBackground(settings = readerSettings)
+        val isLight = syncedReaderColors.isLightTheme
+        val pillBg = if (isLight) syncedReaderColors.surfaceLow else Color.White.copy(alpha = 0.08f)
+        val pillBorder = if (isLight) syncedReaderColors.borderSubtle else Color.White.copy(alpha = 0.14f)
+        val idleTextColor = if (isLight) syncedReaderColors.textSecondary else Color.White.copy(alpha = 0.78f)
+        val sourcesTextColor = if (isLight) syncedReaderColors.textPrimary else Color.White
+
+        Box(modifier = Modifier.fillMaxSize().background(syncedReaderColors.canvas)) {
+            if (!isLight) {
+                AnisuAmbientCirclesBackground(settings = readerSettings)
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(if (isLight) syncedReaderColors.canvas else Color.Transparent)
                     .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(if (isLight) syncedReaderColors.canvas else Color.Transparent)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -895,8 +915,8 @@ private fun AuraReaderHubScreen(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .background(pillBg)
+                            .border(1.dp, pillBorder, CircleShape)
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -905,13 +925,13 @@ private fun AuraReaderHubScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (active) accent else Color.Transparent)
+                                    .background(if (active) syncedReaderColors.accent else Color.Transparent)
                                     .clickable { readerMode = idx }
                                     .padding(horizontal = 16.dp, vertical = 7.dp)
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (active) onAccent else Color.White.copy(alpha = 0.78f),
+                                    color = if (active) syncedReaderColors.onAccent else idleTextColor,
                                     fontSize = 13.5.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
                                 )
@@ -923,8 +943,8 @@ private fun AuraReaderHubScreen(
                         modifier = Modifier
                             .height(38.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .background(pillBg)
+                            .border(1.dp, pillBorder, CircleShape)
                             .clickable {
                                 if (readerMode == 0) {
                                     mangaProviderPickerNonce++
@@ -942,12 +962,12 @@ private fun AuraReaderHubScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Extension,
                                 contentDescription = "Select Provider",
-                                tint = accent,
+                                tint = syncedReaderColors.accent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = "Sources",
-                                color = Color.White,
+                                color = sourcesTextColor,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -986,4 +1006,3 @@ private fun AuraReaderHubScreen(
         }
     }
 }
-

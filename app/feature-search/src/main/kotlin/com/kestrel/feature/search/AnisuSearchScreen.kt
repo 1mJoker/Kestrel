@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kestrel.core.designsystem.AnisuAmbientCirclesBackground
 import com.kestrel.core.designsystem.AnisuFrostedCard
+import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.EmptyStateView
 import com.kestrel.core.designsystem.KizakuBadgeCatalog
 import com.kestrel.core.designsystem.KizakuLinkedTrackersRow
@@ -129,8 +130,18 @@ fun AnisuSearchScreen(
     var selectedUserProfile by remember { mutableStateOf<SearchCommunityMember?>(null) }
     val atelier by KestrelAtelierStore.state.collectAsStateWithLifecycle()
 
-    val accent = settings.colorSwatch.primaryColor()
-    val onAccent = settings.colorSwatch.onPrimaryColor()
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
+    val accent = if (isLight && settings.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+        Color(0xFF0F172A)
+    } else {
+        settings.colorSwatch.primaryColor()
+    }
+    val onAccent = if (isLight && settings.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+        Color.White
+    } else {
+        settings.colorSwatch.onPrimaryColor()
+    }
 
     BackHandler(enabled = uiState.activeGenre != null) {
         onCloseGenre()
@@ -168,8 +179,10 @@ fun AnisuSearchScreen(
             .joinToString(", ") { it.name }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(settings = settings)
+    Box(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+        if (!isLight) {
+            AnisuAmbientCirclesBackground(settings = settings)
+        }
 
         Column(
             modifier = Modifier
@@ -198,7 +211,7 @@ fun AnisuSearchScreen(
                         onValueChange = onQueryChange,
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        textStyle = TextStyle(fontSize = 15.sp, color = Color.White),
+                        textStyle = TextStyle(fontSize = 15.sp, color = KestrelTheme.colors.textPrimary),
                         placeholder = {
                             Text(
                                 text = when {
@@ -206,7 +219,7 @@ fun AnisuSearchScreen(
                                     filteredCount > 0 -> "Search ${activeFilterNames.ifBlank { "filtered" }}..."
                                     else -> "Search movies, series, anime..."
                                 },
-                                color = Color.White.copy(alpha = 0.48f),
+                                color = KestrelTheme.colors.textSecondary,
                                 fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -216,7 +229,7 @@ fun AnisuSearchScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Search,
                                 contentDescription = "Search",
-                                tint = Color.White.copy(alpha = 0.65f),
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                         },
@@ -230,7 +243,7 @@ fun AnisuSearchScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
                                             contentDescription = "Clear",
-                                            tint = Color.White.copy(alpha = 0.72f),
+                                            tint = colors.textSecondary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -242,7 +255,7 @@ fun AnisuSearchScreen(
                                     Icon(
                                         imageVector = Icons.Outlined.Mic,
                                         contentDescription = "Voice search",
-                                        tint = Color.White,
+                                        tint = KestrelTheme.colors.textPrimary,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -273,11 +286,11 @@ fun AnisuSearchScreen(
                             .clip(CircleShape)
                             .background(
                                 if (filteredCount > 0) accent.copy(alpha = 0.22f)
-                                else Color(0xFF1A1E26).copy(alpha = 0.85f)
+                                else colors.surfaceHigh
                             )
                             .border(
                                 1.dp,
-                                if (filteredCount > 0) accent else Color.White.copy(alpha = 0.14f),
+                                if (filteredCount > 0) accent else colors.borderSubtle,
                                 CircleShape
                             )
                             .clickable { showProviderFilterSheet = true },
@@ -286,7 +299,7 @@ fun AnisuSearchScreen(
                         Icon(
                             imageVector = Icons.Outlined.Tune,
                             contentDescription = "Filter providers",
-                            tint = if (filteredCount > 0) accent else Color.White,
+                            tint = if (filteredCount > 0) accent else colors.textPrimary,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -332,7 +345,7 @@ fun AnisuSearchScreen(
                             text = "Scoped: $activeFilterNames",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
+                            color = KestrelTheme.colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -357,7 +370,7 @@ fun AnisuSearchScreen(
                 items(SearchContentCategory.entries) { cat ->
                     val active = !isUserSearchMode && cat == uiState.selectedCategory
                     val chipBg by animateColorAsState(
-                        targetValue = if (active) accent else Color.White.copy(alpha = 0.08f),
+                        targetValue = if (active) accent else colors.surfaceLow,
                         animationSpec = tween(180),
                         label = "aura_search_cat"
                     )
@@ -367,7 +380,7 @@ fun AnisuSearchScreen(
                             .background(chipBg)
                             .border(
                                 1.dp,
-                                if (active) accent else Color.White.copy(alpha = 0.1f),
+                                if (active) accent else colors.borderSubtle,
                                 CircleShape
                             )
                             .clickable {
@@ -378,7 +391,7 @@ fun AnisuSearchScreen(
                     ) {
                         Text(
                             text = cat.displayName,
-                            color = if (active) onAccent else Color.White.copy(alpha = 0.85f),
+                            color = if (active) onAccent else colors.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1
@@ -387,7 +400,7 @@ fun AnisuSearchScreen(
                 }
                 item(key = "users_tab_chip") {
                     val chipBg by animateColorAsState(
-                        targetValue = if (isUserSearchMode) accent else Color.White.copy(alpha = 0.08f),
+                        targetValue = if (isUserSearchMode) accent else colors.surfaceLow,
                         animationSpec = tween(180),
                         label = "aura_search_users"
                     )
@@ -397,7 +410,7 @@ fun AnisuSearchScreen(
                             .background(chipBg)
                             .border(
                                 1.dp,
-                                if (isUserSearchMode) accent else Color.White.copy(alpha = 0.1f),
+                                if (isUserSearchMode) accent else colors.borderSubtle,
                                 CircleShape
                             )
                             .clickable { isUserSearchMode = true }
@@ -405,7 +418,7 @@ fun AnisuSearchScreen(
                     ) {
                         Text(
                             text = "Users",
-                            color = if (isUserSearchMode) onAccent else Color.White.copy(alpha = 0.85f),
+                            color = if (isUserSearchMode) onAccent else colors.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = if (isUserSearchMode) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1
@@ -450,15 +463,15 @@ fun AnisuSearchScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.1f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                        .background(colors.surfaceHigh)
+                                        .border(1.dp, colors.borderSubtle, CircleShape)
                                         .clickable(onClick = onCloseGenre),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                         contentDescription = "Back to genres",
-                                        tint = Color.White,
+                                        tint = KestrelTheme.colors.textPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -466,7 +479,7 @@ fun AnisuSearchScreen(
                                     text = "${activeGenre.name.replaceFirstChar { it.uppercase() }} • ${uiState.selectedCategory.displayName}",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = colors.textPrimary
                                 )
                             }
 
@@ -578,7 +591,7 @@ fun AnisuSearchScreen(
                                             },
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
+                                            color = KestrelTheme.colors.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -607,13 +620,13 @@ fun AnisuSearchScreen(
                                         Text(
                                             text = recent,
                                             fontSize = 14.sp,
-                                            color = Color.White,
+                                            color = KestrelTheme.colors.textPrimary,
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text(
                                             text = "Recent",
                                             fontSize = 11.sp,
-                                            color = Color.White.copy(alpha = 0.55f)
+                                            color = colors.textMuted
                                         )
                                     }
                                 }
@@ -662,7 +675,7 @@ fun AnisuSearchScreen(
                                                 .width(44.dp)
                                                 .height(62.dp)
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(Color(0xFF161A22))
+                                                .background(colors.surfaceHigh)
                                         ) {
                                             val req = rememberKestrelImageRequest(item.posterUrl, item.posterHeaders, 88, 124)
                                             if (req != null) {
@@ -682,7 +695,7 @@ fun AnisuSearchScreen(
                                                 text = item.title,
                                                 fontSize = 14.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
+                                                color = KestrelTheme.colors.textPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -694,7 +707,7 @@ fun AnisuSearchScreen(
                                                 Text(
                                                     text = sub,
                                                     fontSize = 12.sp,
-                                                    color = Color.White.copy(alpha = 0.6f)
+                                                    color = colors.textSecondary
                                                 )
                                             }
                                         }
@@ -738,13 +751,13 @@ fun AnisuSearchScreen(
                                                 text = "Recent searches",
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = Color.White
+                                                color = colors.textPrimary
                                             )
                                             Text(
                                                 text = "Clear",
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                color = Color.White.copy(alpha = 0.6f),
+                                                color = colors.textSecondary,
                                                 modifier = Modifier
                                                     .clip(CircleShape)
                                                     .clickable(onClick = onClearRecentSearches)
@@ -775,7 +788,7 @@ fun AnisuSearchScreen(
                                             text = "For you",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
+                                            color = colors.textPrimary
                                         )
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -821,7 +834,7 @@ fun AnisuSearchScreen(
                                             text = "Trending Now",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
+                                            color = colors.textPrimary
                                         )
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                             itemsIndexed(
@@ -893,7 +906,7 @@ fun AnisuSearchScreen(
                                         ) {
                                             Text(
                                                 text = group.providerName,
-                                                color = Color.White,
+                                                color = KestrelTheme.colors.textPrimary,
                                                 fontSize = 18.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -927,7 +940,7 @@ fun AnisuSearchScreen(
                                     if (group.items.isEmpty()) {
                                         Text(
                                             text = "No matches found on ${group.providerName}.",
-                                            color = Color.White.copy(alpha = 0.55f),
+                                            color = colors.textMuted,
                                             fontSize = 13.sp,
                                             modifier = Modifier.padding(horizontal = 16.dp)
                                         )
@@ -963,7 +976,7 @@ fun AnisuSearchScreen(
         ModalBottomSheet(
             onDismissRequest = { showProviderFilterSheet = false },
             sheetState = sheetState,
-            containerColor = Color(0xFF10131A),
+            containerColor = colors.surfaceLow,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
@@ -983,12 +996,12 @@ fun AnisuSearchScreen(
                             text = "Filter Search Providers",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = colors.textPrimary
                         )
                         Text(
                             text = "Select 1 provider for strict isolation or multiple to compare",
                             fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.62f)
+                            color = colors.textSecondary
                         )
                     }
                     if (uiState.selectedProviderFilterIds.isNotEmpty()) {
@@ -1008,7 +1021,7 @@ fun AnisuSearchScreen(
                 if (uiState.providers.isEmpty()) {
                     Text(
                         text = "No providers installed or enabled yet.",
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = colors.textSecondary,
                         fontSize = 13.5.sp,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
@@ -1025,10 +1038,10 @@ fun AnisuSearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) accent.copy(alpha = 0.16f) else Color(0xFF171B24))
+                                    .background(if (selected) accent.copy(alpha = 0.16f) else colors.surfaceHigh)
                                     .border(
                                         1.dp,
-                                        if (selected) accent else Color.White.copy(alpha = 0.09f),
+                                        if (selected) accent else colors.borderSubtle,
                                         RoundedCornerShape(14.dp)
                                     )
                                     .clickable { onToggleProviderFilter(prov.providerId) }
@@ -1042,28 +1055,28 @@ fun AnisuSearchScreen(
                                     colors = CheckboxDefaults.colors(
                                         checkedColor = accent,
                                         checkmarkColor = onAccent,
-                                        uncheckedColor = Color.White.copy(alpha = 0.45f)
+                                        uncheckedColor = colors.textMuted
                                     )
                                 )
                                 Text(
                                     text = prov.name,
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    color = KestrelTheme.colors.textPrimary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (prov.language.isNotBlank()) {
                                     Box(
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .background(colors.surfaceLow)
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     ) {
                                         Text(
                                             text = prov.language.uppercase(Locale.US),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White.copy(alpha = 0.72f)
+                                            color = colors.textPrimary.copy(alpha = 0.72f)
                                         )
                                     }
                                 }
@@ -1119,11 +1132,12 @@ private fun AuraOutlineSearchChip(
     onRemove: () -> Unit,
     onClick: () -> Unit
 ) {
+    val colors = KestrelTheme.colors
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .background(colors.surfaceLow)
+            .border(1.dp, colors.borderSubtle, CircleShape)
             .clickable(onClick = onClick)
             .padding(
                 start = 14.dp,
@@ -1138,7 +1152,7 @@ private fun AuraOutlineSearchChip(
             text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.92f),
+            color = colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1146,7 +1160,7 @@ private fun AuraOutlineSearchChip(
             Icon(
                 imageVector = Icons.Outlined.Close,
                 contentDescription = "Remove $label",
-                tint = Color.White.copy(alpha = 0.5f),
+                tint = colors.textMuted,
                 modifier = Modifier
                     .size(14.dp)
                     .clickable(onClick = onRemove)
@@ -1182,7 +1196,7 @@ private fun AuraGenreDiscoveryCard(
             text = genre.name,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = KestrelTheme.colors.textPrimary,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 14.dp, top = 12.dp)
@@ -1374,13 +1388,13 @@ private fun AuraUsersSearchContent(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), Color(0xFF1A202E))))
+                            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.35f), KestrelTheme.colors.surfaceHigh)))
                             .border(1.dp, accent.copy(alpha = 0.55f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = member.handle.take(1).uppercase(),
-                            color = Color.White,
+                            color = KestrelTheme.colors.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1392,7 +1406,7 @@ private fun AuraUsersSearchContent(
                         ) {
                             Text(
                                 text = member.handle,
-                                color = Color.White,
+                                color = KestrelTheme.colors.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1408,7 +1422,7 @@ private fun AuraUsersSearchContent(
                         }
                         Text(
                             text = "${member.subtitle} · ${member.points} pts",
-                            color = Color.White.copy(alpha = 0.62f),
+                            color = KestrelTheme.colors.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1428,7 +1442,7 @@ private fun AuraUsersSearchContent(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isFollowing) Color.White.copy(alpha = 0.08f) else accent)
+                                .background(if (isFollowing) KestrelTheme.colors.surfaceHigh else accent)
                                 .clickable {
                                     KestrelAtelierStore.updateGuildProfile { g ->
                                         val next = if (isFollowing) g.followedMemberIds - member.id else g.followedMemberIds + member.id
@@ -1440,7 +1454,7 @@ private fun AuraUsersSearchContent(
                             Icon(
                                 imageVector = if (isFollowing) Icons.Rounded.PersonRemove else Icons.Rounded.PersonAdd,
                                 contentDescription = if (isFollowing) "Unfollow" else "Follow",
-                                tint = if (isFollowing) Color.White else onAccent,
+                                tint = if (isFollowing) KestrelTheme.colors.textPrimary else onAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1460,13 +1474,14 @@ private fun SearchMemberDossierDialog(
     onToggleFollow: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = KestrelTheme.colors
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.88f)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xF6101319))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+                .background(colors.surfaceLow)
+                .border(1.dp, colors.borderSubtle, RoundedCornerShape(24.dp))
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1479,10 +1494,10 @@ private fun SearchMemberDossierDialog(
                     .border(1.5.dp, accent, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(member.handle.take(1).uppercase(), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Text(member.handle.take(1).uppercase(), color = KestrelTheme.colors.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Black)
             }
-            Text(member.handle, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Text(member.subtitle, color = Color.White.copy(alpha = 0.65f), fontSize = 12.5.sp)
+            Text(member.handle, color = KestrelTheme.colors.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(member.subtitle, color = colors.textSecondary, fontSize = 12.5.sp)
 
             KizakuUserBadgesRow(
                 roleId = member.roleId,
@@ -1500,34 +1515,34 @@ private fun SearchMemberDossierDialog(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
+                        .background(colors.surfaceHigh)
                         .padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text("${member.points}", color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Points", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    Text("Points", color = colors.textSecondary, fontSize = 11.sp)
                 }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
+                        .background(colors.surfaceHigh)
                         .padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("${member.watchedCount}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Tracked", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    Text("${member.watchedCount}", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Tracked", color = colors.textSecondary, fontSize = 11.sp)
                 }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
+                        .background(colors.surfaceHigh)
                         .padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("${member.picksCount}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Picks", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    Text("${member.picksCount}", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Picks", color = colors.textSecondary, fontSize = 11.sp)
                 }
             }
 
@@ -1550,8 +1565,8 @@ private fun SearchMemberDossierDialog(
                             .height(44.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isFollowing) Color.White.copy(alpha = 0.12f) else accent,
-                            contentColor = if (isFollowing) Color.White else onAccent
+                            containerColor = if (isFollowing) colors.surfaceHigh else accent,
+                            contentColor = if (isFollowing) colors.textPrimary else onAccent
                         )
                     ) {
                         Text(if (isFollowing) "Following" else "Follow", fontWeight = FontWeight.Bold)
@@ -1563,7 +1578,7 @@ private fun SearchMemberDossierDialog(
                         .weight(1f)
                         .height(44.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceHigh, contentColor = colors.textPrimary)
                 ) {
                     Text("Close", fontWeight = FontWeight.SemiBold)
                 }
@@ -1571,4 +1586,3 @@ private fun SearchMemberDossierDialog(
         }
     }
 }
-

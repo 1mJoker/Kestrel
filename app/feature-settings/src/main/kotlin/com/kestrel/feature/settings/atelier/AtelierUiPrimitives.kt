@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kestrel.core.designsystem.AuraToggleSwitch
+import com.kestrel.core.designsystem.KestrelTheme
 import com.kestrel.core.designsystem.atelierIconShapeFor
 import com.kestrel.core.designsystem.computeOnAccent
 import com.kestrel.core.preferences.AtelierIconShape
@@ -51,7 +52,7 @@ fun AtelierSectionHeader(
 ) {
     Text(
         text = title.uppercase(),
-        color = Color.White.copy(alpha = 0.56f),
+        color = KestrelTheme.colors.textSecondary,
         fontSize = 11.5.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.15.sp,
@@ -76,12 +77,24 @@ fun AtelierCardGroup(
     // Page Stage Backdrop -> Glass Cards: translucent glass so the full-screen stage shows through.
     val isStageGlass = atelier.chroma.stageEnabled && atelier.chroma.stageGlassCards
 
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
     val baseBg = when {
+        isLight && isStageGlass -> colors.surfaceLow.copy(alpha = 0.86f)
+        isLight -> colors.surfaceLow.copy(alpha = 0.96f)
         isStageGlass && isOled -> Color(0xFF0A0C10).copy(alpha = 0.58f)
         isStageGlass -> Color(0xFF14121C).copy(alpha = 0.50f)
         isMinimal -> Color(0xFF101319).copy(alpha = 0.42f)
         isOled -> Color(0xFF0A0C10).copy(alpha = 0.90f)
         else -> Color(0xFF16191F).copy(alpha = 0.78f)
+    }
+    val borderStrokeColors = if (isLight) {
+        listOf(colors.borderStrong.copy(alpha = 0.65f), colors.borderSubtle.copy(alpha = 0.55f))
+    } else {
+        listOf(
+            Color.White.copy(alpha = if (isMinimal) 0.16f else if (isStageGlass) 0.24f else 0.18f),
+            Color.White.copy(alpha = if (isStageGlass) 0.08f else 0.05f)
+        )
     }
 
     Column(
@@ -92,19 +105,14 @@ fun AtelierCardGroup(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isMinimal) 0.03f else 0.075f),
+                        Color.White.copy(alpha = if (isLight) 0.25f else if (isMinimal) 0.03f else 0.075f),
                         Color.Transparent
                     )
                 )
             )
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isMinimal) 0.16f else if (isStageGlass) 0.24f else 0.18f),
-                        Color.White.copy(alpha = if (isStageGlass) 0.08f else 0.05f)
-                    )
-                ),
+                brush = Brush.verticalGradient(colors = borderStrokeColors),
                 shape = shape
             ),
         content = content
@@ -114,7 +122,7 @@ fun AtelierCardGroup(
 @Composable
 fun AtelierRowDivider() {
     HorizontalDivider(
-        color = Color.White.copy(alpha = 0.07f),
+        color = KestrelTheme.colors.borderSubtle,
         thickness = 1.dp,
         modifier = Modifier.padding(horizontal = 16.dp)
     )
@@ -168,7 +176,7 @@ fun AtelierNavigationRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -178,7 +186,7 @@ fun AtelierNavigationRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.58f),
+                    color = KestrelTheme.colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     maxLines = 2,
@@ -190,7 +198,7 @@ fun AtelierNavigationRow(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.42f),
+            tint = KestrelTheme.colors.textMuted,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -217,7 +225,7 @@ fun AtelierToggleRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -227,7 +235,7 @@ fun AtelierToggleRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.58f),
+                    color = KestrelTheme.colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
@@ -268,14 +276,14 @@ fun AtelierSliderRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = KestrelTheme.colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,
-                        color = Color.White.copy(alpha = 0.58f),
+                        color = KestrelTheme.colors.textSecondary,
                         fontSize = 12.sp,
                         lineHeight = 16.sp
                     )
@@ -304,11 +312,11 @@ fun AtelierSliderRow(
             valueRange = valueRange,
             steps = steps,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = if (KestrelTheme.colors.isLightTheme) accent else Color.White,
                 activeTrackColor = accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                inactiveTrackColor = KestrelTheme.colors.borderStrong.copy(alpha = 0.45f),
                 activeTickColor = Color.White.copy(alpha = 0.45f),
-                inactiveTickColor = Color.White.copy(alpha = 0.20f)
+                inactiveTickColor = KestrelTheme.colors.textMuted.copy(alpha = 0.35f)
             )
         )
     }
@@ -327,8 +335,8 @@ fun <T> AtelierSegmentedBar(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+            .background(if (KestrelTheme.colors.isLightTheme) KestrelTheme.colors.surface else Color.White.copy(alpha = 0.06f))
+            .border(1.dp, KestrelTheme.colors.borderSubtle, RoundedCornerShape(14.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -345,7 +353,7 @@ fun <T> AtelierSegmentedBar(
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) onAccent else Color.White.copy(alpha = 0.78f),
+                    color = if (isSelected) onAccent else KestrelTheme.colors.textPrimary.copy(alpha = 0.82f),
                     fontSize = 11.5.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
@@ -355,4 +363,3 @@ fun <T> AtelierSegmentedBar(
         }
     }
 }
-

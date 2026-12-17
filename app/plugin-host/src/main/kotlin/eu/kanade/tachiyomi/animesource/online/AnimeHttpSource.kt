@@ -61,11 +61,17 @@ abstract class AnimeHttpSource : AnimeCatalogueSource {
         }.getOrDefault(false)
     }
 
-    private fun isProtectedOverridden(methodName: String, vararg params: Class<*>): Boolean {
+    private fun isProtectedOverridden(
+        methodName: String,
+        vararg params: Class<*>,
+        ignoreParsedBase: Boolean = false
+    ): Boolean {
         var cls: Class<*>? = javaClass
         while (cls != null && cls != AnimeHttpSource::class.java) {
-            val found = runCatching { cls!!.getDeclaredMethod(methodName, *params) }.isSuccess
-            if (found) return true
+            if (!ignoreParsedBase || cls != ParsedAnimeHttpSource::class.java) {
+                val found = runCatching { cls!!.getDeclaredMethod(methodName, *params) }.isSuccess
+                if (found) return true
+            }
             cls = cls.superclass
         }
         return false
@@ -78,9 +84,16 @@ abstract class AnimeHttpSource : AnimeCatalogueSource {
             @Suppress("DEPRECATION")
             return@withContext fetchPopularAnime(page).toBlocking().first()
         }
-        val req = popularAnimeRequest(page)
-        val resp = client.newCall(req).awaitSuccess()
-        popularAnimeParse(resp)
+        try {
+            val req = popularAnimeRequest(page)
+            val resp = client.newCall(req).awaitSuccess()
+            popularAnimeParse(resp)
+        } catch (uoe: UnsupportedOperationException) {
+            if (isOverridden("fetchPopularAnime", Int::class.javaPrimitiveType!!)) {
+                @Suppress("DEPRECATION")
+                fetchPopularAnime(page).toBlocking().first()
+            } else throw uoe
+        }
     }
 
     override suspend fun getLatestUpdates(page: Int): AnimesPage = withContext(Dispatchers.IO) {
@@ -90,9 +103,16 @@ abstract class AnimeHttpSource : AnimeCatalogueSource {
             @Suppress("DEPRECATION")
             return@withContext fetchLatestUpdates(page).toBlocking().first()
         }
-        val req = latestUpdatesRequest(page)
-        val resp = client.newCall(req).awaitSuccess()
-        latestUpdatesParse(resp)
+        try {
+            val req = latestUpdatesRequest(page)
+            val resp = client.newCall(req).awaitSuccess()
+            latestUpdatesParse(resp)
+        } catch (uoe: UnsupportedOperationException) {
+            if (isOverridden("fetchLatestUpdates", Int::class.javaPrimitiveType!!)) {
+                @Suppress("DEPRECATION")
+                fetchLatestUpdates(page).toBlocking().first()
+            } else throw uoe
+        }
     }
 
     override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage =
@@ -113,55 +133,140 @@ abstract class AnimeHttpSource : AnimeCatalogueSource {
                 @Suppress("DEPRECATION")
                 return@withContext fetchSearchAnime(page, query, filters).toBlocking().first()
             }
-            val req = searchAnimeRequest(page, query, filters)
-            val resp = client.newCall(req).awaitSuccess()
-            searchAnimeParse(resp)
+            try {
+                val req = searchAnimeRequest(page, query, filters)
+                val resp = client.newCall(req).awaitSuccess()
+                searchAnimeParse(resp)
+            } catch (uoe: UnsupportedOperationException) {
+                if (isOverridden(
+                        "fetchSearchAnime",
+                        Int::class.javaPrimitiveType!!,
+                        String::class.java,
+                        AnimeFilterList::class.java
+                    )
+                ) {
+                    @Suppress("DEPRECATION")
+                    fetchSearchAnime(page, query, filters).toBlocking().first()
+                } else throw uoe
+            }
         }
 
     override suspend fun getAnimeDetails(anime: SAnime): SAnime = withContext(Dispatchers.IO) {
+        val hasConcreteParse = isProtectedOverridden("animeDetailsParse", Response::class.java, ignoreParsedBase = true) ||
+            isProtectedOverridden("animeDetailsParse", org.jsoup.nodes.Document::class.java, ignoreParsedBase = true)
         if (!isOverridden("animeDetailsRequest", SAnime::class.java) &&
-            !isProtectedOverridden("animeDetailsParse", Response::class.java) &&
+            !hasConcreteParse &&
             isOverridden("fetchAnimeDetails", SAnime::class.java)
         ) {
             @Suppress("DEPRECATION")
             return@withContext fetchAnimeDetails(anime).toBlocking().first().also { parsed ->
-                if (parsed.url.isBlank()) parsed.url = anime.url
-                if (parsed.title.isBlank()) parsed.title = anime.title
-                if (parsed.thumbnail_url.isNullOrBlank()) parsed.thumbnail_url = anime.thumbnail_url
-                parsed.initialized = true
+                normalizeAnime(parsed, anime)
             }
         }
-        val resp = client.newCall(animeDetailsRequest(anime)).awaitSuccess()
-        animeDetailsParse(resp).also { parsed ->
-            if (parsed.url.isBlank()) parsed.url = anime.url
-            if (parsed.title.isBlank()) parsed.title = anime.title
-            if (parsed.thumbnail_url.isNullOrBlank()) parsed.thumbnail_url = anime.thumbnail_url
-            parsed.initialized = true
+        try {
+            val resp = client.newCall(animeDetailsRequest(anime)).awaitSuccess()
+            animeDetailsParse(resp).also { parsed -> normalizeAnime(parsed, anime) }
+        } catch (uoe: UnsupportedOperationException) {
+            if (isOverridden("fetchAnimeDetails", SAnime::class.java)) {
+                @Suppress("DEPRECATION")
+                fetchAnimeDetails(anime).toBlocking().first().also { parsed -> normalizeAnime(parsed, anime) }
+            } else {
+                anime.apply { initialized = true }
+            }
         }
     }
 
+    private fun normalizeAnime(parsed: SAnime, seed: SAnime) {
+        if (parsed.url.isBlank()) parsed.url = seed.url
+        if (parsed.title.isBlank()) parsed.title = seed.title
+        if (parsed.thumbnail_url.isNullOrBlank()) parsed.thumbnail_url = seed.thumbnail_url
+        parsed.initialized = true
+    }
+
     override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> = withContext(Dispatchers.IO) {
+        val hasConcreteParse = isProtectedOverridden("episodeListParse", Response::class.java, ignoreParsedBase = true) ||
+            isProtectedOverridden("episodeListSelector", ignoreParsedBase = true)
         if (!isOverridden("episodeListRequest", SAnime::class.java) &&
-            !isProtectedOverridden("episodeListParse", Response::class.java) &&
+            !hasConcreteParse &&
             isOverridden("fetchEpisodeList", SAnime::class.java)
         ) {
             @Suppress("DEPRECATION")
             return@withContext fetchEpisodeList(anime).toBlocking().first()
         }
-        val resp = client.newCall(episodeListRequest(anime)).awaitSuccess()
-        episodeListParse(resp)
+        try {
+            val resp = client.newCall(episodeListRequest(anime)).awaitSuccess()
+            episodeListParse(resp)
+        } catch (uoe: UnsupportedOperationException) {
+            if (isOverridden("fetchEpisodeList", SAnime::class.java)) {
+                @Suppress("DEPRECATION")
+                fetchEpisodeList(anime).toBlocking().first()
+            } else throw uoe
+        }
     }
 
     override suspend fun getVideoList(episode: SEpisode): List<Video> = withContext(Dispatchers.IO) {
-        if (!isOverridden("videoListRequest", SEpisode::class.java) &&
-            !isProtectedOverridden("videoListParse", Response::class.java) &&
-            isOverridden("fetchVideoList", SEpisode::class.java)
+        val directUrl = resolveUrl(episode.url)
+        if (directUrl.startsWith("magnet:", ignoreCase = true) ||
+            directUrl.endsWith(".torrent", ignoreCase = true) ||
+            directUrl.endsWith(".m3u8", ignoreCase = true) ||
+            directUrl.endsWith(".mp4", ignoreCase = true) ||
+            directUrl.endsWith(".mkv", ignoreCase = true)
         ) {
+            return@withContext listOf(
+                Video(url = directUrl, quality = episode.name.ifBlank { "Auto" }, videoUrl = directUrl, headers = headers)
+            )
+        }
+
+        val hasConcreteParse =
+            isProtectedOverridden("videoListParse", Response::class.java, ignoreParsedBase = true) ||
+                isProtectedOverridden("videoListSelector", ignoreParsedBase = true)
+
+        if (!hasConcreteParse && isOverridden("fetchVideoList", SEpisode::class.java)) {
             @Suppress("DEPRECATION")
             return@withContext fetchVideoList(episode).toBlocking().first()
         }
-        val resp = client.newCall(videoListRequest(episode)).awaitSuccess()
-        videoListParse(resp)
+
+        try {
+            val resp = client.newCall(videoListRequest(episode)).awaitSuccess()
+            try {
+                val parsed = videoListParse(resp)
+                if (parsed.isNotEmpty()) return@withContext parsed
+            } catch (_: UnsupportedOperationException) {
+                // Fall through to HTML/Rx fallback below.
+            }
+            val bodyStr = runCatching { resp.peekBody(512 * 1024L).string() }.getOrNull().orEmpty()
+            extractFallbackVideosFromBody(bodyStr, directUrl).ifEmpty {
+                if (isOverridden("fetchVideoList", SEpisode::class.java)) {
+                    @Suppress("DEPRECATION")
+                    fetchVideoList(episode).toBlocking().first()
+                } else emptyList()
+            }
+        } catch (uoe: UnsupportedOperationException) {
+            if (isOverridden("fetchVideoList", SEpisode::class.java)) {
+                @Suppress("DEPRECATION")
+                fetchVideoList(episode).toBlocking().first()
+            } else emptyList()
+        }
+    }
+
+    private fun extractFallbackVideosFromBody(body: String, pageUrl: String): List<Video> {
+        if (body.isBlank()) return emptyList()
+        val found = LinkedHashSet<String>()
+        val mediaRegex = Regex(
+            """(https?://[^\s"'<>\]+\.(?:m3u8|mp4|mkv|webm|mpd)(?:\?[^\s"'<>\]*)?|magnet:\?xt=urn:btih:[^\s"'<>\]+)""",
+            RegexOption.IGNORE_CASE
+        )
+        mediaRegex.findAll(body).forEach { m ->
+            if (found.size < 16) found.add(m.groupValues[1])
+        }
+        return found.mapIndexed { idx, link ->
+            Video(
+                url = pageUrl,
+                quality = if (link.startsWith("magnet:", true)) "Torrent #${idx + 1}" else "Mirror #${idx + 1}",
+                videoUrl = link,
+                headers = headers
+            )
+        }
     }
 
     open suspend fun getVideoUrl(video: Video): String = withContext(Dispatchers.IO) {
@@ -237,7 +342,9 @@ abstract class AnimeHttpSource : AnimeCatalogueSource {
     open fun List<Video>.sort(): List<Video> = this
 
     private fun resolveUrl(raw: String): String = when {
-        raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+        raw.startsWith("magnet:", ignoreCase = true) ||
+            raw.startsWith("http://", ignoreCase = true) ||
+            raw.startsWith("https://", ignoreCase = true) -> raw
         raw.startsWith("//") -> "https:$raw"
         else -> baseUrl + raw
     }

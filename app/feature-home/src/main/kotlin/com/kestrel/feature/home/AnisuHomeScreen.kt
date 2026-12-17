@@ -83,7 +83,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.util.lerp
+import androidx.compose.foundation.pager.PageSize
+import com.kestrel.core.designsystem.KestrelTheme
+import kotlin.math.absoluteValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -252,8 +257,18 @@ fun AnisuHomeScreen(
                     .sortedByDescending { rec -> rec.baseVotes + (circleConfig.userVotes[rec.id] ?: 0) }
             }
         }
-        val accent = settings.colorSwatch.primaryColor()
-        val onAccent = settings.colorSwatch.onPrimaryColor()
+        val themeColors = KestrelTheme.colors
+        val isLightTheme = themeColors.isLightTheme
+        val accent = if (isLightTheme && settings.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+            Color(0xFF0F172A)
+        } else {
+            settings.colorSwatch.primaryColor()
+        }
+        val onAccent = if (isLightTheme && settings.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+            Color.White
+        } else {
+            settings.colorSwatch.onPrimaryColor()
+        }
         val pullRefreshState = rememberPullToRefreshState()
         val baseCardWidth = if (showcase.landscapeCards) 196f else 122f
         val posterScale = (showcase.cardScalePercent.coerceIn(75, 140) / 100f) *
@@ -286,26 +301,42 @@ fun AnisuHomeScreen(
                         flingBehavior = rememberKestrelFling(1.26f)
                     ) {
                         item(key = "aura_hero_banner", contentType = "hero") {
-                            AnisuHeroCarouselBanner(
-                                items = heroSlice,
-                                heroDetails = heroDetails,
-                                favoriteIds = favoriteIds,
-                                settings = settings,
-                                dynamicBackgroundEnabled = effectiveDynamicBg,
-                                dynamicTintColor = dynamicBgColor,
-                                activeProviderName = activeProviderName,
-                                unreadNotificationCount = unreadNotificationCount,
-                                onActiveHeroChanged = { media, url ->
-                                    activeHeroMedia = media
-                                    activeHeroPosterUrl = url
-                                },
-                                onRequestHeroDetails = onRequestHeroDetails,
-                                onOpenDetails = onOpenDetails,
-                                onPlayMedia = onPlayMedia,
-                                onToggleFavorite = onToggleFavorite,
-                                onOpenNotifications = onOpenNotifications,
-                                onOpenProviderPicker = onOpenProviderPicker
-                            )
+                            if (showcase.highlightedPosterCarousel) {
+                                AnisuHighlightedPosterCarousel(
+                                    items = heroSlice,
+                                    settings = settings,
+                                    activeProviderName = activeProviderName,
+                                    unreadNotificationCount = unreadNotificationCount,
+                                    onActiveHeroChanged = { media, url ->
+                                        activeHeroMedia = media
+                                        activeHeroPosterUrl = url
+                                    },
+                                    onOpenDetails = onOpenDetails,
+                                    onOpenNotifications = onOpenNotifications,
+                                    onOpenProviderPicker = onOpenProviderPicker
+                                )
+                            } else {
+                                AnisuHeroCarouselBanner(
+                                    items = heroSlice,
+                                    heroDetails = heroDetails,
+                                    favoriteIds = favoriteIds,
+                                    settings = settings,
+                                    dynamicBackgroundEnabled = effectiveDynamicBg,
+                                    dynamicTintColor = dynamicBgColor,
+                                    activeProviderName = activeProviderName,
+                                    unreadNotificationCount = unreadNotificationCount,
+                                    onActiveHeroChanged = { media, url ->
+                                        activeHeroMedia = media
+                                        activeHeroPosterUrl = url
+                                    },
+                                    onRequestHeroDetails = onRequestHeroDetails,
+                                    onOpenDetails = onOpenDetails,
+                                    onPlayMedia = onPlayMedia,
+                                    onToggleFavorite = onToggleFavorite,
+                                    onOpenNotifications = onOpenNotifications,
+                                    onOpenProviderPicker = onOpenProviderPicker
+                                )
+                            }
                         }
 
             if (orderedRows.isEmpty()) {
@@ -335,7 +366,7 @@ fun AnisuHomeScreen(
                                     } else {
                                         "Loading provider catalogs..."
                                     },
-                                    color = Color.White,
+                                    color = themeColors.textPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -346,7 +377,7 @@ fun AnisuHomeScreen(
                                     } else {
                                         "No catalog rows available"
                                     },
-                                    color = Color.White,
+                                    color = themeColors.textPrimary,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
@@ -354,7 +385,7 @@ fun AnisuHomeScreen(
                                 if (providerErrors.isNotEmpty()) {
                                     Text(
                                         text = providerErrors.first(),
-                                        color = Color.White.copy(alpha = 0.65f),
+                                        color = themeColors.textSecondary,
                                         fontSize = 12.5.sp,
                                         textAlign = TextAlign.Center,
                                         maxLines = 2,
@@ -390,14 +421,14 @@ fun AnisuHomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.1f))
-                                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                            .background(if (isLightTheme) themeColors.surfaceHigh else Color.White.copy(alpha = 0.1f))
+                                            .border(1.dp, if (isLightTheme) themeColors.borderSubtle else Color.White.copy(alpha = 0.16f), CircleShape)
                                             .clickable(onClick = onOpenProviderPicker)
                                             .padding(horizontal = 16.dp, vertical = 9.dp)
                                     ) {
                                         Text(
                                             text = "Switch Provider",
-                                            color = Color.White,
+                                            color = themeColors.textPrimary,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -476,7 +507,7 @@ private fun HomeCirclePicksRow(
             ) {
                 Text(
                     text = "Circle Picks",
-                    color = Color.White,
+                    color = KestrelTheme.colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -763,7 +794,7 @@ private fun AnisuHeroCarouselBanner(
         }
 
         // Deep atmospheric gradient fade blending smoothly into full-screen dynamic poster background
-        val baseCanvas = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
+        val baseCanvas = when { KestrelTheme.colors.isLightTheme -> KestrelTheme.colors.canvas; settings.amoledBlack -> Color.Black; else -> Color(0xFF0A0C0F) }
         val isDynamic = dynamicBackgroundEnabled && dynamicTintColor != Color.Transparent
         val bottomCanvas = if (isDynamic) {
             Color(
@@ -1154,14 +1185,14 @@ private fun AnisuHomePosterRow(
         ) {
             Text(
                 text = row.title,
-                color = Color.White,
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "See all ${row.title}",
-                tint = Color.White.copy(alpha = 0.72f)
+                tint = KestrelTheme.colors.textSecondary
             )
         }
 
@@ -1327,7 +1358,7 @@ fun AnisuPosterCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = item.title,
-                color = Color.White.copy(alpha = 0.92f),
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = if (showcase.cardPreset == AtelierCardPreset.GALLERY_CLASSIC) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = showcase.titleMaxLines.coerceIn(1, 3),
@@ -1389,3 +1420,179 @@ fun AnisuCategoryGridScreen(
     }
 }
 
+
+@Composable
+private fun AnisuHighlightedPosterCarousel(
+    items: List<MediaSummary>,
+    settings: AnisuUiRedesignSettings,
+    activeProviderName: String?,
+    unreadNotificationCount: Int,
+    onActiveHeroChanged: (MediaSummary, String?) -> Unit,
+    onOpenDetails: (MediaSummary) -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenProviderPicker: () -> Unit
+) {
+    val colors = KestrelTheme.colors
+    val ctaBg = if (colors.isLightTheme && settings.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+        Color(0xFF0F172A)
+    } else {
+        settings.colorSwatch.primaryColor()
+    }
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val cardWidth = (screenWidth * 0.73f).coerceIn(248.dp, 326.dp)
+    val sidePadding = ((screenWidth - cardWidth) / 2f).coerceAtLeast(16.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = 10.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.End
+        ) {
+            HeroTopRightControls(
+                activeProviderName = activeProviderName,
+                unreadNotificationCount = unreadNotificationCount,
+                accentColor = ctaBg,
+                onOpenProviderPicker = onOpenProviderPicker,
+                onOpenNotifications = onOpenNotifications
+            )
+        }
+
+        if (items.isEmpty()) {
+            Spacer(Modifier.height(140.dp))
+            return
+        }
+
+        val pagerState = rememberPagerState(pageCount = { items.size })
+        val current = items[pagerState.currentPage.coerceIn(0, items.lastIndex)]
+        val activeArt = current.backdropUrl?.takeIf { it.isNotBlank() } ?: current.posterUrl
+        LaunchedEffect(current.id, activeArt) {
+            onActiveHeroChanged(current, activeArt)
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        HorizontalPager(
+            state = pagerState,
+            pageSize = PageSize.Fixed(cardWidth),
+            contentPadding = PaddingValues(horizontal = sidePadding),
+            pageSpacing = 14.dp,
+            beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxWidth()
+        ) { page ->
+            val media = items[page]
+            val artUrl = media.backdropUrl?.takeIf { it.isNotBlank() } ?: media.posterUrl
+            val req = rememberKestrelImageRequest(
+                url = artUrl,
+                headers = media.posterHeaders,
+                width = 820,
+                height = 615
+            )
+            Box(
+                modifier = Modifier
+                    .width(cardWidth)
+                    .aspectRatio(4f / 3f)
+                    .graphicsLayer {
+                        val pageOffset = ((pagerState.currentPage - page) +
+                            pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+                        val scale = lerp(1f, 0.86f, pageOffset)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = lerp(1f, 0.54f, pageOffset)
+                    }
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(colors.surfaceLow)
+                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(24.dp))
+                    .clickable { onOpenDetails(media) }
+            ) {
+                AsyncImage(
+                    model = req,
+                    contentDescription = media.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.42f to Color.Transparent,
+                                    1.0f to Color.Black.copy(alpha = 0.88f)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = media.title,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 24.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable { onOpenDetails(media) }
+                            .padding(horizontal = 20.dp, vertical = 9.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color(0xFF0E1015),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "View Details",
+                                color = Color(0xFF0E1015),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(items.size) { index ->
+                val selected = index == pagerState.currentPage
+                Box(
+                    modifier = Modifier
+                        .height(6.dp)
+                        .width(if (selected) 20.dp else 6.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) ctaBg else colors.textMuted.copy(alpha = 0.45f))
+                )
+            }
+        }
+    }
+}

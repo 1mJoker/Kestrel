@@ -175,8 +175,12 @@ class HikariAdapter(
                 allSubtitles.addAll(subs)
 
                 val streamUrl = resolveUrl(s.url)
-                if (!streamUrl.isNullOrBlank() && !s.isTorrent && !s.externalUrl) {
+                if (!streamUrl.isNullOrBlank() && !s.externalUrl) {
+                    val isTorrentStream = s.isTorrent ||
+                        streamUrl.startsWith("magnet:", ignoreCase = true) ||
+                        streamUrl.endsWith(".torrent", ignoreCase = true)
                     val format = when {
+                        isTorrentStream -> StreamFormat.TORRENT
                         s.isM3u8 -> StreamFormat.HLS
                         s.isMpd -> StreamFormat.DASH
                         else -> inferFormatFromUrl(streamUrl)
@@ -233,7 +237,8 @@ class HikariAdapter(
         return when {
             trimmed.startsWith("http://", ignoreCase = true) ||
                 trimmed.startsWith("https://", ignoreCase = true) ||
-                trimmed.startsWith("data:", ignoreCase = true) -> trimmed
+                trimmed.startsWith("data:", ignoreCase = true) ||
+                trimmed.startsWith("magnet:", ignoreCase = true) -> trimmed
             trimmed.startsWith("//") -> "https:$trimmed"
             trimmed.startsWith("/") && base.isNotBlank() -> "$base$trimmed"
             else -> trimmed

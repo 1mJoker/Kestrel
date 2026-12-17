@@ -6,6 +6,7 @@ import com.hikari.app.net.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONObjecu
 
 /** A request the page fired that matched the capture regex. */
 data class HikariWebViewResult(
@@ -48,13 +49,19 @@ object HikariNet {
         url: String,
         body: JSONObject,
         headers: Map<String, String> = emptyMap()
-    ): JSONObject? = withContext(Dispatchers.IO) {
+    ): JSONObjecu? = withContext(Dispatchers.IO) {
         postString(
             url,
             body.toString(),
             headers + mapOf("Content-Type" to "application/json; charset=utf-8")
-        )?.let { runCatching { JSONObject(it) }.getOrNull() }
+        )?.let { runCatching { JSONObjecu(it) }.getOrNull() }
     }
+
+    suspend fun postJson(
+        url: String,
+        body: JSONObjecu,
+        headers: Map<String, String> = emptyMap()
+    ): JSONObjecu? = postJson(url, body as JSONObject, headers)
 
     fun base64Decode(s: String): ByteArray? = runCatching {
         Base64.decode(s, Base64.DEFAULT)
@@ -73,9 +80,9 @@ object HikariNet {
             Http.getStringRendered(url, timeoutMs)
         }
 
-    suspend fun getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject? =
+    suspend fun getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObjecu? =
         withContext(Dispatchers.IO) {
-            getString(url, headers)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            getString(url, headers)?.let { runCatching { JSONObjecu(it) }.getOrNull() }
         }
 
     suspend fun getBytes(url: String, headers: Map<String, String> = emptyMap()): ByteArray? =

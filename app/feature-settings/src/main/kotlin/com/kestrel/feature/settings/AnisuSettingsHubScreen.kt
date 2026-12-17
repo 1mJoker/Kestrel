@@ -30,6 +30,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import com.kestrel.core.designsystem.KestrelTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -222,6 +226,7 @@ enum class AuraSettingsRoute {
     SYSTEM,
     BACKUP,
     LICENSE,
+    CONTENT_CATALOG,
     ABOUT
 }
 
@@ -265,8 +270,17 @@ fun AnisuSettingsHubScreen(
     var page by remember(initialRoute) { mutableStateOf(initialRoute) }
     var studioTargetSlot by remember { mutableStateOf(PlayerIconSlot.PLAY) }
 
-    val accent = settings.colorSwatch.primaryColor()
-    val onAccent = settings.colorSwatch.onPrimaryColor()
+    val isLight = KestrelTheme.colors.isLightTheme
+    val accent = if (isLight && settings.colorSwatch == AnisuColorSwatch.WHITE) {
+        Color(0xFF0F172A)
+    } else {
+        settings.colorSwatch.primaryColor()
+    }
+    val onAccent = if (isLight && settings.colorSwatch == AnisuColorSwatch.WHITE) {
+        Color.White
+    } else {
+        settings.colorSwatch.onPrimaryColor()
+    }
 
     fun navigateUp() {
         page = when (page) {
@@ -323,7 +337,10 @@ fun AnisuSettingsHubScreen(
     Box(modifier = modifier.fillMaxSize()) {
         AtelierBackdropLayer(settings = settings)
 
-        CompositionLocalProvider(LocalAuraDesignSettings provides settings) {
+        CompositionLocalProvider(
+            LocalAuraDesignSettings provides settings,
+            com.kestrel.core.designsystem.LocalKestrelAuraSettings provides settings
+        ) {
             AnimatedContent(
                 targetState = page,
                 transitionSpec = {
@@ -408,6 +425,15 @@ fun AnisuSettingsHubScreen(
                     onBack = ::navigateUp,
                     onOpenSearchForPick = onOpenSearchForPick
                 )
+
+                AuraSettingsRoute.CONTENT_CATALOG -> {
+                    var catalogState by remember { mutableStateOf(ContentCatalogState()) }
+                    ContentCatalogSettingsPage(
+                        state = catalogState,
+                        onStateChange = { catalogState = it },
+                        onBack = ::navigateUp
+                    )
+                }
 
                 AuraSettingsRoute.APPEARANCE -> AppearanceMenuContent(
                     settings = settings,
@@ -941,7 +967,7 @@ private fun SettingsRootContent(
     WithoutPlatformOverscroll {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
             flingBehavior = rememberKestrelFling(1.24f)
         ) {
@@ -960,22 +986,22 @@ private fun SettingsRootContent(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f)),
+                                .background(KestrelTheme.colors.surfaceLow),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.Person, null, tint = Color.White.copy(alpha = 0.65f))
+                            Icon(Icons.Outlined.Person, null, tint = KestrelTheme.colors.textSecondary)
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = connectedAccountSummary ?: "Not connected",
-                                color = Color.White,
+                                color = KestrelTheme.colors.textPrimary,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = "AniList, MAL, TMDB, Trakt, Simkl & OMDb",
-                                color = Color.White.copy(alpha = 0.56f),
+                                color = KestrelTheme.colors.textSecondary,
                                 fontSize = 12.5.sp
                             )
                         }
@@ -988,7 +1014,7 @@ private fun SettingsRootContent(
                             Text("Connect", color = onAccent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.AutoAwesome,
                         title = "AI Curator",
@@ -1011,7 +1037,7 @@ private fun SettingsRootContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.APPEARANCE) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.ViewAgenda,
                         title = "Home layout",
@@ -1039,17 +1065,27 @@ private fun SettingsRootContent(
         item {
             SettingsSectionLabel("CONTENT & SOURCES")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-                SettingsNavRow(
-                    icon = Icons.Outlined.Extension,
-                    title = "Extensions & Repositories",
-                    subtitle = if (repoCount >= 0 && mangaRepoCount >= 0) {
-                        "$repoCount stream repos · $mangaRepoCount manga/novel repos · Browse & Scrapers"
-                    } else {
-                        "Stream repos, manga & novel sources, browse & scrapers"
-                    },
-                    accent = accent,
-                    onClick = { onNavigate(AuraSettingsRoute.EXTENSIONS_HUB) }
-                )
+                Column {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Extension,
+                        title = "Extensions & Repositories",
+                        subtitle = if (repoCount >= 0 && mangaRepoCount >= 0) {
+                            "$repoCount stream repos · $mangaRepoCount manga/novel repos · Browse & Scrapers"
+                        } else {
+                            "Stream repos, manga & novel sources, browse & scrapers"
+                        },
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.EXTENSIONS_HUB) }
+                    )
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Language,
+                        title = "Content & Catalog",
+                        subtitle = "Language, Episode Metadata priority, Unified Library, Adult Blocker & Home Lists",
+                        accent = accent,
+                        onClick = { onNavigate(AuraSettingsRoute.CONTENT_CATALOG) }
+                    )
+                }
             }
         }
 
@@ -1064,7 +1100,7 @@ private fun SettingsRootContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.DOWNLOADS) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Dns,
                         title = "Net Shield",
@@ -1072,7 +1108,7 @@ private fun SettingsRootContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.NET_SHIELD) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Group,
                         title = "Kizaku Community",
@@ -1095,7 +1131,7 @@ private fun SettingsRootContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.UPDATES) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.SettingsApplications,
                         title = "System",
@@ -1103,7 +1139,7 @@ private fun SettingsRootContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.SYSTEM) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Backup,
                         title = "Backup & Restore",
@@ -1126,7 +1162,7 @@ private fun SettingsRootContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.LICENSE) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Info,
                         title = "About",
@@ -1155,7 +1191,7 @@ private fun ExtensionsHubContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -1169,7 +1205,7 @@ private fun ExtensionsHubContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.REPO_INSTALLS) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Explore,
                         title = "Browse Repository",
@@ -1177,7 +1213,7 @@ private fun ExtensionsHubContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.BROWSE_REPOSITORY) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Rounded.Widgets,
                         title = "Stremio Addons",
@@ -1189,7 +1225,7 @@ private fun ExtensionsHubContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.STREMIO_ADDONS) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.MenuBook,
                         title = "Manga & Novel Repositories",
@@ -1212,7 +1248,7 @@ private fun ExtensionsHubContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.UNIVERSAL_SCRAPER) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Dns,
                         title = "Home Servers",
@@ -1220,7 +1256,7 @@ private fun ExtensionsHubContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.HOME_SERVERS) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.ColorLens,
                         title = "KestrelPlug Visual Packs",
@@ -1246,7 +1282,7 @@ private fun AppearanceMenuContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -1260,7 +1296,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.THEME) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Tune,
                         title = "Navigation bar",
@@ -1268,7 +1304,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.NAV_BAR) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.BlurOn,
                         title = "Frosted blur",
@@ -1276,7 +1312,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.FROSTED_BLUR) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.ViewCarousel,
                         title = "Layout & Interface Mode",
@@ -1284,7 +1320,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.LAYOUT) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.PhotoLibrary,
                         title = "Custom App Logo",
@@ -1292,7 +1328,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.APP_LOGO) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Explore,
                         title = "Chroma & Sky Studio",
@@ -1300,7 +1336,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.CHROMA_SKY) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Tune,
                         title = "Dock & Interface Forge",
@@ -1308,7 +1344,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.DOCK_FORGE) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.ViewCarousel,
                         title = "Poster Frame Tuner",
@@ -1316,7 +1352,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.POSTER_FRAME_TUNER) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.DashboardCustomize,
                         title = "Detail Stage Designer",
@@ -1339,7 +1375,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.SUBTITLES) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.SmartDisplay,
                         title = "Player Look",
@@ -1347,7 +1383,7 @@ private fun AppearanceMenuContent(
                         accent = accent,
                         onClick = { onNavigate(AuraSettingsRoute.PLAYER_LOOK) }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Language,
                         title = "Language",
@@ -1372,7 +1408,7 @@ private fun AppearanceMenuContent(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text("Reset all appearance", color = Color(0xFFF43F5E), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Return theme, effects, blur and navigation bar to defaults", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                        Text("Return theme, effects, blur and navigation bar to defaults", color = KestrelTheme.colors.textSecondary, fontSize = 12.5.sp)
                     }
                 }
             }
@@ -1399,14 +1435,14 @@ private fun ThemeSettingsContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             SettingsSectionLabel("ACCENT PALETTE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Solid", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    Text("Solid", color = KestrelTheme.colors.textSecondary, fontSize = 12.5.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AnisuColorSwatch.entries.filter { !it.isMultiColour }.forEach { swatch ->
                             SwatchCircle(
@@ -1417,7 +1453,7 @@ private fun ThemeSettingsContent(
                         }
                     }
 
-                    Text("Multi-colour", color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp)
+                    Text("Multi-colour", color = KestrelTheme.colors.textSecondary, fontSize = 12.5.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AnisuColorSwatch.entries.filter { it.isMultiColour }.forEach { swatch ->
                             SwatchCircle(
@@ -1443,8 +1479,8 @@ private fun ThemeSettingsContent(
                         onCheckedChange = { v -> onUpdate { it.copy(amoledBlack = v) } },
                         innerPadding = false
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    Text("Floating screen effect", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
+                    Text("Floating screen effect", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         BackgroundAnimationStyle.entries.forEach { style ->
                             val selected = settings.backgroundAnimation == style
@@ -1459,10 +1495,10 @@ private fun ThemeSettingsContent(
                     }
 
                     if (settings.backgroundAnimation == BackgroundAnimationStyle.EMOJI_EFFECT) {
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                        HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                         Text(
                             text = "Choose floating emoji",
-                            color = Color.White,
+                            color = KestrelTheme.colors.textPrimary,
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1473,10 +1509,10 @@ private fun ThemeSettingsContent(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.07f))
+                                        .background(if (selected) accent.copy(alpha = 0.25f) else KestrelTheme.colors.surfaceLow)
                                         .border(
                                             width = if (selected) 1.5.dp else 1.dp,
-                                            color = if (selected) accent else Color.White.copy(alpha = 0.12f),
+                                            color = if (selected) accent else KestrelTheme.colors.borderSubtle,
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                         .clickable {
@@ -1503,14 +1539,14 @@ private fun ThemeSettingsContent(
                                         onUpdate { it.copy(customEffectEmoji = trimmed.trim()) }
                                     }
                                 },
-                                label = { Text("Custom emoji", color = Color.White.copy(alpha = 0.6f)) },
+                                label = { Text("Custom emoji", color = KestrelTheme.colors.textSecondary) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
+                                    focusedTextColor = KestrelTheme.colors.textPrimary,
+                                    unfocusedTextColor = KestrelTheme.colors.textPrimary,
                                     focusedBorderColor = accent,
-                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                    unfocusedBorderColor = KestrelTheme.colors.borderStrong
                                 ),
                                 modifier = Modifier.weight(1f)
                             )
@@ -1551,7 +1587,7 @@ private fun ThemeSettingsContent(
             SettingsSectionLabel("SYSTEM THEME & TYPOGRAPHY")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Base theme mode", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Base theme mode", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppThemeMode.entries.forEach { mode ->
                             AuraChoicePill(
@@ -1563,8 +1599,8 @@ private fun ThemeSettingsContent(
                             )
                         }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    Text("App typeface", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
+                    Text("App typeface", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         TvAppFont.entries.forEach { font ->
                             AuraChoicePill(
@@ -1599,7 +1635,7 @@ private fun NavBarSettingsContent(
     val nav = settings.navBar
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
@@ -1733,7 +1769,7 @@ private fun FrostedBlurSettingsContent(
     val blur = settings.frostedBlur
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -1812,7 +1848,7 @@ private fun LayoutSettingsContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -1830,8 +1866,8 @@ private fun LayoutSettingsContent(
                             )
                         }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                    Text("Device layout mode", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
+                    Text("Device layout mode", color = KestrelTheme.colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppDeviceMode.entries.forEach { dm ->
                             AuraChoicePill(
@@ -1858,7 +1894,7 @@ private fun LayoutSettingsContent(
                         accent = accent,
                         onCheckedChange = { v -> onUpdate { it.copy(whiteYellowDetailsTheme = v) } }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow(
                         title = "Dynamic Poster Background",
                         subtitle = "Match Home background to active Hero poster & Details background to opened poster color",
@@ -1869,7 +1905,7 @@ private fun LayoutSettingsContent(
                             onToggleDynamicBg(enabled)
                         }
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow(
                         title = "Vertical episode list",
                         subtitle = "Show episodes in a vertical list instead of horizontal carousel",
@@ -1877,7 +1913,7 @@ private fun LayoutSettingsContent(
                         accent = accent,
                         onCheckedChange = onToggleVerticalEpisodes
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         val posterLabel = when {
                             settings.posterSizeScale <= 0.85f -> "Compact (${(settings.posterSizeScale * 100f).roundToInt()}%)"
@@ -1908,7 +1944,7 @@ private fun LayoutSettingsContent(
                                 onSetHeroHeight((565f * clamped).roundToInt().coerceIn(420, 680))
                             }
                         )
-                        Text("Detail layout style", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Detail layout style", color = KestrelTheme.colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DetailPageStyle.entries.forEach { style ->
                                 AuraChoicePill(
@@ -1989,7 +2025,7 @@ private fun CustomAppLogoSettingsContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -2006,7 +2042,7 @@ private fun CustomAppLogoSettingsContent(
                         modifier = Modifier
                             .size(96.dp)
                             .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF1D222D))
+                            .background(KestrelTheme.colors.surfaceHigh)
                             .border(1.5.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(24.dp)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -2030,13 +2066,13 @@ private fun CustomAppLogoSettingsContent(
 
                     Text(
                         text = if (settings.customAppLogoPath != null) "Custom App Logo Active" else "Default Kizaku Logo",
-                        color = Color.White,
+                        color = KestrelTheme.colors.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Pick any photo from your gallery. Kizaku will update your app logo, add your custom icon to your launcher, and restart the app.",
-                        color = Color.White.copy(alpha = 0.62f),
+                        color = KestrelTheme.colors.textSecondary,
                         fontSize = 13.sp,
                         lineHeight = 19.sp
                     )
@@ -2165,7 +2201,7 @@ private fun SubtitlesSettingsContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -2206,7 +2242,7 @@ private fun SubtitlesSettingsContent(
                         }
                     }
 
-                    Text("Text colour", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Text colour", color = KestrelTheme.colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         textSwatches.forEach { hex ->
                             ColorDot(hex = hex, selected = sub.textColorHex == hex) {
@@ -2215,7 +2251,7 @@ private fun SubtitlesSettingsContent(
                         }
                     }
 
-                    Text("Background colour", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Background colour", color = KestrelTheme.colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         bgSwatches.forEach { hex ->
                             ColorDot(hex = hex, selected = sub.backgroundColorHex == hex) {
@@ -2271,14 +2307,14 @@ private fun PlayerAppearanceContent(
     val pa = settings.playerAppearance
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             SettingsSectionLabel("PLAYER CONTROLS APPEARANCE")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Seekbar style", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Seekbar style", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerSeekBarStyle.entries.forEach { style ->
                             AuraChoicePill(
@@ -2341,7 +2377,7 @@ private fun LanguageSettingsContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -2401,7 +2437,7 @@ private fun HomeLayoutSettingsContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -2415,7 +2451,7 @@ private fun HomeLayoutSettingsContent(
                         accent = accent,
                         onCheckedChange = onToggleProviderButton
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow(
                         title = "Show streaming service filters",
                         subtitle = "Include Netflix, Apple TV+, Prime & Anime category rows",
@@ -2451,7 +2487,7 @@ private fun HomeLayoutSettingsContent(
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = Color.White.copy(alpha = if (idx > 0) 0.8f else 0.25f))
+                                Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = KestrelTheme.colors.textPrimary.copy(alpha = if (idx > 0) 0.8f else 0.25f))
                             }
                             IconButton(
                                 onClick = {
@@ -2466,12 +2502,12 @@ private fun HomeLayoutSettingsContent(
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = Color.White.copy(alpha = if (idx < settings.homeRows.lastIndex) 0.8f else 0.25f))
+                                Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = KestrelTheme.colors.textPrimary.copy(alpha = if (idx < settings.homeRows.lastIndex) 0.8f else 0.25f))
                             }
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = row.title,
-                                color = Color.White,
+                                color = KestrelTheme.colors.textPrimary,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f)
@@ -2491,7 +2527,7 @@ private fun HomeLayoutSettingsContent(
                             )
                         }
                         if (idx < settings.homeRows.lastIndex) {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                         }
                     }
                 }
@@ -2526,7 +2562,7 @@ private fun PlaybackSettingsContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -2540,7 +2576,7 @@ private fun PlaybackSettingsContent(
                         accent = accent,
                         onClick = onOpenCinemaConsole
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
                         title = "Reading Studio",
@@ -2548,7 +2584,7 @@ private fun PlaybackSettingsContent(
                         accent = accent,
                         onClick = onOpenReadingStudio
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.DashboardCustomize,
                         title = "Icon Lab & Player UI",
@@ -2556,7 +2592,7 @@ private fun PlaybackSettingsContent(
                         accent = accent,
                         onClick = onOpenPlayerCustomizer
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.SmartDisplay,
                         title = "Playback HUD Studio",
@@ -2564,7 +2600,7 @@ private fun PlaybackSettingsContent(
                         accent = accent,
                         onClick = onOpenPlaybackHudStudio
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Storage,
                         title = "Server Search & Timeouts",
@@ -2572,7 +2608,7 @@ private fun PlaybackSettingsContent(
                         accent = accent,
                         onClick = onOpenServerSearch
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsNavRow(
                         icon = Icons.Outlined.Group,
                         title = "Watch Party",
@@ -2591,15 +2627,15 @@ private fun PlaybackSettingsContent(
                     SettingsToggleRow("Auto source", "Skip source list and start using quality priority", pb.autoSource, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(autoSource = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Faster start", "Resolve best sources in parallel and play fastest", pb.fasterStart, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(fasterStart = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Always show server list", "Show all resolved mirrors before playback", srv.alwaysShowServerList, accent) { v ->
                         settingsViewModel.setAlwaysShowServerList(v)
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Ask where to play", "Prompt internal player vs external player", srv.askWhereToPlay, accent) { v ->
                         settingsViewModel.setAskWhereToPlay(v)
                     }
@@ -2611,7 +2647,7 @@ private fun PlaybackSettingsContent(
             SettingsSectionLabel("QUALITY, SPEED & AUDIO")
             AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Default quality", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Default quality", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         DefaultPlaybackQuality.entries.forEach { q ->
                             AuraChoicePill(
@@ -2627,7 +2663,7 @@ private fun PlaybackSettingsContent(
                         }
                     }
 
-                    Text("Default playback speed", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Default playback speed", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
                             AuraChoicePill(
@@ -2640,7 +2676,7 @@ private fun PlaybackSettingsContent(
                         }
                     }
 
-                    Text("Player orientation", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Player orientation", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerOrientationMode.entries.forEach { orient ->
                             AuraChoicePill(
@@ -2653,7 +2689,7 @@ private fun PlaybackSettingsContent(
                         }
                     }
 
-                    Text("Preferred audio language", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Preferred audio language", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PreferredAudioLanguage.entries.take(8).forEach { lang ->
                             AuraChoicePill(
@@ -2676,41 +2712,41 @@ private fun PlaybackSettingsContent(
                     SettingsToggleRow("Volume booster", "Allow boosting audio beyond 100%", playerCustomization.volumeBoosterEnabled, accent) { v ->
                         settingsViewModel.setVolumeBoosterEnabled(v)
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Subtitles on by default", "Enable subtitle tracks automatically", playerCustomization.subtitlesOnByDefault, accent) { v ->
                         settingsViewModel.setSubtitlesOnByDefault(v)
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Auto-play next episode", "Automatically start the next episode at credits", custom.tvAutoPlayNextEpisode, accent) { v ->
                         settingsViewModel.setTvAutoPlayNextEpisode(v)
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Skip intro button", "Display quick skip button during intros", custom.tvSkipIntroButton, accent) { v ->
                         settingsViewModel.setTvSkipIntroButton(v)
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Auto-skip intro", "Automatically jump past opening themes", custom.tvAutoSkipIntro, accent) { v ->
                         settingsViewModel.setTvAutoSkipIntro(v)
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Swipe controls", "Left half brightness, right half volume", pb.swipeControls, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(swipeControls = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Swipe to seek", "Drag horizontally across video to scrub", pb.swipeToSeek, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(swipeToSeek = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Picture-in-Picture", "Continue watching in a floating window", pb.pictureInPictureEnabled, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(pictureInPictureEnabled = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Tunnelled playback", "Hardware-assisted low-latency audio/video sync", custom.tvTunnelledPlayback, accent) { v ->
                         settingsViewModel.setTvTunnelledPlayback(v)
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Decoder priority", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text("Decoder priority", color = KestrelTheme.colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             TvDecoderPriority.entries.forEach { dec ->
                                 AuraChoicePill(
@@ -2734,7 +2770,7 @@ private fun PlaybackSettingsContent(
                     SettingsToggleRow("Wi-Fi only downloads", "Never consume mobile data for episode downloads", pb.downloadsWifiOnly, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(downloadsWifiOnly = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Incognito mode", "Do not record watch history or sync progress", pb.incognitoMode, accent) { v ->
                         onUpdate { it.copy(playback = it.playback.copy(incognitoMode = v)) }
                     }
@@ -2758,7 +2794,7 @@ private fun ServerSearchSettingsContent(
     val srv = settingsState.settings
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -2772,7 +2808,7 @@ private fun ServerSearchSettingsContent(
                         accent = accent,
                         onCheckedChange = settingsViewModel::setSearchAllInstalled
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow(
                         title = "Use same timeout for all providers",
                         subtitle = "Apply one global timeout limit across extensions",
@@ -2780,7 +2816,7 @@ private fun ServerSearchSettingsContent(
                         accent = accent,
                         onCheckedChange = settingsViewModel::setSameSearchTimeForAll
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         LabeledSliderRow(
                             title = "Global search timeout",
@@ -2791,7 +2827,7 @@ private fun ServerSearchSettingsContent(
                             accent = accent,
                             onValueChange = { v -> settingsViewModel.setGlobalSearchTimeoutSec(v.roundToInt()) }
                         )
-                        Text("Start mode", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Start mode", color = KestrelTheme.colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             PlaybackStartMode.entries.forEach { mode ->
                                 AuraChoicePill(
@@ -2842,7 +2878,7 @@ private fun UpdatesSettingsContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. Live Release & Download Stats Card
@@ -2856,11 +2892,11 @@ private fun UpdatesSettingsContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Kizaku $appVersionName", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("Kizaku $appVersionName", color = KestrelTheme.colors.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 text = overview?.latestVersion?.takeIf { it.isNotBlank() }?.let { "Latest on GitHub: $it" }
                                     ?: "error-898-15/Kestrel",
-                                color = Color.White.copy(alpha = 0.6f),
+                                color = KestrelTheme.colors.textSecondary,
                                 fontSize = 13.sp
                             )
                         }
@@ -2919,11 +2955,11 @@ private fun UpdatesSettingsContent(
                     SettingsToggleRow("Automatic check", "Check GitHub releases automatically on launch", sys.automaticUpdateCheck, accent) { v ->
                         onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(automaticUpdateCheck = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Nightly updates", "Include pre-release and beta builds", sys.nightlyUpdates, accent) { v ->
                         onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(nightlyUpdates = v)) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                    HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                     SettingsToggleRow("Update notifications", "Notify when a new Kizaku APK is published", sys.updateNotificationsEnabled, accent) { v ->
                         onUpdate { it.copy(systemAndBackup = it.systemAndBackup.copy(updateNotificationsEnabled = v)) }
                     }
@@ -2955,8 +2991,8 @@ private fun UpdatesSettingsContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(rel.title, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                                Text("${rel.tagName} · ${rel.publishedAt}", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                                Text(rel.title, color = KestrelTheme.colors.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                Text("${rel.tagName} · ${rel.publishedAt}", color = KestrelTheme.colors.textSecondary, fontSize = 12.sp)
                             }
                             Box(
                                 modifier = Modifier
@@ -2985,7 +3021,7 @@ private fun UpdatesSettingsContent(
                         if (rel.addedNotes.isEmpty() && rel.fixedNotes.isEmpty() && rel.changedNotes.isEmpty() && rel.rawBody.isNotBlank()) {
                             Text(
                                 text = rel.rawBody.take(360),
-                                color = Color.White.copy(alpha = 0.78f),
+                                color = KestrelTheme.colors.textPrimary.copy(alpha = 0.85f),
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp
                             )
@@ -3026,7 +3062,7 @@ private fun UpdatesSettingsContent(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = commit.message,
-                                        color = Color.White,
+                                        color = KestrelTheme.colors.textPrimary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 2,
@@ -3035,13 +3071,13 @@ private fun UpdatesSettingsContent(
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = "${commit.author} · ${commit.dateLabel}",
-                                        color = Color.White.copy(alpha = 0.52f),
+                                        color = KestrelTheme.colors.textSecondary,
                                         fontSize = 11.5.sp
                                     )
                                 }
                             }
                             if (idx < overview.commits.lastIndex) {
-                                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                                HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
                             }
                         }
                     }
@@ -3064,15 +3100,15 @@ private fun StatBadgeBox(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
+            .background(KestrelTheme.colors.surfaceLow)
+            .border(1.dp, KestrelTheme.colors.borderSubtle, RoundedCornerShape(14.dp))
             .padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
-        Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-        Text(label, color = Color.White.copy(alpha = 0.56f), fontSize = 11.5.sp)
+        Text(value, color = KestrelTheme.colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        Text(label, color = KestrelTheme.colors.textSecondary, fontSize = 11.5.sp)
     }
 }
 
@@ -3090,7 +3126,7 @@ private fun ChangelogGroup(label: String, badgeColor: Color, lines: List<String>
         lines.forEach { note ->
             Text(
                 text = "• $note",
-                color = Color.White.copy(alpha = 0.84f),
+                color = KestrelTheme.colors.textPrimary.copy(alpha = 0.84f),
                 fontSize = 13.sp,
                 lineHeight = 18.sp
             )
@@ -3108,7 +3144,7 @@ private fun SystemDiagnosticsContent(
     val sys = settings.systemAndBackup
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -3142,7 +3178,7 @@ private fun BackupSettingsContent(
     val sys = settings.systemAndBackup
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -3174,11 +3210,11 @@ private fun BackupSettingsContent(
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.09f))
+                                .background(KestrelTheme.colors.surfaceLow)
                                 .clickable(onClick = onRestoreBackup),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Restore", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Restore", color = KestrelTheme.colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         }
                     }
                     Box(
@@ -3209,7 +3245,7 @@ private fun SimpleInfoPage(
 ) {
     Box(modifier = Modifier.fillMaxSize().padding(top = 100.dp, start = 16.dp, end = 16.dp)) {
         AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
-            Text(body, color = Color.White.copy(alpha = 0.85f), fontSize = 14.5.sp, lineHeight = 22.sp, modifier = Modifier.padding(18.dp))
+            Text(body, color = KestrelTheme.colors.textPrimary.copy(alpha = 0.85f), fontSize = 14.5.sp, lineHeight = 22.sp, modifier = Modifier.padding(18.dp))
         }
     }
     AnisuFrostedTopBar(title = title, onBack = onBack, blurSettings = settings.frostedBlur)
@@ -3219,7 +3255,7 @@ private fun SimpleInfoPage(
 private fun SettingsSectionLabel(text: String) {
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.52f),
+        color = KestrelTheme.colors.textSecondary,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.9.sp,
@@ -3250,10 +3286,10 @@ private fun SettingsNavRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Color.White.copy(alpha = 0.54f), fontSize = 12.5.sp, lineHeight = 16.sp)
+            Text(title, color = KestrelTheme.colors.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = KestrelTheme.colors.textSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.4f))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = KestrelTheme.colors.textMuted)
     }
 }
 
@@ -3274,8 +3310,8 @@ private fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Color.White.copy(alpha = 0.56f), fontSize = 12.5.sp, lineHeight = 16.sp)
+            Text(title, color = KestrelTheme.colors.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = KestrelTheme.colors.textSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
         }
         Spacer(Modifier.width(12.dp))
         AuraToggleSwitch(
@@ -3297,10 +3333,10 @@ private fun AuraChoicePill(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent else Color.White.copy(alpha = 0.08f))
+            .background(if (selected) accent else KestrelTheme.colors.surface.copy(alpha = if (KestrelTheme.colors.isLightTheme) 0.9f else 0.45f))
             .border(
                 width = 1.dp,
-                color = if (selected) accent else Color.White.copy(alpha = 0.12f),
+                color = if (selected) accent else KestrelTheme.colors.borderSubtle,
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
@@ -3308,7 +3344,7 @@ private fun AuraChoicePill(
     ) {
         Text(
             text = label,
-            color = if (selected) onAccent else Color.White.copy(alpha = 0.88f),
+            color = if (selected) onAccent else KestrelTheme.colors.textPrimary.copy(alpha = 0.88f),
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
@@ -3324,7 +3360,7 @@ private fun ColorDot(hex: Long, selected: Boolean, onClick: () -> Unit) {
             .background(Color(hex))
             .border(
                 width = if (selected) 2.5.dp else 1.dp,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                color = if (selected) KestrelTheme.colors.textPrimary else KestrelTheme.colors.borderSubtle,
                 shape = CircleShape
             )
             .clickable(onClick = onClick)
@@ -3344,18 +3380,18 @@ private fun LabeledSliderRow(
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                Text(title, color = KestrelTheme.colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                 if (subtitle != null) {
-                    Text(subtitle, color = Color.White.copy(alpha = 0.52f), fontSize = 12.sp)
+                    Text(subtitle, color = KestrelTheme.colors.textSecondary, fontSize = 12.sp)
                 }
             }
-            Text(valueLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(valueLabel, color = KestrelTheme.colors.textPrimary.copy(alpha = 0.85f), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
         }
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent)
+            colors = SliderDefaults.colors(thumbColor = if (KestrelTheme.colors.isLightTheme) accent else Color.White, activeTrackColor = accent)
         )
     }
 }
@@ -3373,7 +3409,7 @@ private fun SwatchCircle(
             .background(swatch.accentBrush())
             .border(
                 width = if (selected) 2.5.dp else 1.dp,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.2f),
+                color = if (selected) KestrelTheme.colors.textPrimary else KestrelTheme.colors.borderSubtle,
                 shape = CircleShape
             )
             .clickable(onClick = onClick),
@@ -3423,7 +3459,7 @@ private fun AuraStremioAddonsPage(
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 92.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp, start = 16.dp, end = 16.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (!state.actions.bannerMessage.isNullOrBlank()) {
@@ -3447,7 +3483,7 @@ private fun AuraStremioAddonsPage(
                         ) {
                             Text(
                                 text = state.actions.bannerMessage,
-                                color = if (state.actions.bannerIsError) Color(0xFFFCA5A5) else Color.White,
+                                color = if (state.actions.bannerIsError) Color(0xFFE11D48) else KestrelTheme.colors.textPrimary,
                                 fontSize = 13.sp,
                                 modifier = Modifier.weight(1f)
                             )
@@ -3458,7 +3494,7 @@ private fun AuraStremioAddonsPage(
                                 Icon(
                                     imageVector = Icons.Outlined.Close,
                                     contentDescription = "Dismiss",
-                                    tint = Color.White.copy(alpha = 0.7f),
+                                    tint = KestrelTheme.colors.textSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -3481,14 +3517,14 @@ private fun AuraStremioAddonsPage(
                             modifier = Modifier
                                 .width(1.dp)
                                 .height(32.dp)
-                                .background(Color.White.copy(alpha = 0.1f))
+                                .background(KestrelTheme.colors.borderSubtle)
                         )
                         AddonOverviewStatColumn(activeCount.toString(), "Active", Modifier.weight(1f))
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
                                 .height(32.dp)
-                                .background(Color.White.copy(alpha = 0.1f))
+                                .background(KestrelTheme.colors.borderSubtle)
                         )
                         AddonOverviewStatColumn(typeCount.toString(), "Types", Modifier.weight(1f))
                     }
@@ -3511,7 +3547,7 @@ private fun AuraStremioAddonsPage(
                             placeholder = {
                                 Text(
                                     text = "https://.../manifest.json or stremio://",
-                                    color = Color.White.copy(alpha = 0.45f),
+                                    color = KestrelTheme.colors.textMuted,
                                     fontSize = 13.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -3523,12 +3559,12 @@ private fun AuraStremioAddonsPage(
                                 if (addonInput.isNotBlank() && !state.actions.isAddingAddon) onInstallAddon()
                             }),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
+                                focusedTextColor = KestrelTheme.colors.textPrimary,
+                                unfocusedTextColor = KestrelTheme.colors.textPrimary,
                                 focusedBorderColor = accent,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                                focusedContainerColor = Color.White.copy(alpha = 0.05f),
-                                unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
+                                unfocusedBorderColor = KestrelTheme.colors.borderSubtle,
+                                focusedContainerColor = KestrelTheme.colors.surfaceLow,
+                                unfocusedContainerColor = KestrelTheme.colors.surfaceLow,
                                 cursorColor = accent
                             ),
                             modifier = Modifier.fillMaxWidth()
@@ -3539,7 +3575,7 @@ private fun AuraStremioAddonsPage(
                                 .fillMaxWidth()
                                 .height(46.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (canInstall) accent else Color.White.copy(alpha = 0.12f))
+                                .background(if (canInstall) accent else KestrelTheme.colors.surfaceLow)
                                 .clickable(enabled = canInstall, onClick = onInstallAddon),
                             contentAlignment = Alignment.Center
                         ) {
@@ -3552,7 +3588,7 @@ private fun AuraStremioAddonsPage(
                             } else {
                                 Text(
                                     text = "Install Addon",
-                                    color = if (canInstall) onAccent else Color.White.copy(alpha = 0.45f),
+                                    color = if (canInstall) onAccent else KestrelTheme.colors.textMuted,
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -3571,7 +3607,7 @@ private fun AuraStremioAddonsPage(
                     AnisuFrostedCard(blurSettings = settings.frostedBlur, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "No Stremio addons installed yet. Paste an addon manifest URL above or install one from Browse Repository.",
-                            color = Color.White.copy(alpha = 0.68f),
+                            color = KestrelTheme.colors.textSecondary,
                             fontSize = 13.5.sp,
                             lineHeight = 19.sp,
                             modifier = Modifier.padding(18.dp)
@@ -3628,7 +3664,7 @@ private fun AuraStremioAddonsPage(
                                 ) {
                                     Text(
                                         text = addon.displayName,
-                                        color = Color.White,
+                                        color = KestrelTheme.colors.textPrimary,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 2,
@@ -3636,7 +3672,7 @@ private fun AuraStremioAddonsPage(
                                     )
                                     Text(
                                         text = "Version ${addon.version}",
-                                        color = Color.White.copy(alpha = 0.62f),
+                                        color = KestrelTheme.colors.textSecondary,
                                         fontSize = 12.5.sp
                                     )
                                 }
@@ -3678,13 +3714,13 @@ private fun AuraStremioAddonsPage(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(18.dp),
                                             strokeWidth = 2.dp,
-                                            color = Color.White
+                                            color = KestrelTheme.colors.textPrimary
                                         )
                                     } else {
                                         Icon(
                                             imageVector = Icons.Outlined.Settings,
                                             contentDescription = "Addon settings",
-                                            tint = Color.White.copy(alpha = 0.88f)
+                                            tint = KestrelTheme.colors.textPrimary
                                         )
                                     }
                                 }
@@ -3697,7 +3733,7 @@ private fun AuraStremioAddonsPage(
                                 }
                             }
 
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            HorizontalDivider(color = KestrelTheme.colors.borderSubtle)
 
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3716,7 +3752,7 @@ private fun AuraStremioAddonsPage(
                             if (addon.description.isNotBlank()) {
                                 Text(
                                     text = addon.description,
-                                    color = Color.White.copy(alpha = 0.7f),
+                                    color = KestrelTheme.colors.textSecondary,
                                     fontSize = 13.sp,
                                     lineHeight = 18.sp,
                                     maxLines = 3,
@@ -3776,13 +3812,13 @@ private fun AddonOverviewStatColumn(
     ) {
         Text(
             text = value,
-            color = Color.White,
+            color = KestrelTheme.colors.textPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.62f),
+            color = KestrelTheme.colors.textSecondary,
             fontSize = 12.sp
         )
     }
@@ -3793,16 +3829,15 @@ private fun AddonMetaChip(label: String) {
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .background(KestrelTheme.colors.surfaceLow)
+            .border(0.75.dp, KestrelTheme.colors.borderSubtle, CircleShape)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.85f),
+            color = KestrelTheme.colors.textPrimary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
     }
 }
-

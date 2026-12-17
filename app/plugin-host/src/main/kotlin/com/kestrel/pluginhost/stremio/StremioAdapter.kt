@@ -17,6 +17,7 @@ import com.kestrel.domain.model.TrailerInfo
 import com.kestrel.domain.provider.SourceProvider
 import com.kestrel.pluginhost.PluginSandbox
 import com.kestrel.pluginhost.settings.ProviderSettingsStore
+import com.kestrel.pluginhost.torrent.KestrelTorrentStreamingEngine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -27,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -40,7 +42,8 @@ class StremioAdapter(
     private val manifest: StremioAddonManifest,
     private val client: StremioClient,
     private val sandbox: PluginSandbox,
-    private val settingsStore: ProviderSettingsStore? = null
+    private val settingsStore: ProviderSettingsStore? = null,
+    private val torrentEngine: KestrelTorrentStreamingEngine? = null
 ) : SourceProvider {
 
     private val baseUrl: String = client.baseUrlOf(plugin.downloadUrl)
@@ -276,23 +279,28 @@ class StremioAdapter(
                 val subtitleResponse = subtitlesDeferred?.await()
 
                 streamResponse?.streams.orEmpty().forEachIndexed { idx, dto ->
-                    val directUrl = dto.url?.trim()
-                    if (!directUrl.isNullOrBlank()) {
+                    val directUrl = dto.url?.trim()?.takeIf { it.isNotBlank() }
+                    val rawInfoHash = dto.infoHash?.trim()?.takeIf { it.isNotBlank() }
+                    val rawLabel = listOfNotNull(dto.name?.trim(), dto.title?.trim(), dto.description?.trim())
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(" • ")
+                        .ifBlank { "Stream ${idx + 1}" }
+                    val qualityScore = Regex("(\\d{3,4})p")
+                        .find(rawLabel + " " + dto.description.orEmpty())
+                        ?.groupValues?.get(1)?.toIntOrNull()
+                        ?: when {
+                            Regex("\\b(4k|2160|uhd)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawLabel) -> 2160
+                            Regex("\\b(1080|fhd)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawLabel) -> 1080
+                            Regex("\\b(720|hd)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawLabel) -> 720
+                            else -> 0
+                        }
+                    val parsedSeeders = Regex("\uD83D\uDC64\\s*(\\d+)").find(rawLabel)?.groupValues?.get(1)?.toIntOrNull()
+                    val parsedSize = Regex("\uD83D\uDCBE\\s*([\\d.]+\\s*[GMK]B)", RegexOption.IGNORE_CASE)
+                        .find(rawLabel)?.groupValues?.get(1)
+
+                    if (directUrl != null) {
                         val reqHeaders = dto.behaviorHints?.proxyHeaders?.request.orEmpty()
-                        val rawLabel = listOfNotNull(dto.name?.trim(), dto.title?.trim())
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                            .joinToString(" • ")
-                            .ifBlank { "Stream ${idx + 1}" }
-                        val qualityScore = Regex("(\\d{3,4})p")
-                            .find(rawLabel + " " + dto.description.orEmpty())
-                            ?.groupValues?.get(1)?.toIntOrNull()
-                            ?: when {
-                                Regex("\\b(4k|2160|uhd)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawLabel) -> 2160
-                                Regex("\\b(1080|fhd)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawLabel) -> 1080
-                                Regex("\\b(720|hd)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawLabel) -> 720
-                                else -> 0
-                            }
                         val format = when {
                             ".m3u8" in directUrl.lowercase(Locale.US) -> StreamFormat.HLS
                             ".mpd" in directUrl.lowercase(Locale.US) -> StreamFormat.DASH
@@ -310,7 +318,51 @@ class StremioAdapter(
                                 qualityScore = qualityScore,
                                 format = format,
                                 headers = reqHeaders,
-                                referer = reqHeaders["Referer"] ?: reqHeaders["referer"]
+                                referer = reqHeaders["Referer"] ?: reqHeaders["referer"],
+                                releaseTitle = dto.title ?: dto.behaviorHints?.filename,
+                                seeders = parsedSeeders,
+                                fileSizeLabel = parsedSize
+                            )
+                        )
+                    } else if (rawInfoHash != null) {
+                        // Torrentio / P2P: build a valid magnet URI and preserve fileIdx + trackers.
+                        val hash = rawInfoHash.lowercase(Locale.US)
+                        val fileIdx = dto.fileIdx
+                        val trackerParams = dto.sources
+                            .mapNotNull { src ->
+                                val clean = src.removePrefix("tracker:").trim()
+                                if (clean.startsWith("udp://") || clean.startsWith("http")) {
+                                    "tr=" + URLEncoder.encode(clean, "UTF-8")
+                                } else {
+                                    null
+                                }
+                            }
+                            .distinct()
+                            .joinToString("&")
+                        val dnName = URLEncoder.encode(dto.behaviorHints?.filename ?: rawLabel.take(64), "UTF-8")
+                        val magnetUri = buildString {
+                            append("magnet:?xt=urn:btih:").append(hash)
+                            append("&dn=").append(dnName)
+                            if (fileIdx != null) append("&so=").append(fileIdx)
+                            if (trackerParams.isNotEmpty()) append("&").append(trackerParams)
+                        }
+                        torrentEngine?.ensureStarted()
+                        streams.add(
+                            StreamSource(
+                                id = stableId("$providerId:btih:$hash:${fileIdx ?: idx}"),
+                                providerId = providerId,
+                                providerName = name,
+                                extractorName = "[Torrent] $rawLabel",
+                                url = magnetUri,
+                                qualityLabel = if (qualityScore > 0) "${qualityScore}p" else "Torrent",
+                                qualityScore = qualityScore,
+                                format = StreamFormat.OTHER,
+                                releaseTitle = dto.title ?: dto.behaviorHints?.filename,
+                                seeders = parsedSeeders,
+                                fileSizeLabel = parsedSize,
+                                infoHash = hash,
+                                torrentDownloadUrl = magnetUri,
+                                isTorrent = true
                             )
                         )
                     }
@@ -326,7 +378,10 @@ class StremioAdapter(
             }
 
             ResolvedLinks(
-                streams = streams.sortedByDescending { it.qualityScore },
+                streams = streams.sortedWith(
+                    compareByDescending<StreamSource> { it.qualityScore }
+                        .thenByDescending { it.seeders ?: 0 }
+                ),
                 subtitles = subtitles.distinctBy { it.url }
             )
         }

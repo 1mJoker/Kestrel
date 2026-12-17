@@ -214,7 +214,8 @@ data class PosterShowcaseConfig(
     val aspectRatio: AtelierPosterAspectRatio = AtelierPosterAspectRatio.PORTRAIT_2_3,
     val titleMaxLines: Int = 2,
     val showRatingBadge: Boolean = true,
-    val showProviderBadge: Boolean = false
+    val showProviderBadge: Boolean = false,
+    val highlightedPosterCarousel: Boolean = false
 )
 
 // ==================== 4. DETAIL STAGE DESIGNER ====================
@@ -934,4 +935,3 @@ object KestrelAtelierStore {
         prefs?.edit()?.putString(KEY_CONFIG_JSON, encoded)?.apply()
     }
 }
-

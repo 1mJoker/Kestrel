@@ -168,7 +168,8 @@ data class StremioProxyHeaders(
 
 @Serializable
 data class StremioBehaviorHints(
-    val proxyHeaders: StremioProxyHeaders? = null
+    val proxyHeaders: StremioProxyHeaders? = null,
+    val filename: String? = null
 )
 
 @Serializable
@@ -181,6 +182,7 @@ data class StremioStreamDto(
     val externalUrl: String? = null,
     val infoHash: String? = null,
     val fileIdx: Int? = null,
+    val sources: List<String> = emptyList(),
     val subtitles: List<StremioSubtitleDto> = emptyList(),
     val behaviorHints: StremioBehaviorHints? = null
 )

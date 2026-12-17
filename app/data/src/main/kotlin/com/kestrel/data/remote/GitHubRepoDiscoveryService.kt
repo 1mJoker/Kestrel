@@ -34,6 +34,10 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.delay
+import com.kestrel.domain.model.PluginInstallState
+import com.kestrel.domain.model.PluginMetadata
+import com.kestrel.domain.model.MangaExtensionMetadata
 
 /**
  * Full-ecosystem Repository Market & GitHub Auto-Discovery service:
@@ -283,27 +287,57 @@ class GitHubRepoDiscoveryService @Inject constructor(
 
             if (provider.isMangaOrNovel || isMangaOrNovelEcosystem(repo.ecosystem)) {
                 val addedRepo = mangaRepository.addRepository(workingUrl).getOrThrow()
-                val allExts = mangaRepository.extensions.first()
-                val repoExts = allExts.filter { it.repoId == addedRepo.id }
-                val match = repoExts.firstOrNull { it.id == provider.id || it.id == provider.pluginId }
-                    ?: repoExts.firstOrNull { provider.downloadUrl.isNotBlank() && it.apkUrl.equals(provider.downloadUrl, true) }
-                    ?: repoExts.firstOrNull { normalizeMatchKey(it.name) == normTarget }
-                    ?: allExts.firstOrNull { normalizeMatchKey(it.name) == normTarget }
+                val match = waitForRepoExtension(addedRepo.id, provider, normTarget)
                     ?: error("Extension ${provider.name} not found in ${addedRepo.name}")
                 mangaRepository.installExtension(match.id).getOrThrow()
             } else {
                 val addedRepo = extensionRepository.addRepository(workingUrl).getOrThrow()
-                val allPlugins = extensionRepository.plugins.first()
-                val repoPlugins = allPlugins.filter { it.repoId == addedRepo.id }
-                val match = repoPlugins.firstOrNull { it.id == provider.id || it.id == provider.pluginId }
-                    ?: repoPlugins.firstOrNull { provider.downloadUrl.isNotBlank() && it.downloadUrl.equals(provider.downloadUrl, true) }
-                    ?: repoPlugins.firstOrNull { normalizeMatchKey(it.displayName) == normTarget }
-                    ?: allPlugins.firstOrNull { normalizeMatchKey(it.displayName) == normTarget }
+                val match = waitForRepoPlugin(addedRepo.id, provider, normTarget)
                     ?: error("Provider ${provider.name} not found in ${addedRepo.name}")
-                extensionRepository.installPlugin(match.id).getOrThrow()
+                // Stremio JSON manifests are active immediately after sync; avoid re-failing already installed plugins
+                if (match.installState != PluginInstallState.INSTALLED) {
+                    extensionRepository.installPlugin(match.id).getOrThrow()
+                }
             }
             Unit
         }
+    }
+
+    private suspend fun waitForRepoPlugin(
+        repoId: String,
+        provider: DiscoveredProviderPreview,
+        normTarget: String
+    ): PluginMetadata? {
+        repeat(6) { attempt ->
+            val allPlugins = extensionRepository.plugins.first()
+            val repoPlugins = allPlugins.filter { it.repoId == repoId }
+            val found = repoPlugins.firstOrNull { it.id == provider.id || it.id == provider.pluginId }
+                ?: repoPlugins.firstOrNull { provider.downloadUrl.isNotBlank() && it.downloadUrl.equals(provider.downloadUrl, true) }
+                ?: repoPlugins.firstOrNull { normalizeMatchKey(it.displayName) == normTarget }
+                ?: allPlugins.firstOrNull { normalizeMatchKey(it.displayName) == normTarget }
+                ?: if (repoPlugins.size == 1) repoPlugins.firstOrNull() else null
+            if (found != null) return found
+            if (attempt < 5) delay(120L)
+        }
+        return null
+    }
+
+    private suspend fun waitForRepoExtension(
+        repoId: String,
+        provider: DiscoveredProviderPreview,
+        normTarget: String
+    ): MangaExtensionMetadata? {
+        repeat(6) { attempt ->
+            val allExts = mangaRepository.extensions.first()
+            val repoExts = allExts.filter { it.repoId == repoId }
+            val found = repoExts.firstOrNull { it.id == provider.id || it.id == provider.pluginId }
+                ?: repoExts.firstOrNull { provider.downloadUrl.isNotBlank() && it.apkUrl.equals(provider.downloadUrl, true) }
+                ?: repoExts.firstOrNull { normalizeMatchKey(it.name) == normTarget }
+                ?: allExts.firstOrNull { normalizeMatchKey(it.name) == normTarget }
+            if (found != null) return found
+            if (attempt < 5) delay(120L)
+        }
+        return null
     }
 
     /**

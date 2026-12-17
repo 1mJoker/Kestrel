@@ -143,7 +143,13 @@ fun AnisuAmbientCirclesBackground(
         return
     }
 
-    val bgColor = if (settings.amoledBlack) Color.Black else Color(0xFF0A0C0F)
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
+    val bgColor = when {
+        isLight -> colors.canvas
+        settings.amoledBlack -> Color.Black
+        else -> Color(0xFF0A0C0F)
+    }
     val accent = dynamicTintColor?.takeIf { it != Color.Transparent } ?: settings.colorSwatch.primaryColor()
     val secondary = dynamicTintColor?.takeIf { it != Color.Transparent }?.copy(alpha = 0.85f)
         ?: settings.colorSwatch.secondaryColor()
@@ -204,8 +210,16 @@ fun AnisuAmbientCirclesBackground(
                     val drift2 = drift2State.value
                     val w = size.width
                     val h = size.height
-                    val tintAlpha = if (settings.amoledBlack) 0.055f else 0.095f
-                    val secondaryAlpha = if (settings.amoledBlack) 0.045f else 0.075f
+                    val tintAlpha = when {
+                        isLight -> 0.075f
+                        settings.amoledBlack -> 0.055f
+                        else -> 0.095f
+                    }
+                    val secondaryAlpha = when {
+                        isLight -> 0.055f
+                        settings.amoledBlack -> 0.045f
+                        else -> 0.075f
+                    }
                     when (settings.backgroundAnimation) {
                         BackgroundAnimationStyle.CIRCLES -> {
                             drawCircle(
@@ -313,7 +327,7 @@ fun AnisuAmbientCirclesBackground(
                             }
                         }
                     } else {
-                        val crystalColor = Color(0xFFBFE9FF)
+                        val crystalColor = if (isLight) accent else Color(0xFFBFE9FF)
                         particles.forEach { p ->
                             val yFrac = (p.yOffset + progress * p.speedFactor) % 1f
                             val x = p.xFraction * w + sin(yFrac * 2.0 * PI * p.swayFreq).toFloat() * p.swayAmp
@@ -349,10 +363,18 @@ fun AnisuFrostedCard(
     blurSettings: FrostedBlurSettings,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
-    baseTint: Color = Color(0xFF16191F),
+    baseTint: Color = Color.Unspecified,
     isMenuSurface: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
+    val resolvedTint = if (baseTint == Color.Unspecified) {
+        if (isLight) colors.surfaceLow else Color(0xFF16191F)
+    } else {
+        baseTint
+    }
+
     val opacityFraction = (
         if (isMenuSurface) blurSettings.menuSheetOpacityPercent
         else blurSettings.cardFrostedOpacityPercent
@@ -361,32 +383,43 @@ fun AnisuFrostedCard(
     // Page Stage Backdrop -> Glass Cards: let the full-screen stage show through the cards.
     val stageCfg by KestrelAtelierStore.state.collectAsStateWithLifecycle()
     val stageGlass = stageCfg.chroma.stageEnabled && stageCfg.chroma.stageGlassCards
-    val glassOpacity = if (stageGlass) (opacityFraction * 0.62f).coerceIn(0.26f, 1f) else opacityFraction
+    val glassOpacity = when {
+        isLight && stageGlass -> (opacityFraction * 0.84f).coerceIn(0.68f, 0.96f)
+        isLight -> opacityFraction.coerceIn(0.86f, 1.0f)
+        stageGlass -> (opacityFraction * 0.62f).coerceIn(0.26f, 1f)
+        else -> opacityFraction
+    }
 
     val sheenAlpha = (blurSettings.topSpecularSheenPercent.coerceIn(0, 40) / 100f)
     val borderAlpha = (blurSettings.borderRimOpacityPercent.coerceIn(0, 50) / 100f)
         .let { if (stageGlass) (it + 0.05f).coerceAtMost(0.5f) else it }
+    val borderColors = if (isLight) {
+        listOf(
+            Color(0xFF0F172A).copy(alpha = (borderAlpha * 0.36f).coerceIn(0.08f, 0.16f)),
+            Color(0xFF0F172A).copy(alpha = (borderAlpha * 0.22f).coerceIn(0.05f, 0.12f))
+        )
+    } else {
+        listOf(
+            Color.White.copy(alpha = borderAlpha * 1.2f),
+            Color.White.copy(alpha = borderAlpha * 0.45f)
+        )
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(baseTint.copy(alpha = glassOpacity))
+            .background(resolvedTint.copy(alpha = glassOpacity))
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = sheenAlpha),
+                        if (isLight) Color.White.copy(alpha = sheenAlpha * 0.45f) else Color.White.copy(alpha = sheenAlpha),
                         Color.Transparent
                     )
                 )
             )
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = borderAlpha * 1.2f),
-                        Color.White.copy(alpha = borderAlpha * 0.45f)
-                    )
-                ),
+                brush = Brush.verticalGradient(colors = borderColors),
                 shape = shape
             ),
         content = content
@@ -411,9 +444,12 @@ fun AuraToggleSwitch(
         ),
         label = "aura_switch_thumb"
     )
-    val trackColor = if (checked) accent else Color.White.copy(alpha = 0.14f)
-    val borderColor = if (checked) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.22f)
-    val thumbColor = if (checked && accent == Color.White) Color(0xFF0E1015) else Color.White
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
+    val effectiveCheckedColor = if (isLight && accent == Color.White) Color(0xFF0F172A) else accent
+    val trackColor = if (checked) effectiveCheckedColor else if (isLight) Color(0xFFCBD5E1) else Color.White.copy(alpha = 0.14f)
+    val borderColor = if (checked) effectiveCheckedColor.copy(alpha = 0.55f) else if (isLight) Color(0xFF94A3B8) else Color.White.copy(alpha = 0.22f)
+    val thumbColor = if (checked && effectiveCheckedColor == Color.White) Color(0xFF0E1015) else Color.White
 
     Box(
         modifier = modifier
@@ -551,9 +587,11 @@ fun AnisuFloatingGlassNavBar(
     val containerAlpha = (navSettings.opacityPercent.coerceIn(22, 92) / 100f) * 0.76f
     val sheenAlpha = (blurSettings.topSpecularSheenPercent.coerceIn(6, 40) / 100f)
     val rimAlpha = (blurSettings.borderRimOpacityPercent.coerceIn(14, 55) / 100f)
-    val accentColor = colorSwatch.primaryColor()
-    val secondaryAccent = colorSwatch.secondaryColor()
-    val activeIconColor = if (colorSwatch == AnisuColorSwatch.WHITE) Color.White else accentColor
+    val themeColors = KestrelTheme.colors
+    val isLightTheme = themeColors.isLightTheme
+    val accentColor = if (isLightTheme && colorSwatch == AnisuColorSwatch.WHITE) Color(0xFF0F172A) else colorSwatch.primaryColor()
+    val secondaryAccent = if (isLightTheme && colorSwatch == AnisuColorSwatch.WHITE) Color(0xFF334155) else colorSwatch.secondaryColor()
+    val activeIconColor = accentColor
 
     val safeCount = tabs.size.coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, safeCount - 1)
@@ -634,10 +672,17 @@ fun AnisuFloatingGlassNavBar(
                     .clip(containerShape)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF212632).copy(alpha = (containerAlpha + 0.14f).coerceAtMost(0.86f)),
-                                Color(0xFF0E1117).copy(alpha = (containerAlpha + 0.26f).coerceAtMost(0.94f))
-                            )
+                            colors = if (isLightTheme) {
+                                listOf(
+                                    Color(0xFFFFFFFF).copy(alpha = (containerAlpha + 0.28f).coerceAtMost(0.96f)),
+                                    Color(0xFFF1F5F9).copy(alpha = (containerAlpha + 0.34f).coerceAtMost(0.98f))
+                                )
+                            } else {
+                                listOf(
+                                    Color(0xFF212632).copy(alpha = (containerAlpha + 0.14f).coerceAtMost(0.86f)),
+                                    Color(0xFF0E1117).copy(alpha = (containerAlpha + 0.26f).coerceAtMost(0.94f))
+                                )
+                            }
                         )
                     )
                     .background(
@@ -652,11 +697,19 @@ fun AnisuFloatingGlassNavBar(
                     .border(
                         width = 1.25.dp,
                         brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = rimAlpha * 2.0f + 0.15f),
-                                accentColor.copy(alpha = 0.24f),
-                                Color.White.copy(alpha = rimAlpha * 0.65f)
-                            )
+                            colors = if (isLightTheme) {
+                                listOf(
+                                    Color(0xFF0F172A).copy(alpha = 0.14f),
+                                    accentColor.copy(alpha = 0.22f),
+                                    Color(0xFF0F172A).copy(alpha = 0.10f)
+                                )
+                            } else {
+                                listOf(
+                                    Color.White.copy(alpha = rimAlpha * 2.0f + 0.15f),
+                                    accentColor.copy(alpha = 0.24f),
+                                    Color.White.copy(alpha = rimAlpha * 0.65f)
+                                )
+                            }
                         ),
                         shape = containerShape
                     )
@@ -831,7 +884,7 @@ fun AnisuFloatingGlassNavBar(
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
-                                tint = if (selected) activeIconColor else Color.White.copy(alpha = 0.64f),
+                                tint = if (selected) activeIconColor else if (isLightTheme) Color(0xFF475569) else Color.White.copy(alpha = 0.64f),
                                 modifier = Modifier
                                     .size(iconSizeDp)
                                     .graphicsLayer {
@@ -858,16 +911,20 @@ fun AnisuFrostedTopBar(
     blurSettings: FrostedBlurSettings = FrostedBlurSettings.PixelOsDefault,
     trailing: @Composable (() -> Unit)? = null
 ) {
-    val opacity = (blurSettings.menuSheetOpacityPercent.coerceIn(45, 96) / 100f)
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme
+    val opacity = (blurSettings.menuSheetOpacityPercent.coerceIn(78, 98) / 100f)
+    val baseColor = if (isLight) colors.canvas else Color(0xFF0A0C10)
+    val inkColor = if (isLight) colors.textPrimary else Color.White
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0A0C10).copy(alpha = opacity),
-                        Color(0xFF0A0C10).copy(alpha = opacity * 0.72f),
-                        Color.Transparent
+                        baseColor.copy(alpha = opacity),
+                        baseColor.copy(alpha = (opacity * 0.94f).coerceAtLeast(0.86f)),
+                        baseColor.copy(alpha = (opacity * 0.80f).coerceAtLeast(0.72f))
                     )
                 )
             )
@@ -888,13 +945,13 @@ fun AnisuFrostedTopBar(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White
+                            tint = inkColor
                         )
                     }
                 }
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = inkColor,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 )

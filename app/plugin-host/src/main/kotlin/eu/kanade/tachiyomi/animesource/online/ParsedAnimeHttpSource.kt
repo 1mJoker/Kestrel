@@ -59,7 +59,18 @@ abstract class ParsedAnimeHttpSource : AnimeHttpSource() {
 
     override fun videoListParse(response: Response): List<Video> {
         val document = response.asJsoup()
-        return document.select(videoListSelector()).map { videoFromElement(it) }
+        return try {
+            document.select(videoListSelector()).map { videoFromElement(it) }
+        } catch (_: UnsupportedOperationException) {
+            document.select("video source[src], video[src], a[href^=magnet:], a[href$=.m3u8], a[href$=.mp4]")
+                .mapNotNull { el ->
+                    val src = (el.attr("abs:src").ifBlank { el.attr("abs:href") }
+                        .ifBlank { el.attr("href") }).trim()
+                    src.takeIf { it.isNotBlank() }?.let {
+                        Video(url = it, quality = el.text().ifBlank { "Auto" }, videoUrl = it, headers = headers)
+                    }
+                }
+        }
     }
 
     protected open fun videoListSelector(): String = throw UnsupportedOperationException("videoListSelector not implemented")

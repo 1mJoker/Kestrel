@@ -138,31 +138,28 @@ internal data class AuraResolvedStyle(
 internal fun rememberAuraResolvedStyle(): AuraResolvedStyle {
     val provided = LocalAuraDesignSettings.current
     val outer = KestrelTheme.colors
-    return if (provided != null) {
-        AuraResolvedStyle(
-            settings = provided,
-            accent = provided.colorSwatch.primaryColor(),
-            onAccent = provided.colorSwatch.onPrimaryColor(),
-            blurSettings = provided.frostedBlur,
-            textPrimary = Color.White,
-            textSecondary = Color.White.copy(alpha = 0.66f),
-            textMuted = Color.White.copy(alpha = 0.48f),
-            divider = Color.White.copy(alpha = 0.08f),
-            isInsideAuraHost = true
-        )
+    val isLight = outer.isLightTheme
+    val resolvedAccent = if (isLight && provided?.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+        Color(0xFF0F172A)
     } else {
-        AuraResolvedStyle(
-            settings = AnisuUiRedesignSettings(amoledBlack = outer.amoledBlack),
-            accent = outer.accent,
-            onAccent = outer.onAccent,
-            blurSettings = FrostedBlurSettings.PixelOsDefault,
-            textPrimary = Color.White,
-            textSecondary = Color.White.copy(alpha = 0.66f),
-            textMuted = Color.White.copy(alpha = 0.48f),
-            divider = Color.White.copy(alpha = 0.08f),
-            isInsideAuraHost = false
-        )
+        provided?.colorSwatch?.primaryColor() ?: outer.accent
     }
+    val resolvedOnAccent = if (isLight && provided?.colorSwatch == com.kestrel.domain.model.AnisuColorSwatch.WHITE) {
+        Color.White
+    } else {
+        provided?.colorSwatch?.onPrimaryColor() ?: outer.onAccent
+    }
+    return AuraResolvedStyle(
+        settings = provided ?: AnisuUiRedesignSettings(amoledBlack = outer.amoledBlack),
+        accent = resolvedAccent,
+        onAccent = resolvedOnAccent,
+        blurSettings = provided?.frostedBlur ?: FrostedBlurSettings.PixelOsDefault,
+        textPrimary = if (isLight) outer.textPrimary else Color.White,
+        textSecondary = if (isLight) outer.textSecondary else Color.White.copy(alpha = 0.66f),
+        textMuted = if (isLight) outer.textMuted else Color.White.copy(alpha = 0.48f),
+        divider = if (isLight) outer.borderSubtle else Color.White.copy(alpha = 0.08f),
+        isInsideAuraHost = provided != null
+    )
 }
 
 @Immutable
@@ -266,8 +263,13 @@ internal fun RepoThemeScopeHost(
     content: @Composable (headerTextColor: Color, headerSubtextColor: Color) -> Unit
 ) {
     val style = rememberAuraResolvedStyle()
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (!style.isInsideAuraHost) {
+    val colors = KestrelTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        if (!style.isInsideAuraHost && !colors.isLightTheme) {
             AnisuAmbientCirclesBackground(settings = style.settings)
         }
         content(style.textPrimary, style.textSecondary)
@@ -496,7 +498,7 @@ private fun SourceEcosystemsHubContent(
                                 Column {
                                     Text(
                                         "Explore Plugins",
-                                        color = Color.White,
+                                        color = style.textPrimary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
@@ -547,7 +549,7 @@ private fun SourceEcosystemsHubContent(
                                 Column {
                                     Text(
                                         "Sync All",
-                                        color = Color.White,
+                                        color = style.textPrimary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
@@ -587,7 +589,7 @@ private fun SourceEcosystemsHubContent(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             repo.name,
-                                            color = Color.White,
+                                            color = style.textPrimary,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -600,7 +602,7 @@ private fun SourceEcosystemsHubContent(
                                     Icon(
                                         Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                         null,
-                                        tint = Color.White.copy(alpha = 0.4f)
+                                        tint = style.textMuted
                                     )
                                 }
                                 if (idx < matchingRepos.lastIndex) {
@@ -651,7 +653,7 @@ private fun SourceEcosystemsHubContent(
                                         ) {
                                             Text(
                                                 text = spec.title,
-                                                color = Color.White,
+                                                color = style.textPrimary,
                                                 fontSize = 15.5.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 maxLines = 1,
@@ -685,7 +687,7 @@ private fun SourceEcosystemsHubContent(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                         contentDescription = "Open ${spec.title}",
-                                        tint = Color.White.copy(alpha = 0.4f)
+                                        tint = style.textMuted
                                     )
                                 }
                                 if (index < specs.lastIndex) {
@@ -732,10 +734,10 @@ private fun SourceEcosystemsHubContent(
                         DropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false },
-                            containerColor = Color(0xFF16191F)
+                            containerColor = KestrelTheme.colors.surfaceLow
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Explore All Plugins", color = Color.White) },
+                                text = { Text("Explore All Plugins", color = style.textPrimary) },
                                 leadingIcon = { Icon(Icons.Outlined.Explore, null, tint = accent) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -743,7 +745,7 @@ private fun SourceEcosystemsHubContent(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Refresh All Repos", color = Color.White) },
+                                text = { Text("Refresh All Repos", color = style.textPrimary) },
                                 leadingIcon = { Icon(Icons.Outlined.Refresh, null, tint = accent) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -751,7 +753,7 @@ private fun SourceEcosystemsHubContent(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Update All Installed", color = Color.White) },
+                                text = { Text("Update All Installed", color = style.textPrimary) },
                                 leadingIcon = { Icon(Icons.Outlined.SystemUpdate, null, tint = accent) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -929,7 +931,7 @@ private fun EcosystemRepositoriesContent(
                             AuraCircleIconBadge(icon = spec.icon, accent = accent, size = 48.dp)
                             Text(
                                 text = "No ${spec.title} repositories yet",
-                                color = Color.White,
+                                color = style.textPrimary,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -980,7 +982,7 @@ private fun EcosystemRepositoriesContent(
                                     ) {
                                         Text(
                                             text = repo.name.ifBlank { repo.url },
-                                            color = Color.White,
+                                            color = style.textPrimary,
                                             fontSize = 15.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -1020,7 +1022,7 @@ private fun EcosystemRepositoriesContent(
                                 Icon(
                                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                     null,
-                                    tint = Color.White.copy(alpha = 0.4f)
+                                    tint = style.textMuted
                                 )
                             }
 
@@ -1077,8 +1079,8 @@ private fun EcosystemRepositoriesContent(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                        .background(KestrelTheme.colors.surfaceHigh)
+                                        .border(1.dp, KestrelTheme.colors.borderSubtle, RoundedCornerShape(12.dp))
                                         .clickable(enabled = !isInstallingAll && pluginCount > 0) {
                                             onInstallAllInRepo(repo.id)
                                         }
@@ -1098,7 +1100,7 @@ private fun EcosystemRepositoriesContent(
                                         Text(
                                             "Install All",
                                             fontSize = 12.5.sp,
-                                            color = Color.White,
+                                            color = style.textPrimary,
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
@@ -1126,7 +1128,7 @@ private fun EcosystemRepositoriesContent(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 "Add ${spec.title} Repository",
-                                color = Color.White,
+                                color = style.textPrimary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp
                             )
@@ -1290,7 +1292,7 @@ internal fun RepoDetailPage(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "${repo.type.ecosystemAppName} · ${repoPlugins.size} providers",
-                                color = Color.White,
+                                color = style.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -1634,7 +1636,7 @@ internal fun PluginDownloadPage(
         ModalBottomSheet(
             onDismissRequest = { showFilterSheet = false },
             sheetState = sheetState,
-            containerColor = Color(0xFF14171D)
+            containerColor = KestrelTheme.colors.surfaceLow
         ) {
             Column(
                 modifier = Modifier
@@ -1642,7 +1644,7 @@ internal fun PluginDownloadPage(
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Filter by Language", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Filter by Language", color = style.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1658,7 +1660,7 @@ internal fun PluginDownloadPage(
                         )
                     }
                 }
-                Text("Filter by Repository", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Filter by Repository", color = style.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1765,8 +1767,11 @@ internal fun AuraPluginInfoOverlay(
         if (info.isReaderSource) "Manga, Novels" else "Drama, Series, Movie"
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnisuAmbientCirclesBackground(settings = style.settings)
+    val colors = KestrelTheme.colors
+    Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
+        if (!colors.isLightTheme) {
+            AnisuAmbientCirclesBackground(settings = style.settings)
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -1814,7 +1819,7 @@ internal fun AuraPluginInfoOverlay(
                         ) {
                             Text(
                                 text = info.name,
-                                color = Color.White,
+                                color = style.textPrimary,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
                                 lineHeight = 28.sp
@@ -1850,7 +1855,7 @@ internal fun AuraPluginInfoOverlay(
                                     )
                                     Text(
                                         text = placementTag,
-                                        color = Color.White.copy(alpha = 0.85f),
+                                        color = style.textPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -2001,7 +2006,7 @@ internal fun AuraPluginInfoOverlay(
                         ) {
                             Text(
                                 text = placementTitle,
-                                color = Color.White,
+                                color = style.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -2025,7 +2030,7 @@ internal fun AuraPluginInfoOverlay(
                             text = info.description.ifBlank {
                                 "${info.name} is a ${info.ecosystem} plugin from ${info.repoName} providing $kindsText in ${info.language}. Browse curated catalogs, search titles, and stream or read directly inside Kestrel."
                             },
-                            color = Color.White.copy(alpha = 0.86f),
+                            color = style.textPrimary,
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
                             modifier = Modifier.padding(16.dp)
@@ -2075,7 +2080,7 @@ internal fun AuraPluginInfoOverlay(
                                     }
                                     Text(
                                         text = stepText,
-                                        color = Color.White.copy(alpha = 0.86f),
+                                        color = style.textPrimary,
                                         fontSize = 13.5.sp,
                                         lineHeight = 19.sp,
                                         modifier = Modifier.weight(1f)
@@ -2147,7 +2152,7 @@ internal fun AuraPluginInfoOverlay(
                                     Spacer(Modifier.width(16.dp))
                                     Text(
                                         text = value,
-                                        color = Color.White,
+                                        color = style.textPrimary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 2,
@@ -2192,13 +2197,13 @@ private fun AuraPluginCapabilityCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = KestrelTheme.colors.textPrimary,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = KestrelTheme.colors.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -2227,7 +2232,7 @@ private fun AuraSecondaryActionPill(
         ) {
             Text(
                 text = label,
-                color = Color.White,
+                color = KestrelTheme.colors.textPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -2237,16 +2242,17 @@ private fun AuraSecondaryActionPill(
 
 @Composable
 private fun AuraInfoTagChip(label: String) {
+    val colors = KestrelTheme.colors
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+            .background(colors.surfaceHigh)
+            .border(0.75.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.88f),
+            color = colors.textPrimary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
@@ -2301,7 +2307,7 @@ private fun ProviderPluginCard(
                 ) {
                     Text(
                         text = plugin.displayName,
-                        color = Color.White,
+                        color = style.textPrimary,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -2474,14 +2480,15 @@ internal fun AuraTopBarOrbButton(
     onAccent: Color = Color.Black,
     onClick: () -> Unit
 ) {
+    val colors = KestrelTheme.colors
     Box(
         modifier = Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .background(if (highlighted) accentTint else Color.White.copy(alpha = 0.08f))
+            .background(if (highlighted) accentTint else colors.surfaceHigh)
             .border(
                 width = 0.85.dp,
-                color = if (highlighted) accentTint else Color.White.copy(alpha = 0.14f),
+                color = if (highlighted) accentTint else colors.borderSubtle,
                 shape = CircleShape
             )
             .clickable(onClick = onClick),
@@ -2490,7 +2497,7 @@ internal fun AuraTopBarOrbButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (highlighted) onAccent else Color.White,
+            tint = if (highlighted) onAccent else colors.textPrimary,
             modifier = Modifier.size(18.dp)
         )
     }
@@ -2505,13 +2512,14 @@ internal fun AuraPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = KestrelTheme.colors
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent else Color.White.copy(alpha = 0.08f))
+            .background(if (selected) accent else colors.surfaceHigh)
             .border(
                 1.dp,
-                if (selected) accent else Color.White.copy(alpha = 0.12f),
+                if (selected) accent else colors.borderSubtle,
                 RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
@@ -2520,7 +2528,7 @@ internal fun AuraPillButton(
     ) {
         Text(
             text = label,
-            color = if (selected) onAccent else Color.White.copy(alpha = 0.88f),
+            color = if (selected) onAccent else colors.textSecondary,
             fontSize = 12.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
@@ -2532,7 +2540,7 @@ internal fun AuraPillButton(
 internal fun AuraSectionLabel(text: String) {
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.52f),
+        color = KestrelTheme.colors.textMuted,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.9.sp,
@@ -2570,12 +2578,12 @@ private fun RepoBannerCard(
             )
             Text(
                 text = message,
-                color = if (isError) Color(0xFFFCA5A5) else Color.White,
+                color = if (isError) Color(0xFFDC2626) else KestrelTheme.colors.textPrimary,
                 fontSize = 13.sp,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
-                Icon(Icons.Outlined.Close, "Dismiss", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Close, "Dismiss", tint = KestrelTheme.colors.textSecondary, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -2595,11 +2603,11 @@ private fun AddRepositoryModal(
     val onAccent = style.onAccent
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF16191F),
+        containerColor = KestrelTheme.colors.surfaceLow,
         title = {
             Text(
                 text = if (ecosystemHint != null) "Add $ecosystemHint Repository" else "Add Stream Repository",
-                color = Color.White,
+                color = style.textPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp
             )
@@ -2646,13 +2654,13 @@ private fun AddRepositoryModal(
 
 @Composable
 internal fun auraTextFieldColors(accent: Color) = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
+    focusedTextColor = KestrelTheme.colors.textPrimary,
+    unfocusedTextColor = KestrelTheme.colors.textPrimary,
     focusedBorderColor = accent,
-    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-    focusedContainerColor = Color.White.copy(alpha = 0.05f),
-    unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
+    unfocusedBorderColor = KestrelTheme.colors.borderSubtle,
+    focusedContainerColor = KestrelTheme.colors.surfaceHigh,
+    unfocusedContainerColor = KestrelTheme.colors.surface,
     focusedLabelColor = accent,
-    unfocusedLabelColor = Color.White.copy(alpha = 0.62f),
+    unfocusedLabelColor = KestrelTheme.colors.textSecondary,
     cursorColor = accent
 )

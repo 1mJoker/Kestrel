@@ -259,15 +259,16 @@ class CatalogRepositoryImpl @Inject constructor(
                 detailsCache[cacheKey]?.takeIf { now - it.storedAtMs < DETAILS_CACHE_TTL_MS }?.value
             }?.let { return@withContext Result.success(it) }
 
-            val result = if (providerId == MetaAddons.PROVIDER_ID) {
+            val result = if (providerId == MetaAddons.PROVIDER_ID || url.startsWith("tmdb://", true) || url.startsWith("anilist://", true)) {
                 metaAddonHub.loadVirtualDetails(url)
             } else {
-                if (runtimeLoader.getProvider(providerId) == null) {
-                    syncEnabledPlugins(force = true)
+                val provider = findProviderWithFallback(providerId)
+                if (provider == null) {
+                    metaAddonHub.loadVirtualDetails(url).takeIf { it.isSuccess }
+                        ?: return@withContext Result.failure(IllegalStateException("Provider unavailable ($providerId)"))
+                } else {
+                    provider.load(url)
                 }
-                val provider = runtimeLoader.getProvider(providerId)
-                    ?: return@withContext Result.failure(IllegalStateException("Provider unavailable"))
-                provider.load(url)
             }
             result.getOrNull()?.let { loaded ->
                 synchronized(detailsCache) {
@@ -477,11 +478,8 @@ class CatalogRepositoryImpl @Inject constructor(
     override suspend fun resolveLinks(providerId: String, dataUrl: String): Result<ResolvedLinks> =
         withContext(ioDispatcher) {
             getCachedLinks(providerId, dataUrl)?.let { return@withContext Result.success(it) }
-            if (runtimeLoader.getProvider(providerId) == null) {
-                syncEnabledPlugins(force = true)
-            }
-            val provider = runtimeLoader.getProvider(providerId)
-                ?: return@withContext Result.failure(IllegalStateException("Provider unavailable"))
+            val provider = findProviderWithFallback(providerId)
+                ?: return@withContext Result.failure(IllegalStateException("Provider unavailable ($providerId)"))
             val baseResult = provider.getLinks(dataUrl)
             val baseLinks = baseResult.getOrNull() ?: return@withContext baseResult
 
@@ -1395,6 +1393,24 @@ class CatalogRepositoryImpl @Inject constructor(
                     tf.delete()
                 }
             }
+        }
+    }
+
+    private suspend fun findProviderWithFallback(providerId: String): com.kestrel.domain.provider.SourceProvider? {
+        runtimeLoader.getProvider(providerId)?.let { return it }
+        syncEnabledPlugins(force = true)
+        runtimeLoader.getProvider(providerId)?.let { return it }
+
+        val active = runtimeLoader.activeProviders.first()
+        active.firstOrNull { it.providerId.equals(providerId, ignoreCase = true) }?.let { return it }
+
+        val pluginKey = providerId.substringBefore(':')
+        val suffixKey = providerId.substringAfter(':', "")
+        return active.firstOrNull { cand ->
+            cand.pluginId.equals(pluginKey, ignoreCase = true) ||
+                cand.providerId.equals(pluginKey, ignoreCase = true) ||
+                (suffixKey.isNotBlank() && cand.providerId.endsWith(":$suffixKey", ignoreCase = true)) ||
+                cand.name.equals(providerId, ignoreCase = true)
         }
     }
 

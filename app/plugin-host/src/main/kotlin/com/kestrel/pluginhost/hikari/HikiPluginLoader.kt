@@ -111,26 +111,26 @@ class HikiPluginLoader @Inject constructor(
                         return@runCatching listOf<SourceProvider>(jsAdapter)
                     }
 
-                    // Android 14+ refuses dynamic DEX loading unless the archive is read-only.
-                    runCatching { file.setReadOnly() }
-
                     val dexOutDir = File(context.codeCacheDir, "hiki_dex/${plugin.id}")
                     val stampFile = File(dexOutDir, ".hiki_stamp")
-                    val currentStamp = "${file.length()}:${file.lastModified()}"
+                    val currentStamp = "${file.length()}:${file.lastModified()}:v2"
                     if (dexOutDir.exists() && runCatching { stampFile.readText() }.getOrNull() != currentStamp) {
                         dexOutDir.deleteRecursively()
                     }
                     dexOutDir.mkdirs()
                     runCatching { stampFile.writeText(currentStamp) }
 
+                    // Patch non-standard org.json.JSONObject.put(Object, String) calls + mark read-only (Android 14+).
+                    val loadableFile = HikariDexJsonPatcher.prepareLoadableArchive(file, dexOutDir, currentStamp)
+
                     val classLoader = DexClassLoader(
-                        file.absolutePath,
+                        loadableFile.absolutePath,
                         dexOutDir.absolutePath,
                         null,
                         context.classLoader
                     )
 
-                    val mainClassName = readMainClass(classLoader, file)
+                    val mainClassName = readMainClass(classLoader, loadableFile)
                     val loadedClass = classLoader.loadClass(mainClassName)
                     val instance = instantiateProvider(loadedClass)
 

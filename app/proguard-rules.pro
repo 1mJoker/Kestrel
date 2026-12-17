@@ -166,3 +166,9 @@
 # Chicory WebAssembly runtime (Aidoku .aix)
 -keep class com.dylibso.chicory.** { *; }
 -dontwarn com.dylibso.chicory.**
+
+# Built-in BitTorrent streaming engine (libtorrent4j + NanoHTTPD localhost bridge)
+-keep class org.libtorrent4j.** { *; }
+-keep class fi.iki.elonen.** { *; }
+-dontwarn org.libtorrent4j.**
+-dontwarn fi.iki.elonen.**

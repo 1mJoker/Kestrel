@@ -36,6 +36,12 @@ dependencies {
     // Pinned CloudStream & Tachiyomi/Aniyomi runtime host dependencies
     implementation(libs.cloudstream.library)
     implementation(libs.jackson.module.kotlin)
+    // Built-in BitTorrent streaming engine (Torrentio / P2P magnet playback via localhost HTTP 206 bridge)
+    implementation(libs.libtorrent4j)
+    implementation(libs.libtorrent4j.android.arm64)
+    implementation(libs.libtorrent4j.android.arm)
+    implementation(libs.libtorrent4j.android.x86.64)
+    implementation(libs.nanohttpd)
     implementation(libs.jsoup)
     implementation(libs.nicehttp)
     implementation(libs.rhino)

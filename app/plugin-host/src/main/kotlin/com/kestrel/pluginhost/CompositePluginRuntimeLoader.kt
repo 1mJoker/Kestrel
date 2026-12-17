@@ -26,6 +26,7 @@ import com.kestrel.pluginhost.skystream.SkyStreamAdapter
 import com.kestrel.pluginhost.skystream.SkyStreamJsEngine
 import com.kestrel.pluginhost.stremio.StremioAdapter
 import com.kestrel.pluginhost.stremio.StremioClient
+import com.kestrel.pluginhost.torrent.KestrelTorrentStreamingEngine
 import com.kestrel.pluginhost.vega.VegaAdapter
 import com.kestrel.pluginhost.vega.VegaJsEngine
 import com.kestrel.pluginhost.zangetsu.ZangetsuAdapter
@@ -71,6 +72,7 @@ class CompositePluginRuntimeLoader @Inject constructor(
     private val seanimeRuntimeEngine: SeanimeRuntimeEngine,
     private val sourceRepoHandlerEngine: SourceRepoHandlerEngine,
     private val unifiedRuntimeEngineRegistry: UnifiedRuntimeEngineRegistry,
+    private val torrentEngine: KestrelTorrentStreamingEngine,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : PluginRuntimeLoader {
 
@@ -170,7 +172,8 @@ class CompositePluginRuntimeLoader @Inject constructor(
                         engine = nuvioJsEngine,
                         catalogClient = cinemetaCatalogClient,
                         sandbox = sandbox,
-                        settingsStore = settingsStore
+                        settingsStore = settingsStore,
+                        torrentEngine = torrentEngine
                     )
                     adapterRegistry.register(adapter)
                     _otherConfigurableIds.update { it + plugin.id }

@@ -37,6 +37,7 @@ import com.kestrel.core.preferences.AtelierDetailBlurScope
 import com.kestrel.core.preferences.AtelierDetailBlurStyle
 import com.kestrel.core.preferences.AtelierDetailBlurTint
 import com.kestrel.core.preferences.AtelierStageArtSource
+import com.kestrel.core.preferences.AtelierThemePolarity
 import com.kestrel.core.preferences.KestrelAtelierStore
 import com.kestrel.domain.model.AnisuUiRedesignSettings
 
@@ -74,8 +75,14 @@ fun AtelierPageStageBackdrop(
         Color(0xFF6B7488)
     }
 
-    val isOled = chroma.oledBlack || settings.amoledBlack
-    val base = if (isOled) Color.Black else Color(0xFF080A10)
+    val colors = KestrelTheme.colors
+    val isLight = colors.isLightTheme || chroma.themePolarity == AtelierThemePolarity.LIGHT
+    val isOled = !isLight && (chroma.oledBlack || settings.amoledBlack)
+    val base = when {
+        isLight -> colors.canvas
+        isOled -> Color.Black
+        else -> Color(0xFF080A10)
+    }
     val brightness = (chroma.stageBrightnessPercent.coerceIn(20, 100) / 100f)
     val amount = chroma.stageBlurAmountPx.coerceIn(0, 40)
     val blurMultiplier = atelier.canvasDock.blurMultiplier
@@ -182,7 +189,7 @@ fun AtelierPageStageBackdrop(
                     } else {
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to Color.Black.copy(alpha = 0.30f),
+                                0.0f to if (isLight) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.30f),
                                 0.50f to Color.Transparent,
                                 1.0f to base.copy(alpha = if (scope == AtelierDetailBlurScope.GRADIENT) 0.82f else 0.50f)
                             )
