@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.settings
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -521,7 +523,10 @@ private fun EpisodeMetadataPriorityPage(
                                     color = style.textSecondary
                                 )
                                 val modes = listOf("auto" to "Auto (Merged)", "ani_zip" to "ani.zip", "kitsu" to "Kitsu", "simkl" to "Simkl", "anilist" to "AniList")
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     modes.forEach { (id, label) ->
                                         val selected = state.episodeMetadataMode == id
                                         Box(
@@ -535,7 +540,8 @@ private fun EpisodeMetadataPriorityPage(
                                                 text = label,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (selected) onAccent else Color.White
+                                                color = if (selected) onAccent else Color.White,
+                                                maxLines = 1
                                             )
                                         }
                                     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.home
 
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -149,7 +150,8 @@ fun AnisuHomeScreen(
     providerErrors: List<String> = emptyList(),
     onRetryCatalog: () -> Unit = {},
     onPlayMedia: (MediaSummary) -> Unit = onOpenDetails,
-    dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground
+    dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground,
+    onOpenMenu: (() -> Unit)? = null
 ) {
     var expandedCategoryRow by remember { mutableStateOf<CatalogRow?>(null) }
 
@@ -301,41 +303,68 @@ fun AnisuHomeScreen(
                         flingBehavior = rememberKestrelFling(1.26f)
                     ) {
                         item(key = "aura_hero_banner", contentType = "hero") {
-                            if (showcase.highlightedPosterCarousel) {
-                                AnisuHighlightedPosterCarousel(
-                                    items = heroSlice,
-                                    settings = settings,
-                                    activeProviderName = activeProviderName,
-                                    unreadNotificationCount = unreadNotificationCount,
-                                    onActiveHeroChanged = { media, url ->
-                                        activeHeroMedia = media
-                                        activeHeroPosterUrl = url
-                                    },
-                                    onOpenDetails = onOpenDetails,
-                                    onOpenNotifications = onOpenNotifications,
-                                    onOpenProviderPicker = onOpenProviderPicker
-                                )
-                            } else {
-                                AnisuHeroCarouselBanner(
-                                    items = heroSlice,
-                                    heroDetails = heroDetails,
-                                    favoriteIds = favoriteIds,
-                                    settings = settings,
-                                    dynamicBackgroundEnabled = effectiveDynamicBg,
-                                    dynamicTintColor = dynamicBgColor,
-                                    activeProviderName = activeProviderName,
-                                    unreadNotificationCount = unreadNotificationCount,
-                                    onActiveHeroChanged = { media, url ->
-                                        activeHeroMedia = media
-                                        activeHeroPosterUrl = url
-                                    },
-                                    onRequestHeroDetails = onRequestHeroDetails,
-                                    onOpenDetails = onOpenDetails,
-                                    onPlayMedia = onPlayMedia,
-                                    onToggleFavorite = onToggleFavorite,
-                                    onOpenNotifications = onOpenNotifications,
-                                    onOpenProviderPicker = onOpenProviderPicker
-                                )
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                if (showcase.highlightedPosterCarousel) {
+                                    AnisuHighlightedPosterCarousel(
+                                        items = heroSlice,
+                                        settings = settings,
+                                        activeProviderName = activeProviderName,
+                                        unreadNotificationCount = unreadNotificationCount,
+                                        onActiveHeroChanged = { media, url ->
+                                            activeHeroMedia = media
+                                            activeHeroPosterUrl = url
+                                        },
+                                        onOpenDetails = onOpenDetails,
+                                        onOpenNotifications = onOpenNotifications,
+                                        onOpenProviderPicker = onOpenProviderPicker
+                                    )
+                                } else {
+                                    AnisuHeroCarouselBanner(
+                                        items = heroSlice,
+                                        heroDetails = heroDetails,
+                                        favoriteIds = favoriteIds,
+                                        settings = settings,
+                                        dynamicBackgroundEnabled = effectiveDynamicBg,
+                                        dynamicTintColor = dynamicBgColor,
+                                        activeProviderName = activeProviderName,
+                                        unreadNotificationCount = unreadNotificationCount,
+                                        onActiveHeroChanged = { media, url ->
+                                            activeHeroMedia = media
+                                            activeHeroPosterUrl = url
+                                        },
+                                        onRequestHeroDetails = onRequestHeroDetails,
+                                        onOpenDetails = onOpenDetails,
+                                        onPlayMedia = onPlayMedia,
+                                        onToggleFavorite = onToggleFavorite,
+                                        onOpenNotifications = onOpenNotifications,
+                                        onOpenProviderPicker = onOpenProviderPicker
+                                    )
+                                }
+
+                                if (onOpenMenu != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .statusBarsPadding()
+                                            .padding(
+                                                top = if (showcase.highlightedPosterCarousel) 10.dp else 12.dp,
+                                                start = 16.dp
+                                            )
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.42f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                            .clickable(onClick = onOpenMenu),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Menu,
+                                            contentDescription = "Open menu",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -506,7 +535,7 @@ private fun HomeCirclePicksRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Circle Picks",
+                    text = "Community Recommendations",
                     color = KestrelTheme.colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
@@ -553,7 +582,7 @@ private fun HomeCirclePicksRow(
                                 MediaSummary(
                                     id = rec.id,
                                     providerId = rec.providerId.ifBlank { "circle_curated" },
-                                    providerName = rec.providerName.ifBlank { "Circle Picks" },
+                                    providerName = rec.providerName.ifBlank { "Community Recommendations" },
                                     title = rec.title,
                                     url = rec.mediaUrl.ifBlank { "kestrel://circle/${rec.id}" },
                                     type = mappedType,

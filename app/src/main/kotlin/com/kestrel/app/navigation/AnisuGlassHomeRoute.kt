@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.app.navigation
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +86,8 @@ fun AnisuGlassHomeRoute(
         libraryState.favorites.filter { it.mediaId !in startedIds }
     }
 
+    var drawerDiscovery by remember { mutableStateOf<HomeDrawerDiscovery?>(null) }
+
     val dynamicBgEnabled = customize.dynamicBackground || customize.anisuRedesign.dynamicPosterBackground
 
     KestrelAnisuShellHost(
@@ -162,9 +166,12 @@ fun AnisuGlassHomeRoute(
             LazyAnisuSearchTab(
                 settings = customize.anisuRedesign,
                 onOpenDetails = onOpenDetails,
-                onOpenExtensions = onOpenExtensions
+                onOpenExtensions = onOpenExtensions,
+                discovery = drawerDiscovery,
+                onDiscoveryConsumed = { drawerDiscovery = null }
             )
-        }
+        },
+        onDrawerDiscover = { drawerDiscovery = it }
     )
 }
 
@@ -173,11 +180,26 @@ private fun LazyAnisuSearchTab(
     settings: AnisuUiRedesignSettings,
     onOpenDetails: (MediaSummary) -> Unit,
     onOpenExtensions: () -> Unit,
+    discovery: HomeDrawerDiscovery?,
+    onDiscoveryConsumed: () -> Unit,
     searchViewModel: SearchViewModel = hiltViewModel()
 ) {
     val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         searchViewModel.configureScope(false, null)
+    }
+    LaunchedEffect(discovery) {
+        val request = discovery ?: return@LaunchedEffect
+        searchViewModel.onPhoneQueryChanged("")
+        searchViewModel.closeGenre()
+        searchViewModel.selectCategory(request.category)
+        if (request.genre != null) {
+            searchViewModel.openGenre(request.genre)
+        } else if (request.query.isNotBlank()) {
+            searchViewModel.onPhoneQueryChanged(request.query)
+            searchViewModel.submitPhoneSearch(request.query)
+        }
+        onDiscoveryConsumed()
     }
     AnisuSearchScreen(
         uiState = searchState,

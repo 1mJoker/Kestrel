@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.app.navigation
 
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import com.kestrel.feature.home.DiscoverCategory
+import com.kestrel.feature.home.KestrelHomeDrawerContent
+import com.kestrel.feature.search.DefaultSearchGenreCategories
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -113,6 +120,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** A pick made in the Home menu that the Search tab has to open. */
+data class HomeDrawerDiscovery(
+    val category: SearchContentCategory,
+    val genre: GenreCategory? = null,
+    val query: String = ""
+)
+
 /**
  * Aura Glass shell host, active by default when `customize.uiLayoutMode == UiLayoutMode.ANISU_GLASS`
  * on phones. Keeps Settings, Extensions, Integrations, and the Notifications Inbox completely
@@ -183,7 +197,8 @@ fun KestrelAnisuShellHost(
     modifier: Modifier = Modifier,
     dynamicBackgroundEnabled: Boolean = settings.dynamicPosterBackground,
     downloadManager: HighSpeedDownloadManager? = null,
-    searchTabContent: (@Composable (onOpenExtensions: () -> Unit) -> Unit)? = null
+    searchTabContent: (@Composable (onOpenExtensions: () -> Unit) -> Unit)? = null,
+    onDrawerDiscover: (HomeDrawerDiscovery) -> Unit = {}
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -201,6 +216,9 @@ fun KestrelAnisuShellHost(
     var settingsInitialRouteName by rememberSaveable { mutableStateOf(AuraSettingsRoute.ROOT.name) }
     var showingNotifications by rememberSaveable { mutableStateOf(false) }
     var showingMusicOverlay by rememberSaveable { mutableStateOf(false) }
+    var showingDrawer by remember { mutableStateOf(false) }
+    var drawerCategory by rememberSaveable { mutableStateOf(DiscoverCategory.MOVIES) }
+    var drawerQuery by rememberSaveable { mutableStateOf("") }
 
     val settingsInitialRoute = remember(settingsInitialRouteName) {
         runCatching { AuraSettingsRoute.valueOf(settingsInitialRouteName) }
@@ -298,7 +316,8 @@ fun KestrelAnisuShellHost(
                     providerErrors = catalogErrors,
                     onRetryCatalog = onRetryCatalog,
                     onPlayMedia = onPlayMedia,
-                    dynamicBackgroundEnabled = dynamicBackgroundEnabled
+                    dynamicBackgroundEnabled = dynamicBackgroundEnabled,
+                    onOpenMenu = { showingDrawer = true }
                 )
                 AtelierNavTabId.SEARCH -> {
                     val openExtensionsFromSearch = {
@@ -476,8 +495,91 @@ fun KestrelAnisuShellHost(
                     }
                 },
                 settings = settings,
-                hidden = scrollState.isNavHidden || showingNotifications || showingMusicOverlay,
+                hidden = scrollState.isNavHidden || showingNotifications || showingMusicOverlay || showingDrawer,
                 modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+
+        // Home hamburger menu: scrim first, then the panel sliding in from the left
+        val drawerVisible = showingDrawer && !showingSettings && selectedTab == AtelierNavTabId.HOME
+        val openDiscovery: (HomeDrawerDiscovery) -> Unit = { request ->
+            showingDrawer = false
+            drawerQuery = ""
+            onDrawerDiscover(request)
+            selectedTabName = AtelierNavTabId.SEARCH.name
+        }
+        val searchCategory = when (drawerCategory) {
+            DiscoverCategory.TV_SHOWS -> SearchContentCategory.SERIES
+            DiscoverCategory.ANIME -> SearchContentCategory.ANIME
+            DiscoverCategory.MOVIES, DiscoverCategory.FOR_YOU -> SearchContentCategory.MOVIES
+        }
+        BackHandler(enabled = drawerVisible) { showingDrawer = false }
+
+        AnimatedVisibility(
+            visible = drawerVisible,
+            enter = fadeIn(animationSpec = tween(200)),
+            exit = fadeOut(animationSpec = tween(170))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.60f))
+                    .pointerInput(Unit) { detectTapGestures { showingDrawer = false } }
+            )
+        }
+        AnimatedVisibility(
+            visible = drawerVisible,
+            enter = slideInHorizontally(animationSpec = tween(240)) { -it },
+            exit = slideOutHorizontally(animationSpec = tween(180)) { -it }
+        ) {
+            KestrelHomeDrawerContent(
+                tmdbConnected = true,
+                selectedCategory = drawerCategory,
+                selectedGenre = null,
+                availableGenres = listOf(ALL_GENRES_LABEL) + DefaultSearchGenreCategories.map { genre ->
+                    genre.name.replaceFirstChar { it.uppercase() }
+                },
+                searchQuery = drawerQuery,
+                onSearchQueryChange = { drawerQuery = it },
+                onSelectCategory = { drawerCategory = it },
+                onSelectGenre = { name ->
+                    val genre = DefaultSearchGenreCategories.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    openDiscovery(HomeDrawerDiscovery(searchCategory, genre))
+                },
+                onOpenMusic = {
+                    showingDrawer = false
+                    showingMusicOverlay = true
+                },
+                onOpenIptv = {
+                    showingDrawer = false
+                    onOpenIptv()
+                },
+                onOpenConnectApi = {
+                    showingDrawer = false
+                    settingsInitialRouteName = AuraSettingsRoute.INTEGRATIONS_AUTH.name
+                    showingSettings = true
+                },
+                onOpenLibrary = {
+                    showingDrawer = false
+                    selectedTabName = AtelierNavTabId.PROFILE.name
+                },
+                onOpenProfile = {
+                    showingDrawer = false
+                    selectedTabName = AtelierNavTabId.PROFILE.name
+                },
+                onOpenSettings = {
+                    showingDrawer = false
+                    settingsInitialRouteName = AuraSettingsRoute.ROOT.name
+                    showingSettings = true
+                },
+                // Swallow taps on the panel so they do not reach the scrim behind it
+                modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
+                onSubmitSearch = {
+                    val query = drawerQuery.trim()
+                    if (query.isNotEmpty()) {
+                        openDiscovery(HomeDrawerDiscovery(searchCategory, query = query))
+                    }
+                }
             )
         }
 
@@ -828,6 +930,8 @@ private fun AuraNotificationsOverlay(
     }
 }
 
+
+private const val ALL_GENRES_LABEL = "All"
 
 @Composable
 private fun AuraReaderHubScreen(

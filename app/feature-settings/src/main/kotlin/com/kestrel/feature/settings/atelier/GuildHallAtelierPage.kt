@@ -125,7 +125,7 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 
 private enum class GuildHallSection(val label: String) {
     WARDROBE("Wardrobe & Badges"),
-    PICKS("Circle Picks"),
+    PICKS("Recommendations"),
     STANDINGS("Standings"),
     OPTIONS("Circle Options")
 }
@@ -318,7 +318,7 @@ fun GuildHallAtelierPage(
 
     var inspectedBadge by remember { mutableStateOf<KizakuUserBadge?>(null) }
 
-    // Circle Picks state
+    // Community Recommendations state
     var selectedPickCategory by remember { mutableStateOf<CircleMediaCategory?>(null) }
     var showSubmitPickDialog by remember { mutableStateOf(false) }
     var selectedPickForNotes by remember { mutableStateOf<CircleRecommendationRecord?>(null) }
@@ -453,7 +453,7 @@ fun GuildHallAtelierPage(
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = "Tap a role to display beside your handle across Profile, Standings, Circle Picks & Comments. Tap the info icon to inspect details.",
+                                            text = "Tap a role to display beside your handle across Profile, Standings, Community Recommendations & Comments. Tap the info icon to inspect details.",
                                             color = Color.White.copy(alpha = 0.62f),
                                             fontSize = 11.5.sp,
                                             lineHeight = 16.sp
@@ -1123,7 +1123,7 @@ fun GuildHallAtelierPage(
                     }
 
                     GuildHallSection.PICKS -> {
-                        // Circle Picks Header & Controls
+                        // Community Recommendations Header & Controls
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1132,7 +1132,7 @@ fun GuildHallAtelierPage(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Circle Picks",
+                                        text = "Community Recommendations",
                                         color = Color.White,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold
@@ -1246,7 +1246,7 @@ fun GuildHallAtelierPage(
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = "No Circle Picks match your filters",
+                                            text = "No Community Recommendations match your filters",
                                             color = Color.White,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -1459,13 +1459,13 @@ fun GuildHallAtelierPage(
                     }
 
                     GuildHallSection.OPTIONS -> {
-                        // Circle Picks Feed & Library Filter Settings
-                        item { AtelierSectionHeader("Circle Picks & Discovery Filters") }
+                        // Community Recommendations Feed & Library Filter Settings
+                        item { AtelierSectionHeader("Community Recommendations & Discovery Filters") }
                         item {
                             AtelierCardGroup {
                                 AtelierToggleRow(
                                     icon = Icons.Rounded.Verified,
-                                    title = "Show Circle Picks Shelf",
+                                    title = "Show Community Recommendations Shelf",
                                     subtitle = "Display curated community picks on Home and inside Kizaku Circle",
                                     checked = community.showCirclePicks,
                                     accent = accent,
@@ -2463,7 +2463,7 @@ private fun SubmitCirclePickDialog(
     var posterUrl by remember { mutableStateOf("") }
     var mediaUrl by remember { mutableStateOf("") }
     var providerId by remember { mutableStateOf("") }
-    var providerName by remember { mutableStateOf("Circle Curated") }
+    var providerName by remember { mutableStateOf("Community") }
     var rating by remember { mutableStateOf(8.8) }
     var year by remember { mutableIntStateOf(2025) }
     var isMature by remember { mutableStateOf(false) }
@@ -2935,7 +2935,7 @@ private fun CirclePrivacyDialog(
         ) {
             Text("Circle Safety & Privacy", color = Color.White, fontSize = 17.5.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = "• All equipped Sigil Badges, Linked Tracker handles, Circle Picks, votes, and discussion alert preferences are stored locally inside your Kestrel Vault and included when you create a Vault Snapshot.",
+                text = "• All equipped Sigil Badges, Linked Tracker handles, Community Recommendations, votes, and discussion alert preferences are stored locally inside your Kestrel Vault and included when you create a Vault Snapshot.",
                 color = Color.White.copy(alpha = 0.80f),
                 fontSize = 13.sp,
                 lineHeight = 18.sp

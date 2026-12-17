@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.kestrel.feature.home
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,28 +77,43 @@ fun KestrelHomeDrawerContent(
     onOpenConnectApi: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSubmitSearch: () -> Unit = {}
 ) {
     val style = rememberAuraResolvedStyle()
     val accent = style.accent
     val onAccent = style.onAccent
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
             .width(310.dp)
             .background(Color(0xF2121318))
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Kestrel", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        Text("Kizaku", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
 
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
             leadingIcon = { Icon(Icons.Outlined.Search, null, tint = accent) },
-            placeholder = { Text("Search TMDB & Integrations...", fontSize = 13.sp) },
+            placeholder = { Text("Search movies, shows, anime...", fontSize = 13.sp) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = accent,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                focusedPlaceholderColor = Color.White.copy(alpha = 0.60f),
+                unfocusedPlaceholderColor = Color.White.copy(alpha = 0.60f),
+                cursorColor = accent
+            ),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )

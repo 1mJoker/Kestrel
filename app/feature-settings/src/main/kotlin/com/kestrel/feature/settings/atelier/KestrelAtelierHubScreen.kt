@@ -377,7 +377,7 @@ private fun CraftHubRoot(
                         AtelierNavigationRow(
                             icon = Icons.Rounded.Groups,
                             title = "Kizaku Circle & Badges",
-                            subtitle = "User sigil badges, linked tracker chips, Circle Picks, standings & discussion options",
+                            subtitle = "User sigil badges, linked tracker chips, Community Recommendations, standings & discussion options",
                             accent = accent,
                             badgeText = "$badgeCount Badges",
                             onClick = { onOpenRoute(KestrelAtelierRoute.KIZAKU_CIRCLE) }

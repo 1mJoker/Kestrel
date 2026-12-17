@@ -453,7 +453,7 @@ data class CircleRecommendationRecord(
     val posterUrl: String = "",
     val mediaUrl: String = "",
     val providerId: String = "",
-    val providerName: String = "Circle Curated",
+    val providerName: String = "Community",
     val rating: Double = 8.8,
     val year: Int = 2024,
     val isMature: Boolean = false,
@@ -463,116 +463,16 @@ data class CircleRecommendationRecord(
     val createdByMe: Boolean = false
 )
 
-fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = listOf(
-    CircleRecommendationRecord(
-        id = "pick_frieren",
-        title = "Frieren: Beyond Journey's End",
-        category = CircleMediaCategory.ANIME,
-        posterUrl = "https://image.tmdb.org/t/p/w500/dqZENchTd7lp5zht7BdlqM7RBhD.jpg",
-        rating = 9.2,
-        year = 2023,
-        isMature = false,
-        baseVotes = 142,
-        tags = listOf("Fantasy", "Adventure", "Slow Burn"),
-        curatorNotes = listOf(
-            CircleCuratorNote(
-                authorHandle = "SoraKestrel",
-                authorRole = "lead_steward",
-                authorBadgeIds = listOf("top_rank", "archivist"),
-                linkedAnilist = "SoraKestrel",
-                linkedMal = "SoraK",
-                reason = "Quietly devastating fantasy with cinematic pacing, breathtaking Evan Call orchestration, and unforgettable character reflection."
-            ),
-            CircleCuratorNote(
-                authorHandle = "YukiAether",
-                authorRole = "curator",
-                authorBadgeIds = listOf("linguist", "pioneer"),
-                linkedAnilist = "YukiAether",
-                reason = "Every single episode feels like a standalone short film while quietly weaving a deeply moving overarching journey."
-            )
-        )
-    ),
-    CircleRecommendationRecord(
-        id = "pick_apothecary",
-        title = "The Apothecary Diaries",
-        category = CircleMediaCategory.ANIME,
-        posterUrl = "https://image.tmdb.org/t/p/w500/e3ojp2xB4423f4rJ7b0kM6P6A0M.jpg",
-        rating = 8.9,
-        year = 2023,
-        isMature = false,
-        baseVotes = 118,
-        tags = listOf("Mystery", "Historical", "Smart Lead"),
-        curatorNotes = listOf(
-            CircleCuratorNote(
-                authorHandle = "RenjiHorizon",
-                authorRole = "warden",
-                authorBadgeIds = listOf("curator", "pioneer"),
-                linkedMal = "RenjiH",
-                linkedSimkl = "renji",
-                reason = "Razor-sharp imperial court mysteries carried by Maomao's brilliant deadpan wit and lush historical art direction."
-            )
-        )
-    ),
-    CircleRecommendationRecord(
-        id = "pick_vagabond",
-        title = "Vagabond",
-        category = CircleMediaCategory.MANGA,
-        posterUrl = "https://image.tmdb.org/t/p/w500/4l6bX8oX4hI4s32qJ2x4rD6tX2l.jpg",
-        rating = 9.5,
-        year = 1998,
-        isMature = true,
-        baseVotes = 164,
-        tags = listOf("Seinen", "Samurai", "Masterpiece"),
-        curatorNotes = listOf(
-            CircleCuratorNote(
-                authorHandle = "MikaelDrift",
-                authorRole = "architect",
-                authorBadgeIds = listOf("archivist", "top_rank"),
-                linkedAnilist = "MikaelDrift",
-                reason = "Inoue's sumi-e brushwork turns every duel into fine art — essential reading for anyone who loves meditative character growth."
-            )
-        )
-    ),
-    CircleRecommendationRecord(
-        id = "pick_severance",
-        title = "Severance",
-        category = CircleMediaCategory.SHOWS,
-        posterUrl = "https://image.tmdb.org/t/p/w500/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg",
-        rating = 8.7,
-        year = 2022,
-        isMature = false,
-        baseVotes = 97,
-        tags = listOf("Sci-Fi", "Thriller", "Mind-Bending"),
-        curatorNotes = listOf(
-            CircleCuratorNote(
-                authorHandle = "RenjiHorizon",
-                authorRole = "warden",
-                authorBadgeIds = listOf("curator"),
-                linkedSimkl = "renji",
-                reason = "Immaculate retro-minimalist sci-fi thriller with tension that ramps relentlessly into one of television's best finales."
-            )
-        )
-    ),
-    CircleRecommendationRecord(
-        id = "pick_lookback",
-        title = "Look Back",
-        category = CircleMediaCategory.MOVIES,
-        posterUrl = "https://image.tmdb.org/t/p/w500/Ag562eP9k6eA68gO08wD2n7u4J1.jpg",
-        rating = 8.9,
-        year = 2024,
-        isMature = false,
-        baseVotes = 109,
-        tags = listOf("Drama", "Film", "Emotional"),
-        curatorNotes = listOf(
-            CircleCuratorNote(
-                authorHandle = "YukiAether",
-                authorRole = "curator",
-                authorBadgeIds = listOf("linguist", "pioneer"),
-                linkedAnilist = "YukiAether",
-                reason = "58 minutes of pure hand-drawn animation passion — an emotional love letter to artists and creative friendship."
-            )
-        )
-    )
+// Ships empty: the list only holds recommendations the person adds themselves.
+fun defaultCircleRecommendations(): List<CircleRecommendationRecord> = emptyList()
+
+// Sample entries that older builds saved to the device; removed when the config is loaded.
+private val LEGACY_SAMPLE_PICK_IDS = setOf(
+    "pick_frieren",
+    "pick_apothecary",
+    "pick_vagabond",
+    "pick_severance",
+    "pick_lookback"
 )
 
 @Serializable
@@ -696,7 +596,15 @@ object KestrelAtelierStore {
             }
         val validHiddenSections = cfg.titleStage.hiddenDetailSections.filter { it in allSections }.toSet()
         val cleanBadges = cfg.guildProfile.equippedBadgeIds.distinct().take(3)
-        val picks = cfg.circleCommunity.recommendations.ifEmpty { defaultCircleRecommendations() }
+        val picks = cfg.circleCommunity.recommendations.mapNotNull { rec ->
+            if (rec.id !in LEGACY_SAMPLE_PICK_IDS) {
+                rec
+            } else {
+                // Keep a sample title only if the person added their own note to it
+                val ownNotes = rec.curatorNotes.filter { it.isMine }
+                if (ownNotes.isEmpty()) null else rec.copy(curatorNotes = ownNotes, baseVotes = 1)
+            }
+        }
         return cfg.copy(
             canvasDock = cfg.canvasDock.copy(visibleTabs = vis, hiddenTabs = hid),
             titleStage = cfg.titleStage.copy(
@@ -870,7 +778,7 @@ object KestrelAtelierStore {
                         posterUrl = posterUrl,
                         mediaUrl = mediaUrl,
                         providerId = providerId,
-                        providerName = providerName.ifBlank { "Circle Curated" },
+                        providerName = providerName.ifBlank { "Community" },
                         rating = rating,
                         year = year,
                         isMature = isMature,

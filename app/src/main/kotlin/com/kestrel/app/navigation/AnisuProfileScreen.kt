@@ -1044,7 +1044,7 @@ private fun ProfileRecommendPickDialog(
     var posterUrl by remember { mutableStateOf("") }
     var mediaUrl by remember { mutableStateOf("") }
     var providerId by remember { mutableStateOf("") }
-    var providerName by remember { mutableStateOf(activeProviderName ?: "Circle Curated") }
+    var providerName by remember { mutableStateOf(activeProviderName ?: "Community") }
     var rating by remember { mutableStateOf(8.6) }
     var year by remember { mutableIntStateOf(2025) }
     var isMature by remember { mutableStateOf(false) }
