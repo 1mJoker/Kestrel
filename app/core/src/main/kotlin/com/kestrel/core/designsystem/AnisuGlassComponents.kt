@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -909,6 +910,7 @@ fun AnisuFrostedTopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     blurSettings: FrostedBlurSettings = FrostedBlurSettings.PixelOsDefault,
+    maxTitleLines: Int = Int.MAX_VALUE,
     trailing: @Composable (() -> Unit)? = null
 ) {
     val colors = KestrelTheme.colors
@@ -937,6 +939,7 @@ fun AnisuFrostedTopBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
+                modifier = Modifier.weight(1f, fill = false),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -953,7 +956,9 @@ fun AnisuFrostedTopBar(
                     text = title,
                     color = inkColor,
                     fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = maxTitleLines,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (trailing != null) {

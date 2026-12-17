@@ -180,7 +180,7 @@ class HikariAdapter(
                         streamUrl.startsWith("magnet:", ignoreCase = true) ||
                         streamUrl.endsWith(".torrent", ignoreCase = true)
                     val format = when {
-                        isTorrentStream -> StreamFormat.TORRENT
+                        isTorrentStream -> StreamFormat.OTHER
                         s.isM3u8 -> StreamFormat.HLS
                         s.isMpd -> StreamFormat.DASH
                         else -> inferFormatFromUrl(streamUrl)
@@ -201,7 +201,9 @@ class HikariAdapter(
                             referer = s.headers.entries
                                 .firstOrNull { it.key.equals("referer", ignoreCase = true) }
                                 ?.value,
-                            subtitles = subs
+                            subtitles = subs,
+                            torrentDownloadUrl = if (isTorrentStream) streamUrl else null,
+                            isTorrent = isTorrentStream
                         )
                     )
                 }

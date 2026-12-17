@@ -317,8 +317,8 @@ fun SpotlightHomeScreen(
                 if (heroes.isNotEmpty()) {
                     item(key = "spotlight_carousel", contentType = "spotlight_carousel") {
                         val useHighlighted = showcase.highlightedPosterCarousel
-                        val cardWidth = if (useHighlighted) (screenWidthDp * 0.72f).coerceIn(240.dp, 320.dp) else centerPosterWidth
-                        val cardPadding = ((screenWidthDp - cardWidth) / 2f).coerceAtLeast(16.dp)
+                        val cardWidth = if (useHighlighted) (screenWidthDp * 0.72f).coerceIn(240f, 320f).dp else centerPosterWidth
+                        val cardPadding = ((screenWidthDp.dp - cardWidth) / 2f).coerceAtLeast(16.dp)
                         val cardRatio = if (useHighlighted) 4f / 3f else 2f / 3f
 
                         Column(

@@ -172,8 +172,7 @@ class CompositePluginRuntimeLoader @Inject constructor(
                         engine = nuvioJsEngine,
                         catalogClient = cinemetaCatalogClient,
                         sandbox = sandbox,
-                        settingsStore = settingsStore,
-                        torrentEngine = torrentEngine
+                        settingsStore = settingsStore
                     )
                     adapterRegistry.register(adapter)
                     _otherConfigurableIds.update { it + plugin.id }
@@ -197,7 +196,8 @@ class CompositePluginRuntimeLoader @Inject constructor(
                         manifest = manifest,
                         client = stremioClient,
                         sandbox = sandbox,
-                        settingsStore = settingsStore
+                        settingsStore = settingsStore,
+                        torrentEngine = torrentEngine
                     )
                     adapterRegistry.register(adapter)
                     _otherConfigurableIds.update { it + plugin.id }
