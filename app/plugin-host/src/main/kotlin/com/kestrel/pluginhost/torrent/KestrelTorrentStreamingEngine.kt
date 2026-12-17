@@ -30,6 +30,7 @@ import org.libtorrent4j.alerts.AlertType
 import org.libtorrent4j.alerts.MetadataReceivedAlert
 import org.libtorrent4j.alerts.PieceFinishedAlert
 import org.libtorrent4j.swig.settings_pack
+import org.libtorrent4j.swig.torrent_flags_t
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -196,7 +197,7 @@ class KestrelTorrentStreamingEngine @Inject constructor(
         val torrentInfo: TorrentInfo = if (existingHandle != null && existingHandle.isValid && existingHandle.torrentFile() != null) {
             existingHandle.torrentFile()!!
         } else {
-            sessionManager.download(magnet, saveDir)
+            sessionManager.download(magnet, saveDir, torrent_flags_t())
             withTimeoutOrNull(metadataTimeoutMs) { waiter.await() }
                 ?: throw IOException("Timed out fetching torrent metadata for $infoHash (check peers/DHT)")
         }
@@ -232,7 +233,7 @@ class KestrelTorrentStreamingEngine @Inject constructor(
         }
         val tailStart = max(firstPiece, lastPiece - 2)
         for (p in tailStart..lastPiece) {
-            handle.piecePriority(p, Priority.SEVEN)
+            handle.piecePriority(p, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(p, 250)
         }
 
